@@ -401,7 +401,7 @@ tools/host-sbom/run.sh <節點>                                                 
 
 映像裡的 `/usr/share/vessel-node/amneziawg-go.buildinfo` 記著上游的版本、Go 的版本與每個模組的版本，在節點上用 `docker exec vessel-node cat /usr/share/vessel-node/amneziawg-go.buildinfo` 確認。
 
-`Dockerfile` 寫死幾個版本：上游映像的標籤與 `AWG_VERSION`（兩處要相同，`node/test/awg-version-test.sh` 在不同時失敗，Dependabot 只會改前者）、Go 與 Alpine 的映像。三個 `x/` 模組的版本寫在 `amneziawg-deps/go.mod`，這個模組不會被編譯，只為了讓 Dependabot 看得到它們：有新版時開 PR，有已知漏洞時發出警示，跟 Go 與 Alpine 的映像一樣。`deps.go` 匯入這三個模組，`go mod tidy` 才不會把它們刪掉。Alpine 跟著最新的穩定版，unbound 用它提供的套件，每次建置會取得 Alpine 在同一個次版本內補的安全修正。
+`Dockerfile` 寫死幾個版本：上游映像的標籤與 `AWG_VERSION`（兩處要相同，`node/test/awg-version-test.sh` 在不同時失敗，Dependabot 只會改前者）、Go 與 Alpine 的映像。三個 `x/` 模組的版本寫在 `amneziawg-deps/go.mod`，這個模組不會被編譯，只為了讓 Dependabot 看得到它們：有新版時開 PR，有已知漏洞時發出警示，跟 Go 與 Alpine 的映像一樣。`deps.go` 匯入這三個模組，`go mod tidy` 才不會把它們刪掉。Alpine 跟著最新的穩定版，unbound 用它提供的套件。`image.sh` 建置時不用快取，每次都重新執行 `apk upgrade`，取得 Alpine 在同一個次版本內補的安全修正。2026-11-30 以前會沿用快取，11-18 之後 Alpine 補的 OpenSSL 與 expat 因此沒有進到節點的映像。
 
 Dependabot 的 PR 會在 CI 建置節點映像，並執行上游的測試，有問題會在 PR 上失敗。合併之後節點不會自動更新，照上面的步驟 `image.sh build`、執行兩支檢查工具、`image.sh push`，先換一台節點，再換其他台。換 AmneziaWG 的版本時，`AWG_VERSION` 與上游映像的標籤一起改。
 
