@@ -85,7 +85,7 @@ test("look up whether a site is on the lists, and report one blocked by mistake"
 
   await box.getByLabel("網址或網域").fill("fakeshop.example");
   await box.getByRole("button", { name: "查詢" }).click();
-  await expect(box.getByTestId("lookup-answer")).toContainText("fakeshop.example 在台灣數位產業署停止解析的詐騙購物網站名單上");
+  await expect(box.getByTestId("lookup-answer")).toContainText("fakeshop.example 在台灣數位產業署最近一年聲請停止解析的詐騙購物網站名單上");
   await expect(box.getByTestId("lookup-answer")).toContainText("請向數位產業署申訴");
   await expect(box.getByRole("link", { name: /回報給我們/ })).toHaveCount(0);
 

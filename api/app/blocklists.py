@@ -14,7 +14,7 @@ import struct
 import threading
 import time
 import urllib.request
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -59,7 +59,9 @@ REFRESH_SECONDS = 8 * 3600
 USER_AGENT = "Vessel blocklist updater (+https://vessel.anoni.net/dns/)"
 # a list this short means the download went wrong; keep the copy already loaded. Echap's has about 900 names
 MIN_ENTRIES = 1000
-MIN_ENTRIES_BY_LIST = {"stalkerware": 500, "cti": 50000}
+MIN_ENTRIES_BY_LIST = {"stalkerware": 500, "cti": 50000, "twmoda": 50}
+# the MODA rows kept, by the date resolution was stopped, as on the nodes (deploy/rpz/lists.sh, zone_from)
+MODA_DAYS = 365
 
 LABEL = re.compile(r"^(?!-)[a-z0-9_-]{1,63}(?<!-)$")
 
@@ -106,11 +108,16 @@ def parse_165(text: str) -> frozenset[str]:
     return frozenset(names)
 
 
-def parse_moda(text: str) -> frozenset[str]:
+def parse_moda(text: str, today: date | None = None) -> frozenset[str]:
     """The domains in the MODA JSON (網域名稱, 偽冒網址, ...), as the node reads them: the domain field, unless it and the
-    scam URL's host are both names and disagree (a typo in the field), when only the URL's host is kept."""
+    scam URL's host are both names and disagree (a typo in the field), when only the URL's host is kept. Rows stopped
+    more than MODA_DAYS ago are left out, a row without a readable date stays."""
+    cutoff = ((today or date.today()) - timedelta(days=MODA_DAYS)).strftime("%Y%m%d")
     names = set()
     for row in json.loads(text.lstrip("\ufeff")):
+        stopped = str(row.get("停止解析日期") or "").strip()
+        if re.fullmatch(r"\d{8}", stopped) and stopped < cutoff:
+            continue
         # an email address sometimes stands in the domain field
         domain = normalize(str(row.get("網域名稱") or "").split("@")[-1].lstrip("?？*. "))
         url = normalize(str(row.get("偽冒網址") or "").lstrip("?？*. "))

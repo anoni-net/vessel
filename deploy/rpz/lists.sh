@@ -5,7 +5,7 @@
 #   tw165        the scam sites Taiwan's police have ISPs stop resolving (165, data.gov.tw dataset 176455), which
 #                HaGeZi barely covers; published as CSV, so it is turned into a zone here
 #   twmoda       the fake shops MODA has ISPs stop resolving on e-commerce companies' reports (data.gov.tw
-#                dataset 165027), JSON
+#                dataset 165027), JSON; only those stopped in the last year, see zone_from
 #   stalkerware  the stalkerware domains Echap collects (github.com/AssoEchap/stalkerware-indicators,
 #                generated/hosts, CC BY 4.0): Quad9 blocks most of them, not the apps' own sites, and a block by the
 #                nodes' list is counted per device where Quad9's is not
@@ -37,7 +37,7 @@ PUBLIC_SUFFIXES=https://raw.githubusercontent.com/publicsuffix/list/main/public_
 # shellcheck disable=SC2034  # read by build-zones.sh
 MIN_PLATFORMS=1000
 # fewer lines than this means the download went wrong (Echap's list has about 1,300 lines once turned into a zone)
-declare -A MIN_LINES=([stalkerware]=500 [cti]=100000)
+declare -A MIN_LINES=([stalkerware]=500 [cti]=100000 [twmoda]=100)
 # more lines than this and the list stays as it was: CTI takes about 1.3 KB of memory a name, grew by 420,000 names in
 # three days in November 2026, and a node has room for about 450,000 (two lines a name)
 declare -A MAX_LINES=([cti]=900000)
@@ -92,7 +92,9 @@ fetch() { # url file
 #   tw165   the 165 CSV (民國年月, 網域, 網站性質, ...)
 #   twmoda  the MODA JSON (網域名稱, 偽冒網址, ...). Where the domain field and the scam URL's host disagree (a typo
 #           in the field, three entries in November 2026), only the URL's host is used, so a mistyped name that
-#           belongs to someone else is not blocked.
+#           belongs to someone else is not blocked. The list only grows, while a stop lasts about a year: in December
+#           2026 HiNet resolved none of the sampled names stopped before 2025 and most of 2025's again, some registered
+#           anew by someone else. Rows stopped more than MODA_DAYS ago are left out; a row without a readable date stays.
 #   stalkerware  Echap's hosts file, a name a line. Names on shared platforms (Firebase, S3, CloudFront) each belong to
 #           one app; the two Azure App Service front ends it lists, which other sites point to, are in exclude.txt.
 #   cti     DNSBunker's domains.txt, a name a line, keeping only the subdomains of hosting platforms ($PLATFORMS), or
@@ -106,8 +108,9 @@ fetch() { # url file
 # out: the parent's wildcard already blocks it (a quarter of the 165 list, and of the memory it takes).
 zone_from() { # tw165|twmoda|stalkerware|cti file
   python3 -I - "$1" "$2" "$EXCLUDE" "$PLATFORMS" "$SUFFIXES" "$CTI_MAX_NAMES" <<'PY'
-import csv, json, os, re, sys
+import csv, datetime, json, os, re, sys
 kind, path, exclude, platforms_path, suffixes_path, cti_max = sys.argv[1:7]
+MODA_DAYS = 365
 host = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
 def clean(raw):
     name = re.sub(r"^[^a-z0-9]+", "", re.sub(r"^[a-z]+://", "", (raw or "").strip().lower()))
@@ -131,7 +134,11 @@ elif kind in ("stalkerware", "cti"):
             names.add(clean(line))
 else:
     source = f"數位發展部數位產業署聲請詐騙網域名稱停止解析網址清單, MODA (data.gov.tw/dataset/165027), {OGDL}"
+    cutoff = (datetime.date.today() - datetime.timedelta(days=MODA_DAYS)).strftime("%Y%m%d")
     for row in json.load(open(path, encoding="utf-8-sig")):
+        stopped = str(row.get("停止解析日期") or "").strip()
+        if re.fullmatch(r"\d{8}", stopped) and stopped < cutoff:
+            continue
         domain, url = clean(row.get("網域名稱")), clean(row.get("偽冒網址"))
         names.add(url if url and domain and url != domain and not url.endswith("." + domain) else domain or url)
 names.discard(None)
