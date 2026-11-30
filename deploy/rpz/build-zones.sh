@@ -79,6 +79,16 @@ refresh_platforms() {
 refresh_platforms
 for z in "${ZONES[@]}"; do refresh "$z"; done
 
+# a government dataset that lists another file now: the address in lists.sh still answers, with the old data. A dataset
+# page that cannot be read is only logged, the list itself was checked above.
+for z in "${!DATASET[@]}"; do
+  source_listed "$z"
+  case $? in
+    1) problem "$z" moved "data.gov.tw lists another file for dataset ${DATASET[$z]} now, update SRC in lists.sh" ;;
+    2) echo "$(date -Is) $z: the data.gov.tw page of dataset ${DATASET[$z]} could not be read" >&2 ;;
+  esac
+done
+
 python3 -I dedupe.py zones/raw zones "${ZONES[@]}" || problem all dedupe "a list would lose too much to earlier ones, keeping its previous zone"
 
 # every run, not only when a list changed upstream: what an earlier list dropped comes back to the later ones
