@@ -2,7 +2,7 @@
 # API runs from has neither uv nor pip: nothing in it installs packages, and neither shows up in its SBOM or its scans.
 # Both stages start from the same Python, so the environment's links to it hold.
 # The tag moves with every patch release; the digest is what was reviewed. Dependabot proposes the next one
-FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928 AS build
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
 COPY --from=ghcr.io/astral-sh/uv:0.10.7@sha256:edd1fd89f3e5b005814cc8f777610445d7b7e3ed05361f9ddfae67bebfe8456a /uv /usr/local/bin/uv
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
@@ -10,7 +10,7 @@ COPY pyproject.toml uv.lock ./
 # (docker-compose.yml) and Python cannot write .pyc there
 RUN uv sync --frozen --no-dev --no-install-project --no-cache --compile-bytecode
 
-FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 # the API and the worker reach the nodes' awgctl over SSH
 RUN apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/*
 # pip comes with the Python image and is not used at run time; the copy ensurepip keeps goes too
