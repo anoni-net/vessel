@@ -38,6 +38,31 @@ declare -A SRC=(
 PUBLIC_SUFFIXES=https://raw.githubusercontent.com/publicsuffix/list/main/public_suffix_list.dat
 # shellcheck disable=SC2034  # read by build-zones.sh
 MIN_PLATFORMS=1000
+# The data.gov.tw dataset each government list is published in. The platform can replace a dataset's file with a new
+# one and leave the old address answering with the old data (165 in November 2026: a month with no update while the
+# dataset had October's), so build-zones.sh checks that SRC is still a file its dataset lists.
+# shellcheck disable=SC2034  # read by build-zones.sh
+declare -A DATASET=([tw165]=176455 [twmoda]=165027)
+DATASET_API=https://data.gov.tw/api/v2/rest/dataset
+
+# Is SRC[zone] one of the files its dataset lists now? 0 yes, 1 no, 2 the dataset page could not be read.
+source_listed() { # zone
+  local meta rc
+  meta=$(mktemp)
+  fetch "$DATASET_API/${DATASET[$1]}" "$meta" || { rm -f "$meta"; return 2; }
+  python3 -I - "$meta" "${SRC[$1]}" <<'PY'
+import json, sys
+try:
+    files = {f.get("resourceDownloadUrl") for f in json.load(open(sys.argv[1], encoding="utf-8"))["result"]["distribution"]}
+except (ValueError, KeyError, TypeError, AttributeError):
+    sys.exit(2)
+sys.exit(0 if sys.argv[2] in files else 1 if files else 2)
+PY
+  rc=$?
+  rm -f "$meta"
+  return $rc
+}
+
 # fewer lines than this means the download went wrong (Echap's list has about 1,300 lines once turned into a zone)
 declare -A MIN_LINES=([stalkerware]=500 [cti]=100000 [twmoda]=100)
 # more lines than this and the list stays as it was: CTI takes about 1.3 KB of memory a name, grew by 420,000 names in

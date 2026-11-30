@@ -67,6 +67,11 @@ SH
 chmod +x "$TMP/bin/curl" "$TMP/bin/docker"
 export PATH=$TMP/bin:$PATH VESSEL_RPZ_DIR=$R VESSEL_NTFY=http://ntfy.invalid/t
 build() { : > "$TMP/docker.log"; "$R/build-zones.sh" > "$TMP/out" 2>&1; }
+# data.gov.tw's page of a dataset, listing one file
+dataset() { printf '{"success": true, "result": {"distribution": [{"resourceDownloadUrl": "%s"}]}}' "$2" > "$TMP/up/$1"; }
+src_of() { sed -n "s/^  \[$1\]=//p" lists.sh; }
+dataset 176455 "$(src_of tw165)"
+dataset 165027 "$(src_of twmoda)"
 serial() { awk '$2 == "SOA" { print $5 }' "$R/zones/$1.zone"; }
 
 build || { cat "$TMP/out"; fail "first build"; }
@@ -118,5 +123,24 @@ build && fail "a short list of platforms should end non-zero"
 grep -qx 'pages.dev' "$R/platforms.txt" || fail "a short list of platforms replaced the last copy"
 grep -qx 'suffix.example' "$R/suffixes.txt" || fail "a short list of platforms replaced the public suffixes"
 [ -z "$(find "$R" -maxdepth 1 \( -name 'platforms.?*' -o -name 'suffixes.?*' \) ! -name platforms.txt ! -name suffixes.txt)" ] || fail "temporary platform files left behind"
+
+# a government dataset that lists another file now alerts, once; a dataset page that cannot be read does not
+python3 -I - "$TMP/up" <<'PY'
+import sys
+open(f"{sys.argv[1]}/public_suffix_list.dat", "w").write("// ===BEGIN ICANN DOMAINS===\ncom\nsuffix.example\n// ===END ICANN DOMAINS===\n// ===BEGIN PRIVATE DOMAINS===\npages.dev\n" + "".join(f"p{i}.example\n" for i in range(1000)) + "// ===END PRIVATE DOMAINS===\n")
+PY
+build || { cat "$TMP/out"; fail "a build with every source as it should be"; }
+n=$(wc -l < "$TMP/pushes")
+dataset 176455 "https://example.invalid/the-new-file"
+build && fail "a dataset that lists another file should end non-zero"
+[ "$(wc -l < "$TMP/pushes")" = $(( n + 1 )) ] || fail "expected one push for the moved file"
+tail -n 1 "$TMP/pushes" | grep -q 'tw165:moved' || fail "the push does not name the moved list: $(tail -n 1 "$TMP/pushes")"
+grep -q 'tw165: data.gov.tw lists another file' "$TMP/out" || fail "the log does not say what to do"
+dataset 176455 "$(src_of tw165)"
+build || fail "the file listed again"
+echo 176455 > "$TMP/fail"
+build || { cat "$TMP/out"; fail "a dataset page that cannot be read is no problem"; }
+grep -q 'tw165: the data.gov.tw page of dataset 176455 could not be read' "$TMP/out" || fail "an unread dataset page is not logged"
+rm "$TMP/fail"
 
 echo "build-zones: all checks passed"
