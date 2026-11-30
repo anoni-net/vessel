@@ -16,3 +16,9 @@ updates:
   - package-ecosystem: docker-compose
     directory: /deploy
     schedule: { interval: weekly }
+    # A new PostgreSQL major version is a maintenance of its own, not a bump: the image keeps its data under
+    # /var/lib/postgresql/<major>/docker, so the next major starts on an empty database, and the data has to be moved
+    # with pg_dump or pg_upgrade. Minor releases and new digests of the same tag still come in.
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
