@@ -3,6 +3,7 @@ import socket
 import ssl
 import threading
 import time
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -95,6 +96,17 @@ def test_parse_moda_prefers_the_scam_urls_host_when_the_domain_field_disagrees()
         {"網域名稱": "parent.example", "偽冒網址": "https://pay.parent.example/x"},
     ], ensure_ascii=False)
     assert blocklists.parse_moda("\ufeff" + text) == frozenset({"shop.example", "laobeibi.example", "mail.example", "parent.example"})
+
+
+def test_parse_moda_leaves_out_rows_stopped_over_a_year_ago():
+    text = json.dumps([
+        {"網域名稱": "recent.example", "偽冒網址": "https://recent.example/", "停止解析日期": "20260905"},
+        {"網域名稱": "old.example", "偽冒網址": "https://old.example/", "停止解析日期": "20250830"},
+        {"網域名稱": "undated.example", "偽冒網址": "https://undated.example/"},
+        {"網域名稱": "odd.example", "偽冒網址": "https://odd.example/", "停止解析日期": "2025-08-30"},
+    ], ensure_ascii=False)
+    assert blocklists.parse_moda(text, today=date(2026, 9, 1)) == frozenset(
+        {"recent.example", "undated.example", "odd.example"})
 
 
 def test_lookup_names_the_filters_that_block_a_site(api):

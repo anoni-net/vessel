@@ -52,6 +52,18 @@ for name in scam-shop.com.tw fake.github.io; do grep -qx "$name CNAME ." "$TMP/1
 if grep -qE '^(\*\.)?(com\.tw|github\.io) ' "$TMP/165.rpz"; then fail "a shared name was listed"; fi
 if grep -q 'rpz-' "$TMP/165.rpz"; then fail "an RPZ trigger was listed"; fi
 
+# MODA: rows stopped more than a year ago are left out, a row without a readable date stays
+python3 -c 'import json, sys; json.dump([
+  {"網域名稱": "recent.example", "偽冒網址": "https://recent.example/", "停止解析日期": sys.argv[1]},
+  {"網域名稱": "old.example", "偽冒網址": "https://old.example/", "停止解析日期": sys.argv[2]},
+  {"網域名稱": "undated.example", "偽冒網址": "https://undated.example/"}], open(sys.argv[3], "w"), ensure_ascii=False)' \
+  "$(date -d '30 days ago' +%Y%m%d)" "$(date -d '400 days ago' +%Y%m%d)" "$TMP/moda.json"
+zone_from twmoda "$TMP/moda.json" > "$TMP/moda.rpz"
+for name in recent.example undated.example; do grep -qx "$name CNAME ." "$TMP/moda.rpz" || fail "$name is missing from twmoda"; done
+if grep -q '^old\.example ' "$TMP/moda.rpz"; then fail "twmoda kept a row stopped over a year ago"; fi
+seq 1 101 > "$TMP/n"
+size_ok twmoda "$TMP/n" || fail "a short MODA list of a normal size was refused"
+
 # the hosting platforms are the private section, with wildcard rules and exceptions reduced to the name they are on
 cat > "$TMP/psl.dat" <<'PSL'
 // ===BEGIN ICANN DOMAINS===
