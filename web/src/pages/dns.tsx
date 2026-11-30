@@ -129,7 +129,6 @@ function Lookup() {
     }
   };
   const list = answer && listOf(answer);
-  const agency = list === "tw165" || list === "twmoda";
   return (
     <form class="card stack" onSubmit={look} data-testid="dns-lookup">
       <h2>{t["dns.lookup.title"]}</h2>
@@ -148,14 +147,15 @@ function Lookup() {
           <p class="strong">{fmt(t[`dns.lookup.${list ?? "none"}`], { domain: answer.domain })}</p>
           {list && <p class="small"><a href={href("/dns/lists/#trouble")}>{t["dns.lookup.why"]}</a></p>}
           {list === "quad9" && <p class="small"><a href="https://quad9.net/result/" target="_blank" rel="noopener">{t["dns.lookup.quad9Check"]}</a></p>}
-          {list === "tw165" && <p class="small">{t["dns.lookup.report165"]}</p>}
-          {list === "twmoda" && <p class="small">{t["dns.lookup.reportModa"]}</p>}
-          {list && !agency && (
+          {list && (
             <p class="small">
               <a class="strong" href={href(`/feedback/?from=dns&${blockedReport(answer.domain, list)}`)}>{t["dns.lookup.report"]}</a>
               {" "}{t["dns.lookup.reportNote"]}
             </p>
           )}
+          {/* a government list: we can exclude the site at once, the ISPs only once its agency lifts the stop */}
+          {list === "tw165" && <p class="small">{t["dns.lookup.report165"]}</p>}
+          {list === "twmoda" && <p class="small">{t["dns.lookup.reportModa"]}</p>}
         </div>
       )}
       <p class="muted small">{t["dns.lookup.privacy"]}</p>
