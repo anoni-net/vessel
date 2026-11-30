@@ -44,7 +44,9 @@ case $cmd in
       d=\$(mktemp -d)
       trap 'sudo rm -rf -- \"\$d\"' EXIT
       tar -x -C \"\$d\"   # the build's files: git archive in node/ leaves out the directory
-      sudo docker build -q --label org.opencontainers.image.revision=$rev -t $tag \"\$d\" >/dev/null
+      # no cache: the cached apk upgrade layer would keep the packages of an earlier build, and the fixes Alpine has
+      # made since would never come in
+      sudo docker build -q --no-cache --label org.opencontainers.image.revision=$rev -t $tag \"\$d\" >/dev/null
       echo \"  built, fingerprint \$($fingerprint)\"
       echo '== the daemon was built with'
       sudo docker run --rm --entrypoint cat $tag /usr/share/vessel-node/amneziawg-go.buildinfo \\
