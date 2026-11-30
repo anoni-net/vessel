@@ -7,13 +7,13 @@ Vessel 的節點。每台主機執行一個容器 `vessel-node`，裡面是 Amne
 | 檔案 | 放在主機的 | 用途 |
 |---|---|---|
 | `Dockerfile`、`start.sh` | `build/`（只供 `drift-check.sh` 比對，節點不建置映像） | 最新穩定版的 Alpine（目前是 3.24）加上 unbound 與 iptables。AmneziaWG 的 `amneziawg-go` 從上游原始碼建置，`awg`、`awg-quick` 從官方 `amneziavpn/amneziawg-go` 映像的固定版本複製過來，見「升級」。`start.sh` 起 AWG、加 DNS 位址、設防火牆、起兩個 unbound |
-| `setup.sh` | 根目錄 | 一次性安裝：確認映像已經載入（`image.sh`）、產生伺服器金鑰與共用參數、下載名單、設 cron、啟動容器。已經有 `server/interface.conf` 就中止 |
+| `setup.sh` | 根目錄 | 一次性安裝：確認映像已經載入（`image.sh`）、產生伺服器金鑰與共用參數、依 `node.env` 的 `RPZ_PRIMARY` 產生訂閱名單的 `rpz-zones.conf`、設 cron、啟動容器。名單在容器啟動之後由 unbound 向主伺服器取得。已經有 `server/interface.conf` 就中止 |
 | `run.sh` | 根目錄 | 重建容器 |
 | `awgctl` | 根目錄，連結到 `/usr/local/sbin/awgctl` | 管理使用者 |
 | `pull-lists.sh` | 根目錄 | 向維護者的主機取得名單的變動。root 的 cron 在 UTC 04:37、10:37、16:37、22:37 執行，名單由主機在 7 分鐘前產生，見 `deploy/rpz/` |
 | `exclude.txt` | 維護者的主機（`deploy/rpz/`） | 不該擋的網域與理由，見「排除清單」 |
 | `unbound/*.conf`、`unbound/vessel.zone` | `unbound/` | 解析器的設定：`none.conf` 不過濾，`filter.conf` 同時服務兩種過濾。`vessel.zone` 讓廣告名單的 CNAME 目標在本機回 NXDOMAIN，見「擋下次數」。`forward-quad9.conf`、`forward-cloudflare.conf` 是有過濾的解析器轉發的對象，節點的 `forward.conf` 依 `node.env` 的 `DNS_FORWARD` 連到其中一份，由 `run.sh` 建立，見「轉發給 Quad9」 |
-| `node.env.example` | 複製成 `node.env` | 節點的公開 IP 與 AWG 的埠，不進 repo |
+| `node.env.example` | 複製成 `node.env` | 每台節點各自的設定：公開 IP、AWG 的埠、名單主伺服器與分析主機的位址，以及選填的 `DNS_FORWARD`、`UPLINK_RATE`、`PROBE_CONTROL_PORT`。不進 repo |
 | `host/vessel-inspect.conf` | `/etc/modules-load.d/` | 裝置檢測需要的核心模組，見「裝置檢測」 |
 | `host/vessel-inspect-restore.service`、`host/vessel-inspect-restore.timer` | `/etc/systemd/system/` | 容器重新啟動之後，每分鐘把節點接受過的檢測加回去，見「裝置檢測」 |
 | `host/99-vessel-node.conf` | `/etc/sysctl.d/` | 主機的核心參數，見「主機的調校」 |
@@ -24,7 +24,7 @@ Vessel 的節點。每台主機執行一個容器 `vessel-node`，裡面是 Amne
 
 同樣的對照也寫在 `files.tsv`，加上檔案的權限與變動後要做的事（重建映像、HUP、重啟哪個服務），給 `drift-check.sh` 讀取。新增或搬動檔案時兩邊一起改，`node/test/files-test.sh` 在 `node/` 有檔案沒列進 `files.tsv` 時失敗。
 
-主機上另外有 `server/`（伺服器私鑰與 `HeaderProtectionKey`）、`peers/`、`clients/`、`conf/awg0.conf` 與 `rpz/`，都不進 repo。
+主機上另外有 `server/`（伺服器私鑰與 `HeaderProtectionKey`）、`peers/`、`clients/`、`conf/awg0.conf` 與 `rpz-sub/`（unbound 收到的名單，掛進容器的 `/var/lib/unbound-rpz`），都不進 repo。
 
 ## 安裝
 
@@ -47,14 +47,14 @@ bash /opt/vessel-node/setup.sh
 
 - 對外網卡的佇列改成 `fq_codel`：雲端映像留著 `pfifo_fast`，所有封包排同一個隊。有人大量下載時，其他人的網頁與 DNS 封包會排在後面。`fq_codel` 每條連線各自排隊，短小的封包先過
 - 開啟網卡的 `rx-udp-gro-forwarding`：VPN 的 UDP 封包經 Docker 轉送，合併之後每個封包的 CPU 負擔比較低
-- `vm.swappiness` 調到 10：解析器的名單佔約 1 GB 記憶體，換到 swap 的話，查詢會突然變慢
+- `vm.swappiness` 調到 10：容器約佔 0.8 GB 記憶體，大部分是解析器的名單，換到 swap 的話，查詢會突然變慢
 - Docker 開啟 `live-restore`（`host/docker-daemon.json`）：Docker 本身升級或重新啟動時，容器繼續執行，使用者不會斷線。沒有開啟的話，系統自動更新 Docker 時，所有人都會斷線。用 `systemctl reload docker` 生效，不必重啟 Docker 或容器
 
 容器設了記憶體 1,600 MB 與 256 個行程的上限（`run.sh`），加入 DNSBunker CTI 之前，解析器載入名單時的高峰約 1.25 GB，CTI 只留託管平台的部分之後約佔 190 MB。裡面失控時不會連累容器外的 SSH、Tailscale 與 Beszel。現有的容器不必重建，用 `docker update --memory 1600m --memory-swap 1600m --pids-limit 256 vessel-node` 直接套用，不會斷線。
 
 容器只取得它實際使用的特權（`run.sh`），沒有 Docker 預設的那一整組：網路相關的 `NET_ADMIN`、`NET_RAW`、`NET_BIND_SERVICE`，unbound 切換使用者用的 `SETUID`、`SETGID`，重新載入解析器用的 `KILL`，以及 `start.sh` 準備 unbound 檔案用的 `CHOWN`、`DAC_OVERRIDE`，並加上 `no-new-privileges`。`amneziawg-go` 處理網路上任何人送來的封包，萬一它被攻破，能用的權限只有這些。`node/test/caps-test.sh` 照 `run.sh` 的參數啟動容器，確認通道、轉送規則、兩個解析器，以及 `awgctl`、`pull-lists.sh` 在容器裡做的事都正常，少了需要的特權就會失敗。容器的檔案系統是唯讀的，節點寫入的東西只在記憶體裡：`/run`（AmneziaWG 的控制 socket、unbound 的 pid 與控制 socket、iptables 的鎖）、`/tmp`（`awgctl` 同步使用者時的暫存檔）與 `/var/lib/unbound`（`start.sh` 每次啟動時產生的 DNSSEC 根金鑰），其他都在掛載的目錄裡。萬一容器被攻破，也無法改掉映像裡的程式。改特權或寫入的位置都要重建容器（`run.sh`），所有人會斷線幾秒。
 
-UDP 的 socket 緩衝不用調，`amneziawg-go` 有 `NET_ADMIN`，會自己強制取得它要的大小。
+UDP 的 socket 緩衝不用調，`amneziawg-go` 有 `NET_ADMIN`，會自己強制取得它要的大小。連線追蹤表的上限（`nf_conntrack_max`）由 `host/vessel-probe-watch.sh` 調到 262144，見「探測與掃描的觀察」。
 
 ```bash
 install -m 644 host/99-vessel-node.conf /etc/sysctl.d/99-vessel-node.conf && sysctl --system
@@ -97,7 +97,7 @@ awgctl inspect status --json                  # 檢測中的裝置
 
 ## 入口網站的金鑰
 
-入口網站經 tailnet 用 SSH 呼叫節點，那把金鑰在節點上綁定 `awgctl-remote`，只能執行 `add-pubkey`、`remove`、`suspend`、`resume`、`throttle on`、`throttle off`、`list --json`、`usage --json`、讀取「節點打不開的網站」結果的 `reach --json`，以及讀取「探測與掃描的觀察」每小時紀錄的 `probe --csv`，參數數量不對、要開 shell 或執行其他指令都會被拒絕。把 `awgctl-remote` 放到 `/usr/local/sbin/`，root 的 `authorized_keys` 加上：
+入口網站經 tailnet 用 SSH 呼叫節點，那把金鑰在節點上綁定 `awgctl-remote`，只能執行 `add-pubkey`、`remove`、`suspend`、`resume`、`throttle on`、`throttle off`、`list --json`、`usage --json`、讀取「節點打不開的網站」結果的 `reach --json`，以及讀取「探測與掃描的觀察」每小時紀錄的 `probe --csv`，以及裝置檢測用的 `inspect on`、`inspect off`、`inspect status --json`、`inspect confirms --json`、`inspect ack`，參數數量不對、要開 shell 或執行其他指令都會被拒絕。把 `awgctl-remote` 放到 `/usr/local/sbin/`，root 的 `authorized_keys` 加上：
 
 ```
 command="/usr/local/sbin/awgctl-remote",restrict,from="<入口網站主機的 tailnet IP>" ssh-ed25519 AAAA... vessel-portal
@@ -121,10 +121,10 @@ command="/usr/local/sbin/awgctl-remote",restrict,from="<入口網站主機的 ta
 | 位址 | 選項 | 名單 |
 |---|---|---|
 | `10.8.1.1` | 不過濾 | 無 |
-| `10.8.1.253` | 擋惡意網站 | [HaGeZi](https://github.com/hagezi/dns-blocklists) Threat Intelligence Feeds（mini），加上 165 與數位產業署停止解析的詐騙網站、Echap 收集的跟蹤軟體網域與 DNSBunker CTI 裡託管平台的部分，其他查詢轉給 Quad9 |
-| `10.8.1.254` | 再擋廣告 | 上面五份，加上 HaGeZi Multi PRO，其他查詢轉給 Quad9 |
+| `10.8.1.253` | 擋惡意網站 | [HaGeZi](https://github.com/hagezi/dns-blocklists) Threat Intelligence Feeds（mini），加上 165 與數位產業署停止解析的詐騙網站、Echap 收集的跟蹤軟體網域與 DNSBunker CTI 裡託管平台的部分，其他查詢轉給 Quad9（台北節點是 Cloudflare） |
+| `10.8.1.254` | 再擋廣告 | 上面五份，加上 HaGeZi Multi PRO，其他查詢轉給 Quad9（台北節點是 Cloudflare） |
 
-兩個 unbound 都不記錄查詢，開 DNSSEC 驗證，只接受隧道內的查詢。不過濾的 unbound 自行遞迴查詢，開 QNAME 最小化。名單載入後約佔 0.7 GB 記憶體（DNSBunker CTI 約 190 MB，依每個網域 1.3 KB 估算），節點至少要 2 GB，並準備 1 GB 以上的 swap，重新載入名單時用量會短暫升高。
+兩個 unbound 都不記錄查詢，開 DNSSEC 驗證，只接受隧道內的查詢。不過濾的 unbound 自行遞迴查詢，開 QNAME 最小化。名單載入後，容器約佔 0.8 GB 記憶體（2026-11-30 三台節點實測，DNSBunker CTI 約 190 MB，依每個網域 1.3 KB 估算），節點至少要 2 GB，並準備 1 GB 以上的 swap，重新載入名單時用量會短暫升高。
 
 ### 一個 unbound 服務兩種過濾
 
@@ -264,7 +264,7 @@ VPN 使用者只能上網：
 - 把封包送到分析主機的 `vessel-inspect-stream` 用 `nsenter` 進入容器當時的網路空間讀取。容器重建或重新啟動之後，網路空間是新的，舊的那個不再有封包，也不會自己結束。所以它每 15 秒確認一次容器的行程，換過了就結束，由 systemd 在 15 秒後重新連上新的網路空間
 - 恢復只用節點自己的紀錄，不會開始節點沒有核對過確認碼的檢測，也不會延長結束時間。已經過了結束時間、位址已經沒有裝置，或內容讀不懂的紀錄會被刪除。清除規則的地方（`inspect off`、`remove`、位址配給新的裝置）都會一起刪除紀錄。在有紀錄之前就開始的檢測，`restore` 會先依正在執行的規則補上紀錄
 
-`host/vessel-inspect.conf` 放到 `/etc/modules-load.d/`，開機時載入 `xt_time` 與 `nfnetlink_log`，容器沒有權限自己載入模組。
+`host/vessel-inspect.conf` 放到 `/etc/modules-load.d/`，開機時載入 `xt_time`、`xt_connbytes`、`nfnetlink_log` 與 `xt_NFLOG`，容器沒有權限自己載入模組。
 
 恢復用的計時器：
 
@@ -409,7 +409,7 @@ Dependabot 的 PR 會在 CI 建置節點映像，並執行上游的測試，有�
 
 AmneziaWG 換協定世代時，舊的設定檔可能不相容，要請所有人重新建立裝置。
 
-升級 AmneziaWG 或改了 `Dockerfile` 之後，依序執行 `node/test/awg-params-test.sh`、`tools/dpi-check/run.sh` 與 `tools/handshake-check/run.sh`，兩個工具都用 `Dockerfile` 的 `awg` 階段，也就是從原始碼建置的 daemon。另外重讀下一節列的上游 issue 是否已經修正。
+升級 AmneziaWG 或改了 `Dockerfile` 之後，依序執行 `node/test/awg-params-test.sh`、`tools/dpi-check/run.sh` 與 `tools/handshake-check/run.sh`，兩個工具都用 `Dockerfile` 的 `awg` 階段，也就是從原始碼建置的 daemon。另外重讀「AmneziaWG 的參數」一節列的上游 issue 是否已經修正。
 
 #### 修改原始碼的時機
 
@@ -435,7 +435,7 @@ node/drift-check.sh <節點的 SSH 別名>...   # 有不同時列出檔案，結
 
 ### AmneziaWG 的參數
 
-`setup.sh` 寫進 `server/interface.conf` 與 `server/client-params.conf` 的共用參數，以及 `awgctl` 替每台裝置產生的參數，有幾個值不能隨意更動。原因是 `amneziawg-go` 有兩個問題，節點目前的版本（`v3.1.20261116`，2026-11-17 確認是最新版）只修正了其中一個，我們的值兩個都避開。官方的用戶端 App 內嵌同一份程式，版本通常比節點舊，例如 iOS 版在 2026-11-11 內嵌的是 `v3.1.20260814`，兩個問題在用戶端都還存在。
+`setup.sh` 寫進 `server/interface.conf` 與 `server/client-params.conf` 的共用參數，以及 `awgctl` 替每台裝置產生的參數，有幾個值不能隨意更動。原因是 `amneziawg-go` 有兩個問題，節點目前的版本（`v3.1.20261116`，2026-11-30 確認仍是最新版）只修正了其中一個，我們的值兩個都避開。官方的用戶端 App 內嵌同一份程式，版本通常比節點舊，例如 iOS 版在 2026-11-11 內嵌的是 `v3.1.20260814`，兩個問題在用戶端都還存在。
 
 | 參數 | 值 | 更動的後果 |
 |---|---|---|
