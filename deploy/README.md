@@ -60,6 +60,16 @@ deploy/deploy.sh
 
 會拉最新的 main、建置前端、更新 `/srv/vessel/web` 與 `/srv/vessel/web-onion`、重建映像、先執行遷移，再重啟後端與 worker。`/etc/vessel` 的檔案只有 root 能讀，所以 compose 用 sudo 執行。重啟後端與 worker 不影響已經連上的裝置，連線只經過節點。
 
+資料庫的映像是官方的 PostgreSQL 再加一層 `apk upgrade`（`postgres/Dockerfile`），補上官方映像建置之後 Alpine 才發布的安全修正。`deploy.sh` 建置時沿用快取，資料庫的映像不變，部署不會重啟資料庫。要取得新的修正時（例如每週的漏洞比對列出資料庫映像的套件），另外重建並重啟資料庫：
+
+```bash
+cd deploy
+sudo docker compose build --no-cache db
+sudo docker compose up -d --wait db
+```
+
+重啟期間後端與 worker 有幾秒連不上資料庫，入口網站的請求會失敗，連線池之後換上新的連線。已經連上的裝置不受影響。換成 PostgreSQL 的下一個主版本要搬資料，不能這樣直接重建（`.github/dependabot.yml` 的註解）。
+
 ## 發行
 
 Vessel 是部署給使用者的服務，沒有讓人下載安裝的版本。每次把變動部署到後端或節點之後，在維護者的電腦上建立一個發行，記錄這次部署了什麼：

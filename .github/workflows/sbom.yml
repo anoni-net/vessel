@@ -1,13 +1,13 @@
 name: SBOM
 
 # What Vessel is made of, as CycloneDX: the lockfiles of the code, build tools included (source), the images the
-# hosts build from this repo (api, node, rpz), and the images the deployment pulls as they are (postgres, the Zeek of
+# hosts build from this repo (api, node, rpz, db), and the images the deployment pulls as they are (the Zeek of
 # inspect/, the Node.js that deploy.sh builds the web with). A scan of the repo alone reads only the lockfiles, so the
 # images are built and pulled here.
 #
 # Only the source SBOM is kept, as a workflow artifact for 90 days: the lockfiles are public anyway. The images'
-# SBOMs stay inside the run, and so does what Grype finds in them. The node image installs Alpine's packages with apk
-# at build time, so a node rebuilt on another day can hold newer packages than these; tools/host-sbom reads what a
+# SBOMs stay inside the run, and so does what Grype finds in them. The node, rpz and db images upgrade Alpine's packages
+# with apk at build time, so a host that rebuilt them on another day can hold other packages than these; tools/host-sbom reads what a
 # host actually runs.
 #
 # Once a week, and by hand, Grype compares every SBOM with the vulnerability databases and lists what has a fixed
@@ -43,6 +43,7 @@ jobs:
           docker build -q -t vessel-api api
           docker build -q -t vessel-node node
           docker build -q -t vessel-rpz deploy/rpz
+          docker build -q -t vessel-db deploy/postgres
       - name: write the SBOMs
         env:
           SYFT: ${{ steps.syft.outputs.cmd }}
@@ -54,12 +55,12 @@ jobs:
           set -euo pipefail
           mkdir sbom images
           "$SYFT" scan dir:. --source-name vessel --source-version "$GITHUB_SHA" -o cyclonedx-json=sbom/source.cdx.json
-          for name in api node rpz; do
+          for name in api node rpz db; do
             "$SYFT" scan "docker:vessel-$name" --source-name "vessel-$name" --source-version "$GITHUB_SHA" -o "cyclonedx-json=images/image-$name.cdx.json"
           done
-          # the images fixed by digest outside a Dockerfile; Dependabot proposes updates for none of the last two
+          # the images fixed by digest outside a Dockerfile; Dependabot proposes updates for neither
           refs=$(grep -ohE '[a-z0-9][a-z0-9./_-]*(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}' deploy/docker-compose.yml inspect/analyze.py deploy/deploy.sh | sort -u)
-          [ "$(echo "$refs" | wc -l)" -eq 3 ] || { echo "expected three pulled images, found:"; echo "$refs"; exit 1; }
+          [ "$(echo "$refs" | wc -l)" -eq 2 ] || { echo "expected two pulled images, found:"; echo "$refs"; exit 1; }
           for ref in $refs; do
             name=$(echo "${ref%%[:@]*}" | tr / -)
             "$SYFT" scan "registry:$ref" -o "cyclonedx-json=images/pulled-$name.cdx.json"
