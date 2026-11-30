@@ -411,6 +411,18 @@ AmneziaWG 換協定世代時，舊的設定檔可能不相容，要請所有人�
 
 升級 AmneziaWG 或改了 `Dockerfile` 之後，依序執行 `node/test/awg-params-test.sh`、`tools/dpi-check/run.sh` 與 `tools/handshake-check/run.sh`，兩個工具都用 `Dockerfile` 的 `awg` 階段，也就是從原始碼建置的 daemon。另外重讀下一節列的上游 issue 是否已經修正。
 
+#### 修改原始碼的時機
+
+只控制依賴與編譯環境、原始碼照用上游的做法，涵蓋了目前的安全需求。2026-11-30 評估過 fork 上游，當時還沒合併的 PR 裡，沒有節點非修不可的修正。amnezia-vpn/amneziawg-go#186 用相等的 S 值避開，amnezia-vpn/amneziawg-go#189 已在 `v3.1.20261116` 修正。fork 只改得到節點，使用者用的是官方 App，用戶端的問題修不到。改了協定的話，官方 App 也會連不上。
+
+出現下面任一種情況，再改成修改原始碼：
+
+- 上游公開的漏洞超過一個月沒有修正版本
+- 節點需要只改伺服器端的修正，上游一直沒有合併
+- 上游停止維護，例如超過半年沒有發行，或 issue 一直沒有回應
+
+到時先把修改寫成 patch 放在 `node/amneziawg-patches/`，由 `Dockerfile` 在取得上游原始碼之後依序套用，不另外維護一份 fork 的 repo。每個 patch 都能單獨審查，上游合併之後刪掉對應的 patch。
+
 ### 落差檢查
 
 2026-11-17 以前節點靠手動複製檔案部署，每次只複製改到的檔案，沒被複製的就停在舊版。`drift-check.sh` 依 `files.tsv` 比對節點上的每個檔案跟目前的 checkout 是否相同，權限是否一致，只讀不改：
