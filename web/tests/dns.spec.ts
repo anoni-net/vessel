@@ -75,19 +75,19 @@ test("look up whether a site is on the lists, and report one blocked by mistake"
   await box.getByRole("button", { name: "查詢" }).click();
   await expect(box.getByTestId("lookup-answer")).toContainText("在擋廣告與追蹤的名單上，只有選了「擋惡意網站、廣告與追蹤」的裝置會擋下它。");
 
-  // the 165 list: appeals go to the hotline, not to us
+  // the 165 list: reported to us, who can exclude it at once, and appealed to the hotline, which lifts it at the ISPs
   await box.getByLabel("網址或網域").fill("scam.example");
   await box.getByRole("button", { name: "查詢" }).click();
   await expect(box.getByTestId("lookup-answer")).toContainText("scam.example 在台灣警政署 165 停止解析的涉詐網站名單上");
-  await expect(box.getByTestId("lookup-answer")).toContainText("請撥 165 反詐騙諮詢專線申訴");
+  await expect(box.getByTestId("lookup-answer")).toContainText("也請撥 165 反詐騙諮詢專線申訴");
   await expect(box.getByTestId("lookup-answer").getByRole("link", { name: "為什麼會被擋、可以怎麼處理" })).toHaveAttribute("href", "/dns/lists/#trouble");
-  await expect(box.getByRole("link", { name: /回報給我們/ })).toHaveCount(0);
+  await expect(box.getByRole("link", { name: /回報給我們/ })).toHaveAttribute("href", /list=tw165/);
 
   await box.getByLabel("網址或網域").fill("fakeshop.example");
   await box.getByRole("button", { name: "查詢" }).click();
   await expect(box.getByTestId("lookup-answer")).toContainText("fakeshop.example 在台灣數位產業署最近一年聲請停止解析的詐騙購物網站名單上");
-  await expect(box.getByTestId("lookup-answer")).toContainText("請向數位產業署申訴");
-  await expect(box.getByRole("link", { name: /回報給我們/ })).toHaveCount(0);
+  await expect(box.getByTestId("lookup-answer")).toContainText("也請向數位產業署申訴");
+  await expect(box.getByRole("link", { name: /回報給我們/ })).toHaveAttribute("href", /list=twmoda/);
 
   await box.getByLabel("網址或網域").fill("sync.spy.example");
   await box.getByRole("button", { name: "查詢" }).click();
@@ -112,6 +112,17 @@ test("look up whether a site is on the lists, and report one blocked by mistake"
   const attach = page.getByTestId("attach-check");
   await expect(attach).toContainText("附上要回報的網站");
   await expect(attach).toContainText("誤擋回報：phish.example（擋惡意網站的名單）");
+});
+
+test("a site on a government list can be reported to us too", async ({ page }) => {
+  await page.goto("/feedback/?from=dns&blocked=scam.example&list=tw165");
+  await expect(page.getByTestId("attach-check")).toContainText("誤擋回報：scam.example（165 停止解析的涉詐網站名單）");
+  await page.goto("/feedback/?from=dns&blocked=fakeshop.example&list=twmoda");
+  await expect(page.getByTestId("attach-check")).toContainText("誤擋回報：fakeshop.example（數位產業署的詐騙網域名單）");
+  // a list the page does not know attaches nothing
+  await page.goto("/feedback/?from=dns&blocked=scam.example&list=other");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByTestId("attach-check")).toHaveCount(0);
 });
 
 test("a report link with anything but a host name attaches nothing", async ({ page }) => {

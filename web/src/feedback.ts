@@ -115,8 +115,9 @@ export async function sendFeedback(payload: FormPayload): Promise<FeedbackResult
   return res.status === 403 ? "closed" : "other";
 }
 
-/** A site reported as blocked by mistake, from the lookup on the DNS page: `?blocked=<domain>&list=<malware|ads>` */
-export type BlockedReport = { domain: string; list: "malware" | "stalkerware" | "cti" | "ads" | "quad9" };
+/** A site reported as blocked by mistake, from the lookup on the DNS page: `?blocked=<domain>&list=<malware|ads|...>` */
+export type BlockedReport = { domain: string; list: "malware" | "tw165" | "twmoda" | "stalkerware" | "cti" | "ads" | "quad9" };
+const REPORTABLE: readonly string[] = ["malware", "tw165", "twmoda", "stalkerware", "cti", "ads", "quad9"];
 
 export const blockedReport = (domain: string, list: BlockedReport["list"]) =>
   `blocked=${encodeURIComponent(domain)}&list=${list}`;
@@ -126,5 +127,5 @@ export function decodeBlocked(q: URLSearchParams): BlockedReport | null {
   const list = q.get("list");
   // only what the backend could have answered with: an ASCII host name
   if (domain.length > 253 || !/^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(domain)) return null;
-  return list === "malware" || list === "stalkerware" || list === "cti" || list === "ads" || list === "quad9" ? { domain, list } : null;
+  return list && REPORTABLE.includes(list) ? { domain, list: list as BlockedReport["list"] } : null;
 }
