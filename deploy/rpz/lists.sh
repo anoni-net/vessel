@@ -24,7 +24,9 @@ MAX_BYTES=$((64 * 1024 * 1024))
 # shellcheck disable=SC2034  # read by build-zones.sh
 declare -A SRC=(
   [malware]=https://raw.githubusercontent.com/hagezi/dns-blocklists/main/rpz/tif.mini.txt
-  [tw165]=https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/29E8E643-88ED-4952-B21E-BD42A3B7108C/resource/D7839A03-8491-490E-BAF7-2ED2D98C5157/download
+  # data.gov.tw lists the current file of dataset 176455; when the police publish a new one the old address keeps
+  # answering with the old data, so a list that stops growing is checked against the dataset page
+  [tw165]=https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/29E8E643-88ED-4952-B21E-BD42A3B7108C/resource/40DB6A77-C556-41D6-AFCC-B22ACC1ECA5B/download
   [twmoda]=https://www-api.moda.gov.tw/OpenData/Files/16352
   [stalkerware]=https://raw.githubusercontent.com/AssoEchap/stalkerware-indicators/master/generated/hosts
   [cti]=https://raw.githubusercontent.com/DNSBunker/CTI/refs/heads/main/domains.txt
