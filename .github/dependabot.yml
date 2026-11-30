@@ -7,14 +7,7 @@ updates:
     directory: /
     schedule: { interval: weekly }
   - package-ecosystem: docker
-    directories: [/api, /node, /deploy/rpz]
-    schedule: { interval: weekly }
-  # the golang.org/x modules node/Dockerfile builds amneziawg-go with (node/amneziawg-deps/go.mod)
-  - package-ecosystem: gomod
-    directory: /node/amneziawg-deps
-    schedule: { interval: weekly }
-  - package-ecosystem: docker-compose
-    directory: /deploy
+    directories: [/api, /node, /deploy/rpz, /deploy/postgres]
     schedule: { interval: weekly }
     # A new PostgreSQL major version is a maintenance of its own, not a bump: the image keeps its data under
     # /var/lib/postgresql/<major>/docker, so the next major starts on an empty database, and the data has to be moved
@@ -22,3 +15,10 @@ updates:
     ignore:
       - dependency-name: postgres
         update-types: ["version-update:semver-major"]
+  # the golang.org/x modules node/Dockerfile builds amneziawg-go with (node/amneziawg-deps/go.mod)
+  - package-ecosystem: gomod
+    directory: /node/amneziawg-deps
+    schedule: { interval: weekly }
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule: { interval: weekly }

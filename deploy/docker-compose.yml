@@ -10,7 +10,9 @@ name: vessel
 
 services:
   db:
-    image: postgres:18.7-alpine3.24@sha256:75dcac3dfb1cd01ca3536910bbc84128759362f8b118bf8c55b38a94f68f3b73
+    # the official image with Alpine's later fixes (postgres/Dockerfile)
+    build: postgres
+    image: vessel-db:18.7
     restart: unless-stopped
     environment:
       POSTGRES_DB: vessel
