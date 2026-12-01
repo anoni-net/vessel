@@ -51,6 +51,44 @@ test("public pages send the path and nothing else", async () => {
   await page.close();
 });
 
+test("the first page view keeps the link's source tags, and nothing else of the address", async () => {
+  const [page, sent] = await open();
+  await page.goto(ORIGIN + "/en/learn/?from=x&utm_source=newsletter&utm_medium=email&utm_campaign=anoni_261125&utm_content=ab12&d=d-abcdef123456#faq");
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].url).toBe("/en/learn/?utm_source=newsletter&utm_medium=email&utm_campaign=anoni_261125");
+  // the next page is the same visit: the path only
+  await page.getByRole("link", { name: "Terms of use" }).click();
+  await expect.poll(() => sent.map((s) => s.url)).toEqual([sent[0].url, "/en/terms/"]);
+  await page.close();
+});
+
+test("source tags that are not a short plain value are dropped", async () => {
+  const [page, sent] = await open();
+  const long = "a".repeat(65);
+  await page.goto(ORIGIN + `/faq/?utm_source=a%20b&utm_medium=email&utm_campaign=${long}&utm_medium=x`);
+  await page.goto(ORIGIN + "/dns/?utm_source=%E9%9B%BB%E5%AD%90%E5%A0%B1&utm_campaign=ok");
+  await expect.poll(() => sent.map((s) => s.url)).toEqual(["/faq/", "/dns/?utm_campaign=ok"]);
+  await page.close();
+});
+
+test("the source tags survive the bare address going to the chosen language", async () => {
+  const [page, sent] = await open(() => localStorage.setItem("vessel-lang", "en"));
+  await page.goto(ORIGIN + "/?utm_source=chatgpt.com");
+  await expect.poll(() => sent.map((s) => s.url)).toEqual(["/en/?utm_source=chatgpt.com"]);
+  await page.close();
+});
+
+test("a visit that lands on an uncounted page carries its source tags to the first counted one", async () => {
+  const [page, sent] = await open(undefined, (method, path) => (path === "/api/me" ? { status: 401, json: { error: "signed_out" } } : undefined));
+  await page.goto(ORIGIN + "/pickup/?utm_source=newsletter&utm_medium=email");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(sent).toEqual([]);
+  await page.getByRole("link", { name: "使用條款" }).click();
+  await expect.poll(() => sent.map((s) => s.url)).toEqual(["/terms/?utm_source=newsletter&utm_medium=email"]);
+  await page.close();
+});
+
 test("pages after sign-in and unknown pages send no page views", async () => {
   const [page, sent] = await open();
   for (const path of ["/devices/", "/account/", "/devices/new/", "/en/account/", "/nope/"]) {
@@ -174,9 +212,9 @@ for (const [mode, expected] of [["fail", [["check-udp-blocked", null]]], ["pass"
     await page.getByRole("button", { name: "開始檢測" }).click();
     await expect(page.getByTestId("check-udp").locator(".badge")).toBeVisible();
     await expect.poll(() => events(sent)).toEqual(expected);
-    // /check/ is not a public page: no page view, and the event has the path and nothing of the network
-    expect(sent.filter((s) => !s.name)).toEqual([]);
-    for (const s of sent) expect(Object.keys(s).sort()).toEqual(["hostname", "language", "name", "referrer", "screen", "url", "website"]);
+    // one page view of /check/, and the event has the path and nothing of the network
+    expect(sent.filter((s) => !s.name).map((s) => s.url)).toEqual(["/check/"]);
+    for (const s of sent.filter((s) => s.name)) expect(Object.keys(s).sort()).toEqual(["hostname", "language", "name", "referrer", "screen", "url", "website"]);
     for (const secret of ["203.0.113.9", "64500", "EXAMPLE", "stun.example"]) expect(JSON.stringify(sent)).not.toContain(secret);
     await page.close();
   });
