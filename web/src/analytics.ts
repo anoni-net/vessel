@@ -1,5 +1,6 @@
 import { ApiError } from "./api.ts";
 import { passkeyErrorCode } from "./passkey.ts";
+import { PUBLIC_PAGES } from "./seo.ts";
 import { IS_ONION } from "./site.ts";
 
 // Statistics go to the community's self-hosted Umami (aa.anoni.net, website anoni-net/vessel). The
@@ -14,7 +15,9 @@ import { IS_ONION } from "./site.ts";
 // visitor picked is the one detail they carry that the database does not.
 //
 // Each request carries the path without query or hash, the language and the screen rounded to
-// hundreds; the first page view also carries the referring site's host. Nothing is sent off
+// hundreds; the first page view also carries the referring site's host and the source tags of the
+// link the visitor arrived by (utm_source, utm_medium and utm_campaign, see landingTags), so visits
+// from the newsletter, search and AI answers can be told apart. Nothing is sent off
 // vessel.anoni.net (local preview, tests and the onion site), when the browser sends Do Not Track or Global Privacy
 // Control, or after the visitor turns it off in the footer (kept in this browser's localStorage).
 // Failures are dropped.
@@ -25,7 +28,13 @@ const WEBSITE = "42ebaa59-2ce5-441a-a4e9-54960b23d784";
 const HOST = "vessel.anoni.net";
 const OPT_OUT = "vessel-analytics-off";
 
-export const PUBLIC = new Set(["/", "/faq/", "/dns/", "/terms/", "/privacy/", "/redeem/", "/login/"]);
+// the pages search engines may list (seo.ts), so a visit that lands on any of them is counted
+export const PUBLIC: ReadonlySet<string> = new Set(PUBLIC_PAGES);
+
+// Source tags kept from the address the visitor arrived at. utm_content is left out: nothing here reads it, and it
+// is the one most easily made unique to a person. A value must be a short plain token, or the tag is dropped.
+const UTM = ["utm_source", "utm_medium", "utm_campaign"];
+const UTM_VALUE = /^[A-Za-z0-9._-]{1,64}$/;
 
 const PLATFORMS = ["android", "apple", "windows"];
 // error codes the pages already translate; anything else is "other"
@@ -88,6 +97,21 @@ export function browserDeclines(): boolean {
   return nav.doNotTrack === "1" || nav.globalPrivacyControl === true;
 }
 
+/** The query with only the source tags, in UTM's order, or "" when there are none. */
+export function landingTags(search: string): string {
+  let q: URLSearchParams;
+  try {
+    q = new URLSearchParams(search);
+  } catch {
+    return "";
+  }
+  const kept = UTM.filter((k) => q.getAll(k).length === 1 && UTM_VALUE.test(q.get(k)!)).map((k) => `${k}=${q.get(k)}`);
+  return kept.length ? "?" + kept.join("&") : "";
+}
+
+// read once at load: the first page counted may come after a page that is not, by when the address has moved on
+const LANDING = typeof location === "undefined" ? "" : landingTags(location.search);
+
 let sessionOff: boolean | null = null;
 
 export function optedOut(): boolean {
@@ -121,8 +145,8 @@ function send(extra: { name?: string; data?: Record<string, string> }) {
     hostname: HOST,
     language: navigator.language,
     screen: coarseScreen(screen.width, screen.height),
-    url: location.pathname,
-    // only the first page view says where the visitor came from
+    // only the first page view says where the visitor came from, and which link brought them
+    url: location.pathname + (firstView && !extra.name ? LANDING : ""),
     referrer: firstView && !extra.name ? referrerHost(document.referrer, location.host) : "",
     ...extra,
   };
