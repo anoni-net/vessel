@@ -1,0 +1,233 @@
+"""Research inspections (toomore/anoni-net-ws#535): what the analysis host keeps sealed, and the maintainer's tool."""
+
+import base64
+import csv
+import gzip
+import io
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "research"))
+import analyze
+import research
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+from test_inspect import T0, Base, ip, logs, nflog, pcap
+
+UNTIL = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 7 * 86400))
+SECRET = "secret-site.example"
+
+
+def keypair():
+    private = X25519PrivateKey.generate()
+    return private, base64.b64encode(research.raw_public(private)).decode()
+
+
+class Research(Base):
+    def setUp(self):
+        super().setUp()
+        self.private, public = keypair()
+        env = mock.patch.dict(os.environ, {"VESSEL_INSPECT_RESEARCH_KEYS": public})
+        env.start()
+        self.addCleanup(env.stop)
+        self.good = analyze.zeek_logs
+        self.addCleanup(setattr, analyze, "zeek_logs", self.good)
+        analyze.zeek_logs = lambda path: logs(
+            conn=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "1.1.1.1", "id.resp_p": 443, "proto": "tcp",
+                   "orig_ip_bytes": 100, "resp_ip_bytes": 900},
+                  {"ts": T0, "uid": "C2", "id.orig_h": "10.8.1.4", "id.resp_h": "2.2.2.2", "id.resp_p": 443, "proto": "tcp"}],
+            ssl=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "server_name": SECRET},
+                 {"ts": T0, "uid": "C2", "id.orig_h": "10.8.1.4", "server_name": "other-device.example"}])
+
+    def capture(self, name="a.pcap"):
+        spool = analyze.HOME / "spool" / "n1"
+        spool.mkdir(parents=True, exist_ok=True)
+        (spool / name).write_bytes(pcap(101, [(T0, ip("10.8.1.3", "1.1.1.1", 100)), (T0, ip("1.1.1.1", "10.8.1.3", 900)),
+                                              (T0, ip("10.8.1.4", "2.2.2.2", 300))]))
+
+    def start(self, address="10.8.1.3"):
+        with redirect_stderr(io.StringIO()):
+            return analyze.research_start("n1", address, UNTIL)
+
+    def opened(self, rid):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out = Path(tmp.name) / "out"
+        with redirect_stderr(io.StringIO()):
+            research.open_dir(self.private, analyze.research_dir(rid), out)
+        return out
+
+    def plain_files(self):
+        """Every file under HOME that holds a name of the device's in the clear."""
+        return [p for p in analyze.HOME.rglob("*") if p.is_file() and SECRET.encode() in p.read_bytes()]
+
+    def test_the_marked_device_is_kept_sealed_and_opens_with_the_key(self):
+        rid = self.start()
+        self.capture()
+        analyze.batch()
+        files = sorted(f.name for f in analyze.research_dir(rid).glob("*.sealed"))
+        self.assertEqual(files, ["a.logs.sealed", "a.pcap.sealed"])
+        self.assertEqual(self.plain_files(), [])
+        out = self.opened(rid)
+        rows = list(csv.DictReader((out / "destinations.csv").open()))
+        self.assertEqual([(r["destination"], r["up_bytes"], r["down_bytes"]) for r in rows], [(SECRET, "100", "900")])
+        # the capture holds the device's packets both ways, and the other device's not at all
+        packets = list(analyze.ipv4_packets(out / "a.pcap"))
+        self.assertEqual([(src, dst) for _, _, src, dst in packets], [("10.8.1.3", "1.1.1.1"), ("1.1.1.1", "10.8.1.3")])
+        self.assertNotIn(b"other-device", (out / "a.logs.json").read_bytes())
+
+    def test_a_device_that_is_not_marked_leaves_nothing(self):
+        self.start("10.8.1.9")
+        self.capture()
+        analyze.batch()
+        self.assertEqual(list((analyze.HOME / "research").rglob("*.sealed")), [])
+
+    def test_once_the_portal_cleared_the_address_a_new_inspection_there_is_not_research(self):
+        rid = self.start()
+        analyze.state_path("n1", "10.8.1.3").unlink()  # what `clear` does as an inspection ends or starts
+        self.capture()
+        analyze.batch()
+        self.assertEqual(list(analyze.research_dir(rid).glob("*.sealed")), [])
+
+    def test_without_a_key_nothing_is_kept_and_it_cannot_start(self):
+        rid = self.start()
+        for keys in ("", "not-a-key", base64.b64encode(b"short").decode()):
+            with mock.patch.dict(os.environ, {"VESSEL_INSPECT_RESEARCH_KEYS": keys}), redirect_stderr(io.StringIO()):
+                self.capture()
+                analyze.batch()
+                self.assertEqual(list(analyze.research_dir(rid).glob("*")), [analyze.research_dir(rid) / "meta.json"])
+                with self.assertRaises(SystemExit):
+                    analyze.research_start("n1", "10.8.1.5", UNTIL)
+
+    def test_a_capture_done_again_replaces_its_files(self):
+        rid = self.start()
+        for _ in range(2):
+            self.capture()
+            analyze.batch()
+        self.assertEqual(len(list(analyze.research_dir(rid).glob("*.sealed"))), 2)
+
+    def test_research_that_fails_does_not_keep_the_capture_or_the_report_back(self):
+        self.start()
+        self.capture()
+        with mock.patch.object(analyze, "seal", side_effect=OSError("disk")), redirect_stderr(io.StringIO()):
+            analyze.batch()
+        self.assertEqual(list((analyze.HOME / "spool" / "n1").iterdir()), [])
+        self.assertEqual(analyze.report("n1", "10.8.1.3")["hours"][0]["up"], 100)
+        self.assertEqual(self.plain_files(), [])
+
+    def test_stop_ends_keeping_and_delete_removes_it(self):
+        rid = self.start()
+        analyze.research_stop(rid)
+        self.capture()
+        analyze.batch()
+        self.assertEqual(list(analyze.research_dir(rid).glob("*.sealed")), [])
+        self.assertNotIn("research", analyze.load_state("n1", "10.8.1.3"))
+        analyze.research_stop(rid, delete=True)
+        self.assertFalse(analyze.research_dir(rid).exists())
+
+    def test_purge_deletes_it_at_its_time(self):
+        rid = self.start()
+        meta = analyze.research_meta(rid)
+        self.assertEqual(meta["delete_at"] - meta["until"], analyze.RESEARCH_DAYS * 86400)
+        analyze.purge(8)
+        self.assertTrue(analyze.research_dir(rid).exists())
+        meta["delete_at"] = int(time.time()) - 1
+        (analyze.research_dir(rid) / "meta.json").write_text(json.dumps(meta))
+        analyze.purge(8)
+        self.assertFalse(analyze.research_dir(rid).exists())
+
+    def test_a_broken_meta_does_not_stop_purge_or_the_others(self):
+        rid = self.start()
+        broken = analyze.HOME / "research" / "0123456789abcdef"
+        broken.mkdir()
+        (broken / "meta.json").write_text('{"node": "n1"}')
+        old = analyze.state_path("n1", "10.8.1.7")
+        old.write_text("{}")
+        os.utime(old, (0, 0))
+        self.capture()
+        analyze.batch()
+        self.assertEqual(len(list(analyze.research_dir(rid).glob("*.sealed"))), 2)
+        analyze.purge(8)
+        self.assertFalse(old.exists())
+        self.assertTrue(broken.exists())  # a day old first, in case it is being written
+        os.utime(broken, (0, 0))
+        analyze.purge(8)
+        self.assertFalse(broken.exists())
+
+    def test_the_nodes_nflog_captures_are_cut_to_the_device(self):
+        path = analyze.HOME / "n.pcap"
+        path.write_bytes(pcap(239, [(T0, nflog(ip("10.8.1.3", "1.1.1.1", 100))), (T0, nflog(ip("10.8.1.4", "1.1.1.1", 100))),
+                                    (T0, nflog(ip("10.8.1.253", "10.8.1.3", 80)))]))
+        cut = analyze.HOME / "cut.pcap"
+        cut.write_bytes(analyze.device_packets(path, "10.8.1.3"))
+        self.assertEqual([(src, dst) for _, _, src, dst in analyze.ipv4_packets(cut)],
+                         [("10.8.1.3", "1.1.1.1"), ("10.8.1.253", "10.8.1.3")])
+
+    def test_list_says_when_the_mark_is_gone(self):
+        rid = self.start()
+        self.assertTrue(analyze.research_list()[0]["marked"])
+        analyze.state_path("n1", "10.8.1.3").unlink()
+        self.assertEqual([(r["id"], r["marked"]) for r in analyze.research_list()], [(rid, False)])
+
+    def test_stopping_early_brings_the_deletion_forward(self):
+        rid = self.start()
+        analyze.research_stop(rid)
+        meta = analyze.research_meta(rid)
+        self.assertLessEqual(meta["delete_at"], time.time() + analyze.RESEARCH_DAYS * 86400)
+
+    def test_a_lookup_in_an_earlier_capture_names_a_later_connection(self):
+        first = logs(dns=[{"ts": T0, "id.orig_h": "10.8.1.3", "query": "cached.example", "answers": ["3.3.3.3"]}])
+        later = logs(conn=[{"ts": T0 + 900, "uid": "C9", "id.orig_h": "10.8.1.3", "id.resp_h": "3.3.3.3", "id.resp_p": 443,
+                            "proto": "tcp"},
+                           {"ts": T0 + 900, "uid": "C8", "id.orig_h": "10.8.1.3", "id.resp_h": "10.8.1.253", "id.resp_p": 53,
+                            "proto": "udp"}])
+        self.assertEqual(list(research.destinations([first, later])), ["cached.example"])
+
+    def test_an_id_is_never_a_path(self):
+        with self.assertRaises(SystemExit):
+            analyze.research_stop("../state", delete=True)
+
+    def test_every_key_gets_a_box_and_a_key_opens_only_its_own(self):
+        other, public = keypair()
+        both = f"{os.environ['VESSEL_INSPECT_RESEARCH_KEYS']} {public}"
+        with mock.patch.dict(os.environ, {"VESSEL_INSPECT_RESEARCH_KEYS": both}):
+            rid = self.start()
+            self.capture()
+            analyze.batch()
+        sealed = json.loads((analyze.research_dir(rid) / "a.logs.sealed").read_text())
+        mine = research.fingerprint(research.raw_public(self.private))
+        self.assertEqual(len(sealed["boxes"]), 2)
+        theirs = next(b for b in sealed["boxes"] if b["key"] != mine)
+        with self.assertRaises(InvalidTag):
+            research.unseal(self.private, theirs)
+        self.assertIn(SECRET.encode(), gzip.decompress(research.unseal(other, theirs)))
+
+    def test_research_data_does_not_open_as_a_report(self):
+        box = analyze.seal(b"x", os.environ["VESSEL_INSPECT_RESEARCH_KEYS"])  # the report's info
+        with self.assertRaises(InvalidTag):
+            research.unseal(self.private, box)
+
+
+class Keygen(unittest.TestCase):
+    def test_a_key_is_never_written_over(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "key"
+            with redirect_stderr(io.StringIO()) as err:
+                research.keygen(str(path))
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            public = err.getvalue().split("VESSEL_INSPECT_RESEARCH_KEYS=")[1].split()[0]
+            self.assertEqual(base64.b64encode(research.raw_public(research.read_key(str(path)))).decode(), public)
+            with self.assertRaises(FileExistsError), redirect_stderr(io.StringIO()):
+                research.keygen(str(path))
+
+
+if __name__ == "__main__":
+    unittest.main()
