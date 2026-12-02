@@ -8,15 +8,24 @@
   analyze.py status
   analyze.py clear --node N --address A
   analyze.py purge --days D
+  analyze.py research start --node N --address A --until YYYY-MM-DD
+  analyze.py research stop|delete --id ID
+  analyze.py research list
 
 What is kept for a device: traffic per hour, DNS totals, and the list entries it hit (names, and the server addresses
 a list knows) with the hours they came up in, and how often and in which hours its lookups went around Vessel.
 The sites it visited are not kept, nor the names that did not exist: a report that lists them would be a tool for
 whoever holds someone else's phone (#461). To find connections that come back at a steady interval, the times a
 destination was last connected to are kept, the destination hashed with a key made for the inspection; the key is in
-the state alone, never in a report, and goes with it."""
+the state alone, never in a report, and goes with it.
+
+A research inspection (toomore/anoni-net-ws#535) keeps more, for the maintainers to read: the device's packets as the
+node cut them and Zeek's rows for them, each capture's sealed to the maintainers' keys before it is written, so that
+nothing of it is on this host in the clear once a batch is done. It is marked on the inspection's state, which the
+portal clears when an inspection starts and ends, so that a reused address never inherits it."""
 
 import argparse
+import gzip
 import ipaddress
 import hashlib
 import hmac
@@ -144,6 +153,8 @@ TIMER_ON_TIME = 0.7     # and this share of the gaps on time makes it steady: a 
 THREAT = {"spyware", "stalkerware"}
 FLAGGED = ("spyware", "stalkerware", "malware", "cti")
 SUMMARY_INFO = b"vessel-inspection-summary"  # the HKDF info a leader's summary is sealed with
+RESEARCH_INFO = b"vessel-inspection-research"  # and the one a research inspection's data is sealed with
+RESEARCH_DAYS = 30  # how long a research inspection's data is kept after its end
 
 
 def words(path):
@@ -752,11 +763,16 @@ def batch():
     for path in sorted((HOME / "spool").glob("*/*.pcap")):
         node = path.parent.name
         try:
-            merge(node, traffic(path), {**zeek_logs(path), "blocked": blocked_answers(path)}, lists)
+            logs = zeek_logs(path)
+            merge(node, traffic(path), {**logs, "blocked": blocked_answers(path)}, lists)
         except Exception as e:  # noqa: BLE001 - whatever one capture does wrong, the ones after it are still analysed
             # left in place for the next run; purge deletes what never succeeds
             print(f"{path.name}: {e}", file=sys.stderr)
             continue
+        try:
+            research_keep(node, path, logs)
+        except Exception as e:  # noqa: BLE001 - research never holds back the inspection, nor keeps the capture
+            print(f"{path.name}: research: {e}", file=sys.stderr)
         path.unlink()
     (HOME / "last-batch").touch()
 
@@ -855,6 +871,159 @@ def seal(payload: bytes, public_key: str, info: bytes = b"vessel-inspection-repo
     raw = ephemeral.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     return {"epk": base64.b64encode(raw).decode(), "iv": base64.b64encode(iv).decode(),
             "ct": base64.b64encode(AESGCM(key).encrypt(iv, payload, None)).decode()}
+
+
+def research_keys():
+    """(fingerprint, public key) of each maintainer's key in VESSEL_INSPECT_RESEARCH_KEYS, or none at all where any of
+    them is not a key: nothing is kept for research then, rather than sealed to fewer keys than meant, or kept plain."""
+    keys = []
+    for word in os.environ.get("VESSEL_INSPECT_RESEARCH_KEYS", "").split():
+        try:
+            raw = base64.b64decode(word, validate=True)
+        except ValueError:
+            raw = b""
+        if len(raw) != 32:
+            print("VESSEL_INSPECT_RESEARCH_KEYS: not an X25519 public key", file=sys.stderr)
+            return []
+        keys.append((hashlib.sha256(raw).hexdigest()[:16], word))
+    return keys
+
+
+RESEARCH_ID = re.compile(r"[0-9a-f]{16}")
+
+
+def research_dir(rid):
+    if not RESEARCH_ID.fullmatch(rid):
+        raise SystemExit(f"research: not an id: {rid}")
+    return HOME / "research" / rid
+
+
+def research_meta(rid):
+    """The folder's meta, or None where it cannot be read whole: a broken one must not stop purge or another's capture."""
+    try:
+        meta = json.loads((research_dir(rid) / "meta.json").read_text())
+    except (OSError, ValueError):
+        return None
+    if not (isinstance(meta, dict) and isinstance(meta.get("node"), str) and isinstance(meta.get("address"), str)
+            and all(isinstance(meta.get(k), int) for k in ("until", "delete_at"))):
+        return None
+    return meta
+
+
+def research_marked(meta, rid):
+    """Whether the inspection now at its address is still the one marked: `clear` took the mark away otherwise."""
+    path = state_path(meta["node"], meta["address"])
+    return path.exists() and load_state(meta["node"], meta["address"]).get("research") == rid
+
+
+def write_atomic(path, text):
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
+def research_start(node, address, until):
+    """Mark the inspection now running at an address as a research one, until the end of `until` (a UTC date). Run
+    after the portal started the inspection: starting it clears the state, and the mark with it."""
+    if not research_keys():
+        raise SystemExit("research: VESSEL_INSPECT_RESEARCH_KEYS has no key")
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", node) or not re.fullmatch(r"10\.8\.1\.[0-9]{1,3}", address):
+        raise SystemExit("research: not a node and an address")
+    end = dt.datetime.combine(dt.date.fromisoformat(until), dt.time(), dt.UTC) + dt.timedelta(days=1)
+    if end.timestamp() <= time.time():
+        raise SystemExit("research: --until is past")
+    state = load_state(node, address)
+    if state.get("research"):
+        raise SystemExit(f"research: already {state['research']}")
+    rid = secrets.token_hex(8)
+    folder = research_dir(rid)
+    folder.mkdir(parents=True, mode=0o700)
+    # in the clear, so that purge needs nothing else: where, and when it ends and is deleted, but none of what is kept
+    write_atomic(folder / "meta.json", json.dumps({"node": node, "address": address, "until": int(end.timestamp()),
+                                                   "delete_at": int((end + dt.timedelta(days=RESEARCH_DAYS)).timestamp())}))
+    state["research"] = rid
+    save_state(state)
+    return rid
+
+
+def research_stop(rid, delete=False):
+    """Stop keeping data for it; with `delete`, what was kept goes too."""
+    meta = research_meta(rid)
+    if meta is not None and state_path(meta["node"], meta["address"]).exists():
+        state = load_state(meta["node"], meta["address"])
+        if state.get("research") == rid:
+            del state["research"]
+            save_state(state)
+    if delete:
+        shutil.rmtree(research_dir(rid), ignore_errors=True)
+    elif meta is not None:
+        # it ends now, and is deleted its days after that rather than after the end it was meant to have
+        meta["until"] = min(meta["until"], int(time.time()))
+        meta["delete_at"] = min(meta["delete_at"], meta["until"] + RESEARCH_DAYS * 86400)
+        write_atomic(research_dir(rid) / "meta.json", json.dumps(meta))
+
+
+def research_list():
+    rows = []
+    for folder in sorted((HOME / "research").glob("*")):
+        if not RESEARCH_ID.fullmatch(folder.name):
+            continue
+        meta = research_meta(folder.name)
+        files = list(folder.glob("*.sealed"))
+        # "marked" false while it should still be kept means it was marked in the wrong order, or cleared since
+        rows.append({"id": folder.name, **(meta or {"broken": True}), "marked": bool(meta and research_marked(meta, folder.name)),
+                     "files": len(files), "bytes": sum(f.stat().st_size for f in files)})
+    return rows
+
+
+def device_packets(path, address):
+    """The capture cut down to the records to and from one device, as the node wrote them, header included."""
+    out = bytearray()
+    with open(path, "rb") as f:
+        header = f.read(24)
+        if len(header) < 24:
+            return None
+        out += header
+        link = struct.unpack("<I", header[20:24])[0]
+        while len(record := f.read(16)) == 16:
+            length = struct.unpack("<IIII", record)[2]
+            data = f.read(length)
+            ip = ip_packet(link, data)
+            if ip and len(ip) >= 20 and address in (".".join(map(str, ip[12:16])), ".".join(map(str, ip[16:20]))):
+                out += record + data
+    return bytes(out)
+
+
+def device_rows(logs, address):
+    """Zeek's rows for one device's connections and lookups."""
+    return {name: [row for row in logs.get(name, ()) if address in (row.get("id.orig_h"), row.get("id.resp_h"))]
+            for name in ("conn", "dns", "ssl", "quic", "http")}
+
+
+def research_keep(node, path, logs):
+    """For each research inspection on the node, this capture's share, compressed and sealed to every maintainer's
+    key. A capture done again (after a failure) replaces its own files rather than adding to them."""
+    keys = research_keys()
+    if not keys:
+        return
+    for folder in sorted((HOME / "research").glob("*")):
+        meta = research_meta(folder.name) if RESEARCH_ID.fullmatch(folder.name) else None
+        if meta is None or meta["node"] != node or meta["until"] <= time.time():
+            continue
+        # the mark on the state is what ties it to this inspection: gone once the portal cleared it
+        if not research_marked(meta, folder.name):
+            continue
+        packets = device_packets(path, meta["address"])
+        rows = device_rows(logs, meta["address"])
+        # a capture without the device in it, as most are while it sleeps, leaves nothing
+        if (packets is None or len(packets) == 24) and not any(rows.values()):
+            continue
+        for kind, payload in (("pcap", packets), ("logs", json.dumps(rows).encode())):
+            if payload is None:
+                continue
+            body = gzip.compress(payload)
+            boxes = [{"key": fp, **seal(body, key, RESEARCH_INFO)} for fp, key in keys]
+            write_atomic(folder / f"{path.stem}.{kind}.sealed", json.dumps({"kind": kind, "capture": path.name, "boxes": boxes}))
 
 
 def list_files():
@@ -956,6 +1125,11 @@ def purge(days):
     for path in (HOME / "spool").glob("*/*"):
         if path.stat().st_mtime < time.time() - 86400:
             path.unlink()
+    # a research inspection's data at its time, and a folder whose meta cannot be read once it is a day old
+    for folder in (HOME / "research").glob("*"):
+        meta = research_meta(folder.name) if RESEARCH_ID.fullmatch(folder.name) else None
+        if (meta["delete_at"] <= time.time()) if meta else folder.stat().st_mtime < time.time() - 86400:
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def main():
@@ -971,6 +1145,14 @@ def main():
             p.add_argument("--seal")
     sub.add_parser("status")
     sub.add_parser("purge").add_argument("--days", type=int, required=True)
+    research = sub.add_parser("research").add_subparsers(dest="action", required=True)
+    start = research.add_parser("start")
+    start.add_argument("--node", required=True)
+    start.add_argument("--address", required=True)
+    start.add_argument("--until", required=True)
+    for name in ("stop", "delete"):
+        research.add_parser(name).add_argument("--id", required=True)
+    research.add_parser("list")
     args = parser.parse_args()
     if args.cmd == "update-lists":
         # a failure shows in the timer's unit; the lists that did download are in place
@@ -989,6 +1171,13 @@ def main():
         state_path(args.node, args.address).unlink(missing_ok=True)
     elif args.cmd == "purge":
         purge(args.days)
+    elif args.cmd == "research":
+        if args.action == "start":
+            print(research_start(args.node, args.address, args.until))
+        elif args.action == "list":
+            print(json.dumps(research_list()))
+        else:
+            research_stop(args.id, delete=args.action == "delete")
 
 
 if __name__ == "__main__":

@@ -18,6 +18,8 @@
 
 ## 留下什麼
 
+下表是一般檢測留下的內容，研究檢測另外保存加密的封包與紀錄，見「研究檢測」。
+
 | 留下 | 不留下 |
 |---|---|
 | 每小時的上傳與下載量 | 封包（分析後刪除，失敗的 1 天後刪除） |
@@ -87,6 +89,40 @@ DNS 查詢另外看兩種狀況，系統與私有網路的名稱照上方的規�
 團體的負責人提出、成員同意的檢測，另外替每位負責人產生一份摘要（`summary --seal`，規劃見 toomore/anoni-net-ws#483），用負責人瀏覽器產生的公鑰加密。摘要只有判定（`clean`、`check`、`threat`，跟報告頁的判定相同）、命中的類別與嚴重程度，以及涵蓋率（有連線的小時數與總小時數），不含網域、次數、出現的時段、第一筆與最後一筆資料的時間，以及流量。加密時 HKDF 的 `info` 用 `vessel-inspection-summary`，跟報告分開，摘要無法被當成報告打開。
 
 `clear` 刪除某台裝置的結果，通道位址重複使用時，新的檢測要從空的開始。
+
+## 研究檢測
+
+研究檢測讓維護者判讀名單以外的異常（規劃見 toomore/anoni-net-ws#535）。標成研究檢測的裝置，每份封包分析完、刪除之前，另外取出那台裝置雙向的封包（照節點截斷後的樣子）與 Zeek 對它的紀錄，壓縮之後用維護者的公鑰加密，寫進 `research/<ID>/`。主機上只有密文，加密前的內容只在分析當下的記憶體裡。一般檢測的報告照常產生。
+
+在隱私權政策與同意頁改好之前，研究檢測只用在維護者自己的裝置。
+
+- 公鑰在 `/etc/vessel-inspect.env` 的 `VESSEL_INSPECT_RESEARCH_KEYS`，32 bytes 原始公鑰的 base64，多把之間用空白分隔，每把各加密一份，並記下公鑰 SHA-256 的前 16 個字元，解密時依它選鑰匙。沒有設定或其中一把格式不對時，不產生研究資料，也不能開始研究檢測
+- 加密跟報告相同（X25519、HKDF-SHA256、AES-256-GCM），HKDF 的 `info` 是 `vessel-inspection-research`，研究資料無法當成報告或摘要打開，反過來也一樣
+- 研究的標記記在那次檢測的狀態檔。入口網站在檢測開始與結束時 `clear` 會刪除狀態檔，標記一起消失，通道位址重複使用時，下一台裝置不會被當成研究檢測
+- `research/<ID>/meta.json` 是明文，只有城市、通道位址、結束時間與刪除時間（結束後 `RESEARCH_DAYS`，30 天），`purge` 依它刪除，不需要入口網站。內容不完整的 meta 不影響其他研究檢測與 `purge`，資料夾放滿一天後刪除
+- 封包裡沒有這台裝置的那幾份不留下檔案，同一份封包重新分析時覆蓋原本的檔案。研究資料寫入失敗只印出錯誤，不影響一般檢測，封包照常刪除
+
+第一步還沒有接上入口網站，在分析主機上手動操作，順序是先從入口網站開始檢測、在裝置上確認，再標記：
+
+```bash
+set -a; . /etc/vessel-inspect.env; set +a   # 公鑰與資料目錄，跟計時器執行時相同
+python3 -I /opt/vessel-inspect-app/analyze.py research start --node <城市> --address <通道位址> --until <結束的日期，UTC>
+python3 -I /opt/vessel-inspect-app/analyze.py research list          # 檔案數、大小，以及標記是否還在（`marked`，false 代表順序錯了或已被清除）
+python3 -I /opt/vessel-inspect-app/analyze.py research stop --id <ID>    # 停止保存，已經保存的留到期限
+python3 -I /opt/vessel-inspect-app/analyze.py research delete --id <ID>  # 停止並刪除
+```
+
+使用者提早結束檢測時，研究資料要一起刪除。入口網站目前分不出提早結束與到期結束，要等研究檢測接上入口網站時處理，在那之前手動執行 `research delete`。
+
+維護者的鑰匙與解密用 `tools/research/research.py`，在維護者自己的電腦上執行，需要 `cryptography`：
+
+```bash
+python3 tools/research/research.py keygen --out - | gpg -e -r <自己的 PGP 鑰匙> > research-key.gpg   # 公鑰印在 stderr
+scp -r <分析主機>:/var/lib/vessel-inspect/research/<ID> ./<ID>
+gpg -d research-key.gpg | python3 tools/research/research.py open --key - --in ./<ID> --out ./<ID>-open
+```
+
+`open` 寫出每份封包的 pcap、Zeek 的紀錄，以及 `destinations.csv`：每個目的地（SNI、HTTP 的 Host、DNS 回答的名稱，都沒有時用 IP）的連線數、上傳與下載量、第一次與最後一次的時間、出現的小時數與連接埠。私鑰不放到任何一台主機，解開的內容判讀完就刪除。
 
 ## 入口網站的呼叫
 
