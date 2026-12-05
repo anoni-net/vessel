@@ -266,6 +266,7 @@
   "group.inspect.key.wrong": "鑰匙不符，請確認是之前保存的結果鑰匙。",
   "group.inspect.key.restore": "使用這把鑰匙",
   "group.inspect.key.replace": "產生新的鑰匙",
+  "group.inspect.key.legacy": "這把鑰匙是舊的格式，只有傳統加密的保護，將來的量子電腦可能解開。建議產生新的鑰匙，之後成員同意的檢測會用新鑰匙加密。已經同意的檢測仍用舊鑰匙加密，瀏覽器會保留舊鑰匙打開那些結果。",
   "group.inspect.needKey": "瀏覽器裡有鑰匙之後，裝置清單才會出現「請成員檢測」。",
   "group.inspect.note": "結果只代表檢測期間的連線，沒有發現不代表裝置沒有問題。需要檢查時請跟成員討論，成員的報告列出了網站與時間，可以對照最近裝過的 App。",
   "group.inspect.label": "檢測",

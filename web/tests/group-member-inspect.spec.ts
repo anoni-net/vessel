@@ -81,7 +81,8 @@ test("agreeing says what the leaders see, and starts the group's inspection", as
   const body = sent.find((s) => s.method === "POST")!.body as { consent_version: string; group: boolean; public_key: string };
   expect(body.group).toBe(true);
   expect(body.consent_version).toBe("2026-11-10g");
-  expect(body.public_key).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+  // a post-quantum key (age, ML-KEM-768 with X25519)
+  expect(body.public_key).toMatch(/^age1pq1[02-9ac-hj-np-z]{1952}$/);
   await expect(page.getByTestId("inspect-group-note")).toContainText("負責人會看到判斷結果");
 });
 
@@ -107,6 +108,8 @@ test("one's own inspection can be had instead, and the request stays", async ({ 
   await page.getByRole("button", { name: "改成只有自己看得到的檢測" }).click();
   await page.getByTestId("inspect-agree").check();
   await own.getByRole("button", { name: "同意並開始" }).click();
+  // the key is made first, then sent
+  await expect.poll(() => sent.some((s) => s.method === "POST")).toBe(true);
   const body = sent.find((s) => s.method === "POST")!.body as { consent_version: string; group?: boolean };
   expect(body.group).toBeUndefined();
   expect(body.consent_version).toBe("2026-11-10c");

@@ -85,6 +85,38 @@ def key() -> str:
     return base64.b64encode(os.urandom(32)).decode()
 
 
+BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+
+def _polymod(values: list[int]) -> int:
+    chk = 1
+    for v in values:
+        top = chk >> 25
+        chk = (chk & 0x1FFFFFF) << 5 ^ v
+        for i, g in enumerate((0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)):
+            chk ^= g if (top >> i) & 1 else 0
+    return chk
+
+
+def pq_key(data: bytes | None = None) -> str:
+    """The public half of an age post-quantum hybrid key, as web/src/inspection-key.ts sends it: 1216 bytes (ML-KEM-768
+    and X25519) in bech32, without bech32's 90-character limit. Random bytes stand in for a real key."""
+    data = os.urandom(1216) if data is None else data
+    acc, bits, words = 0, 0, []
+    for b in data:
+        acc, bits = acc << 8 | b, bits + 8
+        while bits >= 5:
+            bits -= 5
+            words.append(acc >> bits & 31)
+    if bits:
+        words.append(acc << (5 - bits) & 31)
+    hrp = "age1pq"
+    expanded = [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp]
+    mod = _polymod(expanded + words + [0] * 6) ^ 1
+    checksum = [mod >> 5 * (5 - i) & 31 for i in range(6)]
+    return hrp + "1" + "".join(BECH32[w] for w in words + checksum)
+
+
 class FakeNode:
     """Stands in for awgctl on a node."""
 

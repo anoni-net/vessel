@@ -266,6 +266,7 @@
   "group.inspect.key.wrong": "密钥不符，请确认是之前保存的结果密钥。",
   "group.inspect.key.restore": "使用这把密钥",
   "group.inspect.key.replace": "生成新的密钥",
+  "group.inspect.key.legacy": "这把密钥是旧的格式，只有传统加密的保护，将来的量子计算机可能解开。建议生成新的密钥，之后成员同意的检测会用新密钥加密。已经同意的检测仍用旧密钥加密，浏览器会保留旧密钥打开那些结果。",
   "group.inspect.needKey": "浏览器里有密钥之后，设备列表才会出现“请成员检测”。",
   "group.inspect.note": "结果只代表检测期间的连接，没有发现不代表设备没有问题。需要检查时请跟成员讨论，成员的报告列出了网站与时间，可以对照最近装过的 App。",
   "group.inspect.label": "检测",

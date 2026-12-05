@@ -7,7 +7,7 @@ import { formatBytes, formatCount, formatDate, formatDay, formatStamp, formatTim
 import { focusLater } from "../focus.ts";
 import { errorText, fmt } from "../i18n/index.ts";
 import { Icon } from "../icons.tsx";
-import { type Kept, type Sealed, forget, isKey, keep, kept, newKey, openReport } from "../inspection-key.ts";
+import { type Kept, forget, keep, keyFrom, kept, newKey, openReport, sealedId } from "../inspection-key.ts";
 import { progress } from "../inspection-progress.ts";
 import { flagOf } from "../regions.ts";
 import { navigate } from "../router.ts";
@@ -352,7 +352,7 @@ function GroupConsent({ state, id, setKept, reload, fail, own, declined }: {
     e.preventDefault();
     setBusy("start");
     try {
-      const { key, publicKey } = newKey();
+      const { key, publicKey } = await newKey();
       const r = await api.startInspection(id, { consent_version: state.group_consent_version!, public_key: publicKey, group: true });
       setKept({ key, url: r.url, minutes: r.minutes });
       await reload();
@@ -421,7 +421,7 @@ function Consent({ state, grouped, id, setKept, reload, fail }: {
     e.preventDefault();
     setBusy(true);
     try {
-      const { key, publicKey } = newKey();
+      const { key, publicKey } = await newKey();
       const r = await api.startInspection(id, { consent_version: state.consent_version, public_key: publicKey });
       setKept({ key, url: r.url, minutes: r.minutes });
       await reload();
@@ -657,11 +657,11 @@ function Opened({ state, local, setKept, name, partial, aside }: {
   const field = useRef<HTMLInputElement>(null);
   // a key typed here: the form gives way while the report opens, so focus has to be put back somewhere
   const tried = useRef(false);
-  const sealed = state.report as unknown as Sealed;
+  const sealed = state.report!;
   useEffect(() => {
     if (!local) return;
     openReport<Report>(sealed, local.key).then((r) => { setReport(r); setWrong(false); }).catch(() => setWrong(true));
-  }, [state.report, local?.key]);
+  }, [sealedId(sealed), local?.key]);
   useEffect(() => {
     if (!tried.current) return;
     if (report) {
@@ -678,7 +678,8 @@ function Opened({ state, local, setKept, name, partial, aside }: {
       <form class="card card--flat stack" data-testid="inspect-locked" onSubmit={(e) => {
         e.preventDefault();
         tried.current = true;
-        if (isKey(typed.trim())) setKept({ key: typed.trim() });
+        const key = keyFrom(typed);
+        if (key) setKept({ key });
         else setWrong(true);
       }}>
         <h2>{t["inspect.locked.title"]}</h2>

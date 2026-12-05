@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import HEADERS, create, key, make_invite, needs_db
+from conftest import HEADERS, create, key, make_invite, needs_db, pq_key
 from fastapi.testclient import TestClient
 
 from app import inspections, policy, worker
@@ -24,12 +24,15 @@ class FakeAnalysis:
         self.connected = ["sg"]
         self.lists_at = int(time.time()) - 3600
         self.summaries: list[str] = []  # the keys each summary was sealed to
+        self.report_keys: list[str] = []  # the keys each report was sealed to
+        self.sealed: dict = SEALED  # what the report comes back as
 
     def report(self, node, address, public_key):
         if self.down:
             raise NodeError("timeout")
         self.reports += 1
-        return SEALED
+        self.report_keys.append(public_key)
+        return self.sealed
 
     def summary(self, node, address, public_key):
         if self.down:
@@ -209,10 +212,31 @@ def test_the_node_down_at_confirmation_is_tried_again(signed_in, node, db, devic
 @pytest.mark.parametrize(("body", "status", "err"), [
     ({"consent_version": "1999-01-01"}, 400, "consent_outdated"),
     ({"public_key": "nope"}, 400, "invalid_key"),
+    ({"public_key": key() + "\n"}, 400, "invalid_key"),
+    # a post-quantum key one character short, in upper case, or as an X25519 age recipient
+    ({"public_key": pq_key()[:-1]}, 400, "invalid_key"),
+    ({"public_key": pq_key().upper()}, 400, "invalid_key"),
+    ({"public_key": "age1" + pq_key()[7:66]}, 400, "invalid_key"),
+    # longer than any key: refused before it is looked at
+    ({"public_key": pq_key() + "q"}, 422, None),
 ])
 def test_bad_requests(signed_in, device, body, status, err):
     r = start(signed_in, device, **body)
-    assert r.status_code == status and r.json() == {"error": err}
+    assert r.status_code == status and (err is None or r.json() == {"error": err})
+
+
+@pytest.mark.parametrize("make", [key, pq_key], ids=["x25519", "post-quantum"])
+def test_either_kind_of_key_has_the_report_sealed_to_it(signed_in, node, db, device, analysis, make):
+    """A key made before post-quantum keys, 44 characters of base64, and an age post-quantum one, `age1pq1` and 1952
+    more: either goes to the analysis host as it is, and what comes back is kept as it is."""
+    public = make()
+    analysis.sealed = {"v": 2, "age": "YWdlLWVuY3J5cHRpb24ub3JnL3YxCg=="}
+    code = start(signed_in, device, public_key=public).json()["code"]
+    node.confirms.append({"code": code, "address": "10.8.1.2"})
+    worker.tick(db)
+    assert read(signed_in, device)["status"] == "active"
+    assert analysis.report_keys and set(analysis.report_keys) == {public}
+    assert read(signed_in, device)["report"] == analysis.sealed
 
 
 def test_without_an_analysis_host_it_is_not_offered(signed_in, node):

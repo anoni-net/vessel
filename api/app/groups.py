@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from app import auth, crypto, devices, inbox, jobs, policy
 from app.auth import Account, Conn, Recent, error, require_app_header
 from app.config import load
-from app.inspections import PUBLIC_KEY, RUNNING
+from app.inspections import PUBLIC_KEY, PUBLIC_KEY_MAX, RUNNING
 
 router = APIRouter(prefix="/api")
 
@@ -41,7 +41,7 @@ class GroupMessage(BaseModel):
 
 
 class LeaderKey(BaseModel):
-    public_key: Annotated[str, Field(max_length=44)]
+    public_key: Annotated[str, Field(max_length=PUBLIC_KEY_MAX)]
 
 
 def group_of_leader(conn, account_id: int) -> str:

@@ -1,5 +1,6 @@
 /** Calls to the portal backend. Errors come back as short codes that the pages translate. */
 import { LOCALES, type Locale } from "./i18n/index.ts";
+import type { Sealed } from "./inspection-key.ts";
 import type { Reach, ReachHistory } from "./reach.ts";
 
 export class ApiError extends Error {
@@ -119,7 +120,7 @@ export interface GroupInspection {
    * The leader's own page only, once the member has agreed: the key it is sealed to and the ciphertext, which is null
    * until the first one is made. null itself: this leader had no key when the member agreed.
    */
-  summary?: { key: string; sealed: { epk: string; iv: string; ct: string } | null } | null;
+  summary?: { key: string; sealed: Sealed | null } | null;
 }
 
 export interface GroupDevice {
@@ -281,7 +282,7 @@ export interface Inspection {
   /** when copying stopped, once it has: before ends_at for one ended early (absent from portals before anoni-net/vessel#247) */
   stopped_at?: string | null;
   /** ciphertext, for the key this browser made */
-  report?: { epk: string; iv: string; ct: string } | null;
+  report?: Sealed | null;
   report_until?: string | null;
   /** while it waits for the device: how long the confirmation link is still good for */
   confirm_seconds?: number;

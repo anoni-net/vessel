@@ -24,7 +24,12 @@ from app.nodes import NodeError, get_analysis, get_node
 
 router = APIRouter(prefix="/api")
 
-PUBLIC_KEY = re.compile(r"^[A-Za-z0-9+/]{43}=$")
+# The public half of the key a browser made for the report or the summaries (web/src/inspection-key.ts): age's
+# post-quantum hybrid recipient (ML-KEM-768 with X25519), `age1pq1` and 1952 bech32 characters for 1216 bytes, or a
+# key made before those, 32 bytes of X25519 in base64. Only these characters, so it passes as one word to the analysis
+# host (app/nodes.py).
+PUBLIC_KEY = re.compile(r"^(?:[A-Za-z0-9+/]{43}=|age1pq1[02-9ac-hj-np-z]{1952})$")
+PUBLIC_KEY_MAX = 1959
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 RUNNING = ("confirming", "active", "ending")
 REFRESH_MINUTES = 30
@@ -34,7 +39,7 @@ DRAIN_MINUTES = 20  # the longest a report waits for the analysis
 
 class NewInspection(BaseModel):
     consent_version: Annotated[str, Field(max_length=20)]
-    public_key: Annotated[str, Field(max_length=44)]
+    public_key: Annotated[str, Field(max_length=PUBLIC_KEY_MAX)]
     # agreeing to a leader's request: the leaders get the summary
     group: bool = False
 

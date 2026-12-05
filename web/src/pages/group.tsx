@@ -246,9 +246,9 @@ export function GroupPage() {
           <p class="small" data-testid="group-inspect-limit">
             {fmt(t["group.inspect.limit"], { used: group.inspections_in_use ?? 0, limit: group.inspection_limit! })}
           </p>
-          <LeaderKeyCard group={group} local={leaderKey.local} matches={leaderKey.matches} setLocal={leaderKey.setLocal}
+          <LeaderKeyCard group={group} held={leaderKey.held} matches={leaderKey.matches} legacy={leaderKey.legacy} use={leaderKey.use}
             guard={guard} reload={load} />
-          {!leaderKey.matches && <p class="muted small">{t["group.inspect.needKey"]}</p>}
+          {leaderKey.held !== undefined && !leaderKey.matches && <p class="muted small">{t["group.inspect.needKey"]}</p>}
           <p class="muted small">{t["group.inspect.note"]}</p>
         </div>
       )}
@@ -282,7 +282,7 @@ export function GroupPage() {
                       <button class="link-button" type="button" onClick={() => setAsk({ kind: "device", account: a, device: d })}
                         aria-label={`${t["group.revoke"]}: ${deviceName(a, d)}`}>{t["group.revoke"]}</button>
                     )}
-                    <DeviceInspection group={group} account={a} device={d} local={leaderKey.local} ready={leaderKey.matches}
+                    <DeviceInspection group={group} account={a} device={d} keys={leaderKey.keys} ready={leaderKey.matches}
                       reload={load} name={deviceName(a, d)} />
                   </li>
                 ))}
