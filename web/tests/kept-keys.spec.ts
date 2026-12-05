@@ -30,7 +30,7 @@ async function hold(page: Page, slots: Record<string, string>) {
   await page.evaluate((s) => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, slots);
 }
 
-const slots = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("vessel-inspection:") || k === "vessel-leader-key").sort());
+const slots = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("vessel-inspection:") || k.startsWith("vessel-leader-key")).sort());
 
 test("signing out says the report key goes, and clears it", async ({ page }) => {
   await mockApi(page, base);
@@ -61,6 +61,9 @@ test("a leader is told about the results key, and both when both are held", asyn
   await mockApi(page, base);
   for (const [held, said] of [
     [{ "vessel-leader-key": KEY }, "這個瀏覽器保存著你的結果鑰匙，登出時會一起清除。之後要打開成員的檢測結果，需要先前保存的結果鑰匙。確定要登出嗎？"],
+    // the key a new one replaced, kept for the summaries sealed to it, goes too
+    [{ "vessel-leader-key": KEY, "vessel-leader-key-previous": KEY },
+      "這個瀏覽器保存著你的結果鑰匙，登出時會一起清除。之後要打開成員的檢測結果，需要先前保存的結果鑰匙。確定要登出嗎？"],
     [{ "vessel-leader-key": KEY, "vessel-inspection:d-aaa": JSON.stringify({ key: KEY }) },
       "這個瀏覽器保存著檢測報告的鑰匙與你的結果鑰匙，登出時會一起清除。之後要打開報告或成員的檢測結果，需要先前保存的鑰匙。確定要登出嗎？"],
   ] as const) {
@@ -126,7 +129,7 @@ test("the key of a device the account no longer has goes when the list loads", a
 
 test("deleting the account clears every key", async ({ page }) => {
   await mockApi(page, { ...base, "GET /api/usage/months": json({ filter: "none", months: [] }), "DELETE /api/account": json({ ok: true }) });
-  await hold(page, { "vessel-inspection:d-aaa": JSON.stringify({ key: KEY }), "vessel-leader-key": KEY });
+  await hold(page, { "vessel-inspection:d-aaa": JSON.stringify({ key: KEY }), "vessel-leader-key": KEY, "vessel-leader-key-previous": KEY });
   await page.goto("/account/");
   await page.getByLabel("我了解，帳號刪除之後無法復原").check();
   await page.getByRole("button", { name: "刪除帳號" }).click();

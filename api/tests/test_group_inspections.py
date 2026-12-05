@@ -2,7 +2,7 @@
 the leaders get a summary sealed to their own keys."""
 
 import pytest
-from conftest import HEADERS, create, key, needs_db
+from conftest import HEADERS, create, key, needs_db, pq_key
 from test_group_api import browser, join, new_group, page
 from test_inspections import FakeAnalysis, finish_it, read
 
@@ -65,6 +65,8 @@ def test_a_leader_needs_a_key_and_a_recent_sign_in_to_set_it(client, db, node, c
     leader, member, device_id = setup(capsys, client, db, node)
     assert ask(leader, device_id).json() == {"error": "no_key"}
     assert set_key(leader, "not a key").status_code == 400
+    assert set_key(leader, pq_key()[:-1]).status_code == 400
+    assert set_key(leader, pq_key() + "q").status_code == 422
     db.execute("UPDATE sessions SET verified_until = now() - interval '1 minute'")
     assert set_key(leader).status_code == 403
     db.execute("UPDATE sessions SET verified_until = now() + interval '5 minutes'")
@@ -119,9 +121,10 @@ def test_agreeing_needs_a_request_and_the_groups_consent(client, db, node, capsy
     }, headers=HEADERS).status_code == 404
 
 
-def test_the_leaders_with_a_key_get_a_summary_and_the_member_the_report(client, db, node, capsys, analysis):
+@pytest.mark.parametrize("make", [key, pq_key], ids=["x25519", "post-quantum"])
+def test_the_leaders_with_a_key_get_a_summary_and_the_member_the_report(client, db, node, capsys, analysis, make):
     leader, member, device_id = setup(capsys, client, db, node)
-    leader_key = key()
+    leader_key = make()
     set_key(leader, leader_key)
     ask(leader, device_id)
     confirmed(member, device_id, node, db)

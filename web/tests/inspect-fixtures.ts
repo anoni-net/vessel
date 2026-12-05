@@ -1,5 +1,6 @@
 import { createCipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { x25519 } from "@noble/curves/ed25519.js";
+import { Encrypter, identityToRecipient } from "age-encryption";
 
 /** The key the page keeps for a report, and which `seal` seals to. */
 export const KEY = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=";
@@ -14,6 +15,36 @@ export function seal(report: object, info = "vessel-inspection-report", to = KEY
   const ct = Buffer.concat([cipher.update(JSON.stringify(report)), cipher.final(), cipher.getAuthTag()]);
   return { epk: Buffer.from(x25519.getPublicKey(secret)).toString("base64"), iv: iv.toString("base64"), ct: ct.toString("base64") };
 }
+
+/**
+ * A post-quantum key, made by the age command line (1.4.0, `age-keygen -pq`) for the tests only. The page makes these
+ * now; reports and summaries sealed to one are age files.
+ */
+export const PQ_KEY = "AGE-SECRET-KEY-PQ-1MXM7FFYYAA9PJWEE8FNQSGNEDS8N6RDEUV798XYPVLVRJ4ZVMEZSTENT9W";
+/** Another one, for what this browser does not hold. */
+export const PQ_OTHER_KEY = "AGE-SECRET-KEY-PQ-1QQQSQQGQQYQQZQQPQQQSQQGQQYQQZQQPQQQSQQGQQYQQZQQPQQQS75GJWC";
+/** The public half of a post-quantum key: `age1pq1` and 1952 more characters. */
+export const PQ_PUBLIC = /^age1pq1[02-9ac-hj-np-z]{1952}$/;
+export const pqPublicOf = (key = PQ_KEY) => identityToRecipient(key);
+
+/**
+ * The same sealing as inspect/analyze.py's for a post-quantum key: an age file holding the kind and the data, in
+ * base64. `kind` is what the page checks, so that a report does not pass for a summary.
+ */
+export async function sealAge(data: object, kind: "report" | "summary" = "report", to?: string) {
+  const encrypter = new Encrypter();
+  encrypter.addRecipient(to ?? (await pqPublicOf()));
+  const file = await encrypter.encrypt(JSON.stringify({ kind, data }));
+  return { v: 2, age: Buffer.from(file).toString("base64") };
+}
+
+/**
+ * Sealed to PQ_KEY by the age command line (1.4.0, `age -r age1pq1...`), not by the code under test, so that the page
+ * is checked against age itself: a summary, {"verdict": "check", "kinds": [malware], "coverage": 12 / 24}, and an
+ * empty report.
+ */
+export const AGE_CLI_SUMMARY = { v: 2, age: "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IG1sa2VtNzY4eDI1NTE5IEsvQXl0MUZmdXpYcUI1QnV6bDJ3UTNnY3kvMVhwUHpoeGh5dFE2eEVpRjlFaktyT052elNqUHoyVFpjang3aXhYeFJnMHBBWUdIRzdtam5pSS9mcEtEandYV3NiT056NDd4Q1RsRkpyQW1KZllvUzh5ODNOQVNxUnpRNjdvbDNzV0VIdGVrL0RVZjZpT250YVVUcVkxSUVCRDFUeHhjdGZabVYySG11ZkdiUzQzTHJOdDdUVFhxT3JjM0JibHRvSjBFbDhhTFNBbHlMOFU0Zk9MM1JoUWQ4bUdwLzd0MUphS29wQWc4dFIvemdyRkNZU2sxejNYZlJQbEZxU0tZWjdyeGE4VHZCUmsvNWJvdFdlb2NIZlR0VENLcVdWRXhjbTQvTWtMUlJPOUJKazV5c2J4dytuZEI0V3RXUHJZN2RCQUJvd0ZKcnppejNTV0diWkR3YTVrK29RZmYzektkemRzQ2dybDVBREVlNnZqWVdHVTYzN0M0NytxK1BweFN4ckN2YmxRdjFHdzRzV0NYMEJuWE1udGplc1FLaXo1Y2V4cDNoSTFUd2RKNzU2cDZRejhuK0FrS1BXWFBhNnRrTy80dVBoaEJweXNPd1V5aSswcUs4YmRVVUlKN2RteWRtNndGUzJtUVc3ZitLNnM5SHYyaEkwaisxTnNWS1NFMm02S0NmdlN4UXI2RG45a0tmY1k0aFdSS09zV2s1QnZDRXNoZTF6dTJYNzFLV3VYbElueml1V3p3OGxZa0RwL2dNTk90WVhMWXR1N00vMVNLUkZFWGhGRm5BcmVqcmlPbGd3djFZZ3JnV21CRzc4S0hyMFNEOVZHeERJVG5GWDgvTXJPRkpLTVZnVWV1d1JuWjF0MDlhNTZjWHVFeUNuMnN2YWlIZGpNSis5NjkxTGJtSUVlc1k0a0dKNzU2cWo3ekVyTlZ5dHczYzN3dUppUVljNjM0SDdsY3RsSjRQWUxPbWdTRFQ3Z256SjBWekx4cGdKTTJVZHcrUktPUmFRRGRZbkNlSGFzVEF3Y053T0FjM1lZd0JzL2dOTVBOSlhaMUhGZEM4VlRUTldveGpVZEcvbnVFaGEweXEva201OGpVUVI1VHBhVS9VNkpyeXRyWDE4MGEraDdUazUwVmJseWFWVHlIa0t6U3BhdzJvbC9MUUVKZ1B0c0wwaHdFd3NMQ2tRUmdaeGtxR2JBNkFpNVR4Y3JCUmZUTEtXNVlkUWp0SnRtaldpVzU4b1VPTlVjNU9aZFRHNVN3N0M2bVN1TXhXc3NEVndqUFlmMHNjcmx1cVNUTFRmeGE0aXdSRjRBTnZFNzdNbmhQTnk5TEE4NmlmeW1hUzdHd1ZTL1VEd3duYUthck92bWpad1BwMEVVQzdHcFhKY1JOWlBmL0R3Qk8xSmI4TWRrZW92Z09pQjdodTVFVTJ1UDNPVkZBVDBGUmxFM3N4NmthSXZ2bDRiYm5kV1Vya3puK0JCVVNqeGcrWlkrajkwMnRGNzJmeWhBV0d1eEpPOCtweFZIa2sxQ3dHR0pXekxhSk1aenNMOUNnMGFzS2hFY3hOWHkwekFYOStJVUlpaEVyaHRKYmt3NXE5MkhSRWEvcDFNNG9IUXhYMEVIN3oxZ2hOQys4QmpkQUp1UjhvdW1zYTNocnp5b3ZTUG16WTRhbE9UM3N6UjlhZ0k5aXRIc2JHVkxxcmJCNEtmSEd1aStYSmNRK2JDL05CQ2dzRExPdHJBc0VnQ3JtRFZsQ2Frcjk2czIzS29JSnMrbWZveWdkQWFDTUhPUzhFUHFvdksybkI0bThHVlFmdVNxS2p4bkd1TTRuN2E1QkhoaUJMWlRPaVlWejN6dU1uOXJWaUZRRU1pRTh3L2hMdUJFYjk2ZGNJM0Jsd3d0dkpzbGU4RE9LSUxwY2VaczJJVy9kL2F0TWtZV081R0RGb1ZxeTE0a09Rd005ME84Q2g3OWY4ODQwL3EwcEZFNEVleTEydFZiQQpMSkFUdXlxSCtmY2VkcFpTY2pMa3d5K0hJYk41djJWZTdRVzVOb0VyQnVRCi0tLSBtQ2J0Ykh5dTlxcExYVmhKV2hqR0kwNDVITGtCanFrVzJkd0E4V01SWXpzCoVuQFbEjFIW/Y/7djVTkTLYk2djhChO+9tuQ3NreqOh6EIAM4UNswDrozZnKcfBx6ll85EVeoQxP9VzUh6IrXrMe3knhA5Jt/d6mMKN6KYyt5RJYNGDdQkezzicnS6/2qlM0w+T9pqE3VKrL3/Dwek79THqUqO8I4Nqh5kg8h/f75qC7XTKKTOVPBLB+qUsXIbBi8GBtdU7XwLV7EoSbr03ttISxCmmM9BzLuaW" };
+export const AGE_CLI_REPORT = { v: 2, age: "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IG1sa2VtNzY4eDI1NTE5IGRzODFSTWVwQWhnbzU2cnZiVWUwNGgrK2FEd2dsbTR4UmdMWU1kUzRVR0I0ZHozaHFmNmVMVHp3bjgzTXRGeDIzV3BQYlZZT25yaHRVdkhTRmdFRnN3YUFabFJ6VjdQWEorcEZjNWt0aFJSV3IzdVVtd3FKcnY1bW1lTkxYTmw1RHZ5bnlQTXpKUU9GenZQR1pHWEo1dFNldnZmQ3lWRklQQmZENjdoN0FST0dCL3hhWkFKSkdsMWRXRHVjNENoREl2aE1Hbkh1VDN6TVZwYStqdWtoUVpPMDRpOUo2SjNSai9nek5TRXk0dnlvb05OenFiVEs5bTZaOGJmak1jcC9zTWxCWkVucjZ0SlV1bVA4aUozc0pKQmlSdUowRlpOb0JCSkl5Uk5odWxKUEl0QVZKMkxVWnYyNGN4YmRFazV2UFNxNkxJY0R4MEhlSEw0bk1xMEJBbldOOFdjVFVTOEQzaytEenIzN3ZDeHJhdkduMFlONFJEMmp1R1FsbXp1WnFpQ3E3OENnc3dPcmpXanVHNHhyVDRBWnBVV2IyWjNZK1l6QzNQUkRWRTY0Uk1FclhzUFFIRXNpNm0rYXBRL2hNL2cxdE8raDVyWUozOHhIWUNWaXRNVjRyTDZWTEFmbllwVzB6aHNrYVR0dFFCa0VxbHhDaEx1bTNMcVhoRE4zbVBWVnBZVVBrbTVkWjBaRmtVRnllUjVkL1NxcW9HaFQ3Y1M5WGpyZUR5RUNpRkNiVEdxUFhMOG0reVV2ODZlMEJ5SnlFZmlsWlZDbGNLRjFwNnN0K1RkOWkxK05DbmdCN09tR3FYSWsrNzYyY3Y5Uzd2T0RoWGgwUkNBMXJVZFU2dU9aYlRCcnJnWDFwcjR5NUNEMm5YUjFNclFTRUV3SGMxQVpmYlRnN0ZrOStGMjhMQXhab1F1cDZpSVdqUTdRWXB6RGE1V0d5MjdpSmNjRW4yZXNhMVljSG5tbisweXZkV25SYmhxSko3UncvWkt1TFFuTVhPMm1yNlcwdjhWczFwbFdORmYyZ1lhbm5WU2hKR3RTdXhpNjhjaFpOU1dPTTJBckUxRDNSaWM5UG9ETWl0RW56RmN6MDd1T3kxY0NISUExczFjTmhPNS8xMlNlQ1VxOTZpSWRtcTMwRXN1RENXdWRsR1gvMzllbTlMWmxtQ0dhWlJSajRDS3lySzAxTWNVRjZQTjYxcGVIQVllTVg3bWZ4VENrQWQ2bC9Ec1kveG5FTUg3N2tPZkdaVys5a1JuckVVemdLai9kREFSL1hoVlk3ZWppK1BKdDJyZXU5R0ZMS3NWQ2JaRlBCVGIxWXBwNXM0N1ZWdU5xZU1NY1o3OTNBRzdiaUxvSURWRldBdzRQUHVzdzZwMGlld3Mwb2w4amdkbXhvVmpWdi9iZWNFNG1kNnU2cGw2cG1KN1lUR3hVKzZVa1dBT0EzbVRqZWthU3ZRNURaQ2NLQ2grTWg0V3dNbGZTVGlaaThOcFJtZGJDZTl6U0ZkRUJtVjlaREJHK2tmbURWOFNYQmF0UE9BMWQxdFBNdktrVVRlSXNid1hQelRmRUtRbXVDYkJQNXBVYWI0cUU2MnZ2eVk0Q293VEZuUml2djErQ20wZW5rWXpxd05CSG9vOEJBRElJdWNTMFJVbU9CVmYxdDJldDBBRGZ3MG5LR2h3Nm9ydm5CS0MxN2VVaHcxTnFPMlpKSncwcytORVoycmJLbU5ZR1FrNXJ5SnYrc2ZDRy9SbUdjUWswSEx6ZWR2czlUb1hNajQ2dkxXZXYyNFFwSm5iYllTVXRkbGxmelRQam5ZMktYUzluVVlrZXZWUU9xSkZzV0QyTnljUjdpZFBIU1I3am5pWlE0SnlzTHZDeU81RCtxY3hjanJFWnhaYkNDbnZ1eXVtaXROcVlCSzFmcEE3a0tIcjF2U1JsZmlZSlNkTk5LNnJXcTdUTGRXMGJ1dnRnKzlsNkNDWFUyWWJDYnYvWE9wMmtCdwpXMkMxaWRpZmVSVXFOb3JsYnJNQWp5TklOcE0xNFpSblJkVTB3a1hvbWRnCi0tLSBvOWtOQUlxNWlaTDErSGpMUHNLdENyU0ljSW83eThnMTFKL3N2bDE3UHM4Cm2AQ4yYcesjaOtDkR1LKZ+P6XkY/qIENPtBlPKH6Vs+j7G2Mx8JiKYTtXyZ9ND/D412Cd31Qbb+lg2ZKzl50lW3iPw/kvhq" };
 
 const site = (kind: string, severity: string, i: number) => ({ severity, kind, name: `s${i}.example`, how: "DNS", count: 500 - i, first: 1762128000 });
 

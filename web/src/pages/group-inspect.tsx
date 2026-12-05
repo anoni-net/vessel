@@ -4,7 +4,9 @@ import { announce } from "../announce.ts";
 import { useCtx } from "../context.ts";
 import { formatDate } from "../format.ts";
 import { type MessageKey, errorText, fmt } from "../i18n/index.ts";
-import { isKey, keepLeaderKey, leaderKey, newKey, openSummary, publicOf } from "../inspection-key.ts";
+import {
+  forgetPreviousLeaderKey, isLegacyKey, keepLeaderKey, keyFrom, leaderKey, newKey, openSummary, previousLeaderKey, publicOf, sealedId,
+} from "../inspection-key.ts";
 import { progress } from "../inspection-progress.ts";
 import { Spin } from "./skeleton.tsx";
 
@@ -16,17 +18,55 @@ const DAY_MS = 86_400_000;
 
 type Guard = <T>(task: () => Promise<T>) => Promise<T>;
 
-/** The leader's key in this browser, if it is the one the portal has. */
+/** A leader's key in this browser, with its public half: the portal has public halves, and summaries name theirs. */
+export interface HeldKey { key: string; pub: string }
+
+async function heldOf(key: string | null): Promise<HeldKey | null> {
+  if (!key) return null;
+  try {
+    return { key, pub: await publicOf(key) };
+  } catch {
+    return null; // not a key after all: as if there were none
+  }
+}
+
+/**
+ * The leader's key in this browser, and whether it is the one the portal has. `held` is undefined while it is being
+ * read, so the page neither asks for a key it has nor says a summary cannot be opened before it knows. `keys`: every
+ * key held here, the one before too, which opens the summaries sealed to it before a new key was made.
+ */
 export function useLeaderKey(group: Group | null) {
-  const [local, setLocal] = useState<string | null>(null);
-  useEffect(() => setLocal(leaderKey()), []);
-  const matches = !!(local && group?.leader_key && publicOf(local) === group.leader_key);
-  return { local, setLocal, matches };
+  const [held, setHeld] = useState<HeldKey | null | undefined>(undefined);
+  const [previous, setPrevious] = useState<HeldKey | null>(null);
+  useEffect(() => {
+    void Promise.all([heldOf(leaderKey()), heldOf(previousLeaderKey())]).then(([now, before]) => {
+      setPrevious(before);
+      setHeld(now);
+    });
+  }, []);
+  // the key before is kept only while a summary on the page is sealed to it: summaries go a week after the inspection
+  useEffect(() => {
+    if (!group || !previous) return;
+    const sealedTo = group.accounts.flatMap((a) => a.devices.map((d) => d.inspection?.summary?.key));
+    if (!sealedTo.includes(previous.pub)) {
+      forgetPreviousLeaderKey();
+      setPrevious(null);
+    }
+  }, [group, previous]);
+  const matches = !!(held && group?.leader_key && held.pub === group.leader_key);
+  const keys = held === undefined ? null : [held, previous].filter((k): k is HeldKey => !!k);
+  /** A key now in use; `replaced`: the one it replaces, kept for what was sealed to it. */
+  const use = (next: HeldKey, replaced: HeldKey | null) => {
+    if (replaced && replaced.key !== next.key) setPrevious(replaced);
+    setHeld(next);
+  };
+  return { held, keys, matches, legacy: matches && isLegacyKey(held!.key), use };
 }
 
 /** Where the leader's key stands, and making, copying or putting it back. Shown where the group can ask for inspections. */
-export function LeaderKeyCard({ group, local, matches, setLocal, guard, reload }: {
-  group: Group; local: string | null; matches: boolean; setLocal: (k: string) => void; guard: Guard; reload: () => Promise<unknown>;
+export function LeaderKeyCard({ group, held, matches, legacy, use, guard, reload }: {
+  group: Group; held: HeldKey | null | undefined; matches: boolean; legacy: boolean;
+  use: (next: HeldKey, replaced: HeldKey | null) => void; guard: Guard; reload: () => Promise<unknown>;
 }) {
   const { t } = useCtx();
   const [made, setMade] = useState<string | null>(null);
@@ -40,11 +80,12 @@ export function LeaderKeyCard({ group, local, matches, setLocal, guard, reload }
     if (busy) return;
     setBusy(true);
     setErr("");
-    const { key, publicKey } = newKey();
     try {
+      const { key, publicKey } = await newKey();
       await guard(() => api.setGroupKey(publicKey));
-      keepLeaderKey(key);
-      setLocal(key);
+      // the key this one replaces stays for the summaries already sealed to it
+      keepLeaderKey(key, held?.key);
+      use({ key, pub: publicKey }, held ?? null);
       setMade(key);
       await reload();
       announce(t["group.inspect.key.saved"]);
@@ -54,12 +95,13 @@ export function LeaderKeyCard({ group, local, matches, setLocal, guard, reload }
       setBusy(false);
     }
   };
-  const restore = (e: Event) => {
+  const restore = async (e: Event) => {
     e.preventDefault();
-    const key = typed.trim();
-    if (isKey(key) && publicOf(key) === group.leader_key) {
-      keepLeaderKey(key);
-      setLocal(key);
+    const key = keyFrom(typed);
+    const pub = key ? await publicOf(key).catch(() => null) : null;
+    if (key && pub && pub === group.leader_key) {
+      keepLeaderKey(key, held?.key);
+      use({ key, pub }, held ?? null);
       setTyped("");
       setWrong(false);
       announce(t["group.inspect.key.saved"]);
@@ -68,6 +110,9 @@ export function LeaderKeyCard({ group, local, matches, setLocal, guard, reload }
       field.current?.focus();
     }
   };
+
+  // still reading the key this browser holds: the card keeps its place without asking for anything
+  if (held === undefined) return <div class="card card--flat stack" data-testid="group-key" aria-busy="true"><h3>{t["group.inspect.key.title"]}</h3></div>;
 
   return (
     <div class="card card--flat stack" data-testid="group-key">
@@ -81,7 +126,16 @@ export function LeaderKeyCard({ group, local, matches, setLocal, guard, reload }
       ) : matches ? (
         <>
           <p class="small">{t["group.inspect.key.ready"]}</p>
-          <CopyText text={local!} label={t["group.inspect.key.copy"]} />
+          <CopyText text={held!.key} label={t["group.inspect.key.copy"]} />
+          {legacy && (
+            // made before post-quantum keys: the summaries sealed to it have only X25519's protection
+            <div class="card card--warn card--flat" data-testid="group-key-legacy">
+              <p class="small">{t["group.inspect.key.legacy"]}</p>
+              <button class="nb-button" type="button" onClick={make} aria-disabled={busy} aria-busy={busy}>
+                {busy && <Spin />}{t["group.inspect.key.replace"]}
+              </button>
+            </div>
+          )}
         </>
       ) : group.leader_key ? (
         <form class="stack" onSubmit={restore}>
@@ -123,20 +177,22 @@ function CopyText({ text, label }: { text: string; label: string }) {
   return <button class="nb-button" type="button" onClick={copy}>{copied ? t["group.message.copied"] : label}</button>;
 }
 
-/** The summary of one inspection, opened with the leader's key. */
-function Summary({ sealed, local }: { sealed: NonNullable<NonNullable<GroupDevice["inspection"]>["summary"]>; local: string | null }) {
+/** The summary of one inspection, opened with whichever of the leader's keys it is sealed to. */
+function Summary({ sealed, keys }: { sealed: NonNullable<NonNullable<GroupDevice["inspection"]>["summary"]>; keys: HeldKey[] | null }) {
   const { t } = useCtx();
   const [summary, setSummary] = useState<InspectionSummary | null>(null);
   const [failed, setFailed] = useState(false);
-  const ours = !!local && publicOf(local) === sealed.key;
+  const key = keys?.find((k) => k.pub === sealed.key)?.key ?? null;
   useEffect(() => {
     setSummary(null);
     setFailed(false);
-    if (!ours || !sealed.sealed) return;
-    openSummary<InspectionSummary>(sealed.sealed, local!).then(setSummary).catch(() => setFailed(true));
-  }, [sealed.sealed?.ct, local]);
+    if (!key || !sealed.sealed) return;
+    openSummary<InspectionSummary>(sealed.sealed, key).then(setSummary).catch(() => setFailed(true));
+  }, [sealed.sealed && sealedId(sealed.sealed), key]);
 
-  if (!ours) return <p class="muted small" data-testid="group-summary-locked">{t["group.inspect.otherKey"]}</p>;
+  // the keys held here are still being read
+  if (!keys) return null;
+  if (!key) return <p class="muted small" data-testid="group-summary-locked">{t["group.inspect.otherKey"]}</p>;
   if (!sealed.sealed) return <p class="muted small">{t["group.inspect.pending"]}</p>;
   if (failed) return <p class="muted small" data-testid="group-summary-locked">{t["group.inspect.otherKey"]}</p>;
   if (!summary) return null;
@@ -157,8 +213,8 @@ function Summary({ sealed, local }: { sealed: NonNullable<NonNullable<GroupDevic
  * Where a device's inspection stands on the leader's page, with what the leader can do about it: ask, withdraw, or
  * clear a no or a deletion off the page. One the member agreed to is the member's to end.
  */
-export function DeviceInspection({ group, account, device, local, ready, reload, name }: {
-  group: Group; account: GroupAccount; device: GroupDevice; local: string | null; ready: boolean;
+export function DeviceInspection({ group, account, device, keys, ready, reload, name }: {
+  group: Group; account: GroupAccount; device: GroupDevice; keys: HeldKey[] | null; ready: boolean;
   reload: () => Promise<unknown>; name: string;
 }) {
   const { t, locale, href } = useCtx();
@@ -214,7 +270,7 @@ export function DeviceInspection({ group, account, device, local, ready, reload,
       <p class="small"><span class="strong">{t["group.inspect.label"]}</span>{t["group.inspect.sep"]}{line}</p>
       {ran && <p class="small">{fmt(t["group.inspect.endedEarly"], { n: ran })}</p>}
       {(it.status === "active" || it.status === "ending" || it.status === "ended") && (
-        it.summary ? <Summary sealed={it.summary} local={local} /> : <p class="muted small" data-testid="group-summary-none">{t["group.inspect.noSummary"]}</p>
+        it.summary ? <Summary sealed={it.summary} keys={keys} /> : <p class="muted small" data-testid="group-summary-none">{t["group.inspect.noSummary"]}</p>
       )}
       {it.status === "active" && <p class="muted small">{t["group.inspect.partial"]}</p>}
       <div class="row group-inspection__actions">

@@ -266,6 +266,7 @@
   "group.inspect.key.wrong": "That is not your key. Check that it is the results key you saved.",
   "group.inspect.key.restore": "Use this key",
   "group.inspect.key.replace": "Make a new key",
+  "group.inspect.key.legacy": "This key is in the old format, protected by classical encryption only, which a future quantum computer may break. Make a new key, and the inspections members agree to from now on are encrypted to it. Those already agreed to stay encrypted to the old key, which this browser keeps to open them.",
   "group.inspect.needKey": "Once your key is in this browser, “Ask for an inspection” appears next to each device.",
   "group.inspect.note": "Results only cover connections during the inspection; finding nothing does not mean the device is fine. If something needs checking, talk to the member: their report lists the sites and times, to compare with the apps they installed lately.",
   "group.inspect.label": "Inspection",

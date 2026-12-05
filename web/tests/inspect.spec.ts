@@ -2,6 +2,7 @@ import { type Page, expect, test } from "@playwright/test";
 import {
   ADS_TRAFFIC_REPORT, ALL_BLOCKED_REPORT, CAUTION_QUIET_REPORT, CAUTION_REPORT, TIMERS_QUIET_REPORT, TIMERS_REPORT, CONNS_QUIET_REPORT, CONNS_REPORT, DNS_QUIET_REPORT, DNS_REPORT, BLOCKED_REPORT, BYPASS_REPORT, CLEAN_PLAIN_REPORT, CLEAN_REPORT, CLEAN_TLS_REPORT, OLD_TLS_REPORT, PLAIN_REPORT, FULL_REPORT, KEY, MANY_REPORT, ONCE_ADS_REPORT, ONCE_LISTS_REPORT, ONCE_REPORT, ONCE_START, ONE_DAY_ADS_REPORT, SPYWARE_REPORT, SPYWARE_TWO_REPORT, THREAT_ADDRESS_REPORT, THREAT_ADS_REPORT, THREAT_APP_REPORT,
   THREAT_APPS_REPORT, THREAT_REPORT, WEEK_ADS_REPORT, WEEK_REPORT, WEEK_START, seal,
+  AGE_CLI_REPORT, PQ_KEY, PQ_OTHER_KEY, PQ_PUBLIC, pqPublicOf, sealAge,
 } from "./inspect-fixtures.ts";
 
 // made with inspect/analyze.py's `seal`, so that the page and the analysis host are checked against each other
@@ -80,10 +81,12 @@ test("says what is collected and needs agreement before it starts", async ({ pag
   await expect(page.getByTestId("inspect-url")).toHaveAttribute("href", URL_);
   const body = sent[0].body as { consent_version: string; public_key: string };
   expect(body.consent_version).toBe("2026-11-09");
-  expect(body.public_key).toMatch(/^[A-Za-z0-9+\/]{43}=$/);
+  // a post-quantum key (age, ML-KEM-768 with X25519): the portal gets the public half
+  expect(body.public_key).toMatch(PQ_PUBLIC);
   // the private key stays here: on screen to save, and never in what was sent
   const key = await page.getByTestId("inspect-key").locator("code").textContent();
-  expect(key).toMatch(/^[A-Za-z0-9+\/]{43}=$/);
+  expect(key).toMatch(/^AGE-SECRET-KEY-PQ-1[02-9AC-HJ-NP-Z]{58}$/);
+  expect(body.public_key).toBe(await pqPublicOf(key!));
   expect(JSON.stringify(sent)).not.toContain(key!);
 });
 
@@ -439,6 +442,58 @@ for (const [name, inspection, kept, button, after, words] of [
     await expect(page.getByTestId("inspect-expired")).toHaveCount(0);
   });
 }
+
+test("opens a report sealed with age to a post-quantum key", async ({ page }) => {
+  await backend(page, { ...ended, report: await sealAge(FULL_REPORT) });
+  await withKey(page, PQ_KEY);
+  await goto(page);
+  const report = page.getByTestId("inspect-report");
+  await expect(report).toContainText("s0.example");
+  await expect(report).toContainText("跟蹤軟體");
+  const { html } = await downloaded(page);
+  expect(html).toContain("s0.example");
+  expect(html).not.toContain(PQ_KEY);
+});
+
+test("opens a report the age command line sealed", async ({ page }) => {
+  await backend(page, { ...ended, report: AGE_CLI_REPORT });
+  await withKey(page, PQ_KEY);
+  await goto(page);
+  await expect(page.getByTestId("inspect-empty")).toBeVisible();
+});
+
+test("a summary sealed with age does not pass for a report", async ({ page }) => {
+  // a summary sealed to the same key is not a report
+  await backend(page, { ...ended, report: await sealAge({ verdict: "threat", kinds: [] }, "summary") });
+  await withKey(page, PQ_KEY);
+  await goto(page);
+  await expect(page.getByTestId("inspect-locked")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("鑰匙不符");
+});
+
+test("a report sealed with age asks for its key, and takes only that one", async ({ page }) => {
+  await backend(page, { ...ended, report: await sealAge(FULL_REPORT) });
+  await goto(page);
+  const field = page.getByTestId("inspect-key-input");
+  for (const wrong of [KEY, PQ_OTHER_KEY, PQ_KEY.slice(0, -1) + "Q"]) {
+    await field.fill(wrong);
+    await field.press("Enter");
+    await expect(page.getByRole("alert")).toContainText("鑰匙不符");
+  }
+  // pasted in lower case, it is the same key
+  await field.fill(` ${PQ_KEY.toLowerCase()} `);
+  await field.press("Enter");
+  await expect(page.getByTestId("inspect-report")).toContainText("s0.example");
+  expect(await keptKey(page)).toBe(PQ_KEY);
+});
+
+test("a post-quantum key does not open a report sealed the older way", async ({ page }) => {
+  await backend(page, ended);
+  await withKey(page, PQ_KEY);
+  await goto(page);
+  await expect(page.getByTestId("inspect-locked")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("鑰匙不符");
+});
 
 test("a key that opens the report says so; a wrong one keeps focus in the field and points to the error", async ({ page }) => {
   await backend(page, ended);

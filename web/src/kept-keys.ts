@@ -3,6 +3,8 @@
 
 export const slot = (deviceId: string) => `vessel-inspection:${deviceId}`;
 export const LEADER_SLOT = "vessel-leader-key";
+/** The leader's key before a new one was made, for the summaries already sealed to it (inspection-key.ts). */
+export const PREVIOUS_LEADER_SLOT = "vessel-leader-key-previous";
 const PREFIX = slot("");
 
 function reportSlots(): string[] {
@@ -17,7 +19,7 @@ function reportSlots(): string[] {
 export function keysHeld(): { reports: boolean; leader: boolean } {
   let leader = false;
   try {
-    leader = localStorage.getItem(LEADER_SLOT) !== null;
+    leader = localStorage.getItem(LEADER_SLOT) !== null || localStorage.getItem(PREVIOUS_LEADER_SLOT) !== null;
   } catch {
     /* no storage, nothing held */
   }
@@ -33,6 +35,7 @@ export function forgetAllKeys() {
   try {
     for (const name of reportSlots()) localStorage.removeItem(name);
     localStorage.removeItem(LEADER_SLOT);
+    localStorage.removeItem(PREVIOUS_LEADER_SLOT);
   } catch {
     /* nothing was kept */
   }
