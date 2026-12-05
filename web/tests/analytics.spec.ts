@@ -66,6 +66,8 @@ test("source tags that are not a short plain value are dropped", async () => {
   const [page, sent] = await open();
   const long = "a".repeat(65);
   await page.goto(ORIGIN + `/faq/?utm_source=a%20b&utm_medium=email&utm_campaign=${long}&utm_medium=x`);
+  // the first page view is sent after the page settles; leaving before it is sent would lose it, not test the tags
+  await expect.poll(() => sent.length).toBe(1);
   await page.goto(ORIGIN + "/dns/?utm_source=%E9%9B%BB%E5%AD%90%E5%A0%B1&utm_campaign=ok");
   await expect.poll(() => sent.map((s) => s.url)).toEqual(["/faq/", "/dns/?utm_campaign=ok"]);
   await page.close();
