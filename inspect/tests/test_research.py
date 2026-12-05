@@ -4,6 +4,7 @@ import base64
 import csv
 import gzip
 import io
+import subprocess
 import json
 import os
 import sys
@@ -20,7 +21,7 @@ import analyze
 import research
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
-from test_inspect import T0, Base, ip, logs, nflog, pcap
+from test_inspect import T0, Base, age_keypair, ip, logs, needs_age, nflog, old_age, pcap
 
 UNTIL = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 7 * 86400))
 SECRET = "secret-site.example"
@@ -31,13 +32,12 @@ def keypair():
     return private, base64.b64encode(research.raw_public(private)).decode()
 
 
-class Research(Base):
+class ResearchCase(Base):
+    """A device marked for research on node n1, and a capture with it and another device in."""
+
     def setUp(self):
         super().setUp()
-        self.private, public = keypair()
-        env = mock.patch.dict(os.environ, {"VESSEL_INSPECT_RESEARCH_KEYS": public})
-        env.start()
-        self.addCleanup(env.stop)
+        self.private, self.x25519 = keypair()
         self.good = analyze.zeek_logs
         self.addCleanup(setattr, analyze, "zeek_logs", self.good)
         analyze.zeek_logs = lambda path: logs(
@@ -68,6 +68,16 @@ class Research(Base):
     def plain_files(self):
         """Every file under HOME that holds a name of the device's in the clear."""
         return [p for p in analyze.HOME.rglob("*") if p.is_file() and SECRET.encode() in p.read_bytes()]
+
+
+class Research(ResearchCase):
+    """X25519 keys, as before: .sealed files with a box for each key."""
+
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, {"VESSEL_INSPECT_RESEARCH_KEYS": self.x25519})
+        env.start()
+        self.addCleanup(env.stop)
 
     def test_the_marked_device_is_kept_sealed_and_opens_with_the_key(self):
         rid = self.start()
@@ -216,6 +226,122 @@ class Research(Base):
             research.unseal(self.private, box)
 
 
+@needs_age
+class ResearchPQ(ResearchCase):
+    """The same with post-quantum keys: one .age file for every maintainer, opened with age."""
+
+    def setUp(self):
+        super().setUp()
+        analyze._age_checked.clear()
+        self.identity, self.public = age_keypair()
+        self.other, other_public = age_keypair()
+        env = mock.patch.dict(os.environ, {"VESSEL_INSPECT_RESEARCH_KEYS": f"{self.public} {other_public}"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def opened_with(self, key, rid):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out = Path(tmp.name) / "out"
+        err = io.StringIO()
+        with redirect_stderr(err):
+            research.open_dir(key, analyze.research_dir(rid), out)
+        return out, err.getvalue()
+
+    def test_every_key_opens_the_one_file(self):
+        rid = self.start()
+        self.capture()
+        analyze.batch()
+        files = sorted(f.name for f in analyze.research_dir(rid).iterdir())
+        self.assertEqual(files, ["a.logs.age", "a.pcap.age", "meta.json"])
+        self.assertTrue((analyze.research_dir(rid) / "a.logs.age").read_bytes().startswith(b"age-encryption.org/v1\n"))
+        self.assertEqual(self.plain_files(), [])
+        self.assertEqual(analyze.research_list()[0]["files"], 2)
+        for identity in (self.identity, self.other):
+            out, err = self.opened_with(identity, rid)
+            self.assertIn("opened 2, not sealed to this key 0", err)
+            rows = list(csv.DictReader((out / "destinations.csv").open()))
+            self.assertEqual([(r["destination"], r["up_bytes"], r["down_bytes"]) for r in rows], [(SECRET, "100", "900")])
+            packets = list(analyze.ipv4_packets(out / "a.pcap"))
+            self.assertEqual([(src, dst) for _, _, src, dst in packets], [("10.8.1.3", "1.1.1.1"), ("1.1.1.1", "10.8.1.3")])
+            self.assertNotIn(b"other-device", (out / "a.logs.json").read_bytes())
+
+    def test_the_key_comes_from_stdin_as_gpg_gives_it(self):
+        rid = self.start()
+        self.capture()
+        analyze.batch()
+        with mock.patch.object(sys, "stdin", io.StringIO(self.identity)):
+            key = research.read_key("-")
+        out, _ = self.opened_with(key, rid)
+        self.assertTrue((out / "a.pcap").exists())
+
+    def test_a_key_that_is_not_one_of_them_opens_nothing(self):
+        rid = self.start()
+        self.capture()
+        analyze.batch()
+        stranger, _ = age_keypair()
+        out, err = self.opened_with(stranger, rid)
+        self.assertIn("opened 0, not sealed to this key 2", err)
+        self.assertFalse((out / "a.pcap").exists())
+
+    def test_a_folder_from_before_and_after_the_change_opens_each_with_its_own_key(self):
+        rid = self.start()
+        with mock.patch.dict(os.environ, {"VESSEL_INSPECT_RESEARCH_KEYS": self.x25519}):
+            self.capture("a.pcap")
+            analyze.batch()
+        self.capture("b.pcap")
+        analyze.batch()
+        self.assertEqual(sorted(f.name for f in analyze.research_dir(rid).glob("*.*.*")),
+                         ["a.logs.sealed", "a.pcap.sealed", "b.logs.age", "b.pcap.age"])
+        out, err = self.opened_with(self.private, rid)
+        self.assertIn("opened 2, not sealed to this key 2", err)
+        self.assertTrue((out / "a.pcap").exists())
+        out, err = self.opened_with(self.identity, rid)
+        self.assertIn("opened 2, not sealed to this key 2", err)
+        self.assertTrue((out / "b.pcap").exists())
+
+    def test_a_capture_done_again_replaces_its_files(self):
+        rid = self.start()
+        for _ in range(2):
+            self.capture()
+            analyze.batch()
+        self.assertEqual(len(list(analyze.research_dir(rid).glob("*.age"))), 2)
+
+    def test_mixed_kinds_keep_nothing_and_cannot_start(self):
+        rid = self.start()
+        mixed = f"{self.public} {self.x25519}"
+        with mock.patch.dict(os.environ, {"VESSEL_INSPECT_RESEARCH_KEYS": mixed}):
+            err = io.StringIO()
+            with redirect_stderr(err):
+                self.assertEqual(analyze.research_keys(), [])
+            self.assertIn("mixed", err.getvalue())
+            with redirect_stderr(io.StringIO()):
+                self.capture()
+                analyze.batch()
+                with self.assertRaises(SystemExit):
+                    analyze.research_start("n1", "10.8.1.5", UNTIL)
+        self.assertEqual(list(analyze.research_dir(rid).iterdir()), [analyze.research_dir(rid) / "meta.json"])
+        self.assertEqual(analyze.report("n1", "10.8.1.3")["hours"][0]["up"], 100)
+
+    def test_without_a_usable_age_nothing_is_kept_and_it_cannot_start(self):
+        rid = self.start()
+        with tempfile.TemporaryDirectory() as tmp:
+            for age in (str(Path(tmp) / "missing"), old_age(tmp)):
+                analyze._age_checked.clear()
+                with mock.patch.dict(os.environ, {"VESSEL_INSPECT_AGE": age}), redirect_stderr(io.StringIO()) as err:
+                    with self.assertRaises(SystemExit) as stop:
+                        analyze.research_start("n1", "10.8.1.5", UNTIL)
+                    self.assertIn("age", str(stop.exception))
+                    self.capture()
+                    analyze.batch()
+                self.assertIn("research: age", err.getvalue())
+                # the capture is gone all the same, and nothing of it is kept, sealed or not
+                self.assertEqual(list((analyze.HOME / "spool" / "n1").iterdir()), [])
+                self.assertEqual(list(analyze.research_dir(rid).iterdir()), [analyze.research_dir(rid) / "meta.json"])
+                self.assertEqual(self.plain_files(), [])
+
+
+@needs_age
 class Keygen(unittest.TestCase):
     def test_a_key_is_never_written_over(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -224,9 +350,30 @@ class Keygen(unittest.TestCase):
                 research.keygen(str(path))
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             public = err.getvalue().split("VESSEL_INSPECT_RESEARCH_KEYS=")[1].split()[0]
-            self.assertEqual(base64.b64encode(research.raw_public(research.read_key(str(path)))).decode(), public)
+            self.assertTrue(analyze.PQ_KEY.fullmatch(public))
+            self.assertIn("AGE-SECRET-KEY-PQ-1", path.read_text())
+            derived = subprocess.run([research.command("age-keygen"), "-y", str(path)], capture_output=True, text=True,
+                                     check=True).stdout.strip()
+            self.assertEqual(derived, public)
+            before = path.read_bytes()
             with self.assertRaises(FileExistsError), redirect_stderr(io.StringIO()):
                 research.keygen(str(path))
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_to_stdout_for_gpg(self):
+        out = io.StringIO()
+        with redirect_stderr(io.StringIO()) as err, mock.patch.object(sys, "stdout", out):
+            research.keygen("-")
+        self.assertIn("AGE-SECRET-KEY-PQ-1", out.getvalue())
+        self.assertNotIn("AGE-SECRET-KEY", err.getvalue())
+        self.assertIn("VESSEL_INSPECT_RESEARCH_KEYS=age1pq1", err.getvalue())
+
+    def test_without_age_keygen_no_file_is_left(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"PATH": tmp}):
+            path = Path(tmp) / "key"
+            with self.assertRaises(SystemExit):
+                research.keygen(str(path))
+            self.assertFalse(path.exists())
 
 
 if __name__ == "__main__":

@@ -151,6 +151,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: install
         run: pip install cryptography
+      # age for the post-quantum keys, the release the analysis host runs (inspect/README.md): checked against the
+      # release's SHA-256, not the older age that apt has. The tests that need it skip without it, so its version is checked
+      - name: age
+        env:
+          AGE_VERSION: v1.4.0
+          AGE_SHA256: 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
+        run: |
+          curl -fsSLo /tmp/age.tar.gz "https://github.com/FiloSottile/age/releases/download/$AGE_VERSION/age-$AGE_VERSION-linux-amd64.tar.gz"
+          echo "$AGE_SHA256  /tmp/age.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/age.tar.gz -C /tmp age/age age/age-keygen
+          sudo install -m 755 /tmp/age/age /tmp/age/age-keygen /usr/local/bin/
+          [ "$(age --version)" = "$AGE_VERSION" ]
       - name: unit tests
         run: python3 -m unittest discover -s inspect/tests
       - name: shellcheck

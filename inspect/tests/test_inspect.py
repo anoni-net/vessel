@@ -3,12 +3,15 @@ import base64
 import io
 import json
 import os
+import shutil
 import signal
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -38,6 +41,36 @@ def pcap(link, records):
     for ts, data in records:
         out += struct.pack("<IIII", ts, 0, len(data), len(data)) + data
     return out
+
+
+# age 1.3.0 or later, for the post-quantum keys: CI installs 1.4.0 and checks its version before the tests
+AGE = shutil.which("age")
+AGE_KEYGEN = shutil.which("age-keygen")
+needs_age = unittest.skipUnless(AGE and AGE_KEYGEN, "needs age and age-keygen 1.3.0 or later")
+
+
+def age_keypair():
+    """(identity, public key) of a new post-quantum age key."""
+    identity = subprocess.run([AGE_KEYGEN, "-pq"], capture_output=True, text=True, check=True).stdout
+    public = subprocess.run([AGE_KEYGEN, "-y"], input=identity, capture_output=True, text=True, check=True).stdout.strip()
+    return identity, public
+
+
+def age_open(identity, sealed):
+    """What a browser or a maintainer does with an age file: open it with the identity."""
+    with tempfile.NamedTemporaryFile(suffix=".age") as f:
+        f.write(sealed)
+        f.flush()
+        return subprocess.run([AGE, "--decrypt", "-i", "-", f.name], input=identity.encode(), capture_output=True,
+                              check=True).stdout
+
+
+def old_age(folder, version="v1.2.1"):
+    """A stand-in age that is too old for post-quantum keys."""
+    path = Path(folder) / "age"
+    path.write_text(f"#!/bin/sh\necho {version}\n")
+    path.chmod(0o755)
+    return str(path)
 
 
 def logs(**kw):
@@ -1072,6 +1105,127 @@ class Seal(Base):
         self.assertEqual(opened(mine, box, b"vessel-inspection-summary"), b'{"verdict": "clean"}')
         with self.assertRaises(InvalidTag):
             opened(mine, box, b"vessel-inspection-report")
+
+
+@needs_age
+class SealPQ(Base):
+    """Reports and summaries to a post-quantum age key: {"v": 2, "age": ...} around {"kind", "data"}."""
+
+    def setUp(self):
+        super().setUp()
+        analyze._age_checked.clear()
+        self.identity, self.public = age_keypair()
+        analyze.merge("n1", {("10.8.1.3", analyze.hour_of(T0)): [10, 20]}, logs(dns=[dns("tracker.example")]), self.lists)
+
+    def run_main(self, *argv):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["analyze.py", *argv]), redirect_stdout(out):
+            analyze.main()
+        return out.getvalue()
+
+    def opened(self, printed):
+        sealed = json.loads(printed)
+        self.assertEqual(set(sealed), {"v", "age"})
+        self.assertEqual(sealed["v"], 2)
+        raw = base64.b64decode(sealed["age"], validate=True)
+        self.assertTrue(raw.startswith(b"age-encryption.org/v1\n-> mlkem768x25519 "))
+        return json.loads(age_open(self.identity, raw))
+
+    def test_a_report_opens_with_the_identity_as_a_report(self):
+        printed = self.run_main("report", "--node", "n1", "--address", "10.8.1.3", "--seal", self.public)
+        self.assertNotIn("tracker", printed)
+        plain = self.opened(printed)
+        self.assertEqual(plain["kind"], "report")
+        self.assertEqual(plain["data"], json.loads(json.dumps(analyze.report("n1", "10.8.1.3"))))
+        self.assertEqual(plain["data"]["findings"][0]["name"], "tracker.example")
+
+    def test_a_summary_opens_as_a_summary(self):
+        plain = self.opened(self.run_main("summary", "--node", "n1", "--address", "10.8.1.3", "--seal", self.public))
+        self.assertEqual(plain, {"kind": "summary", "data": analyze.summary("n1", "10.8.1.3")})
+
+    def test_another_identity_does_not_open_it(self):
+        printed = self.run_main("report", "--node", "n1", "--address", "10.8.1.3", "--seal", self.public)
+        other, _ = age_keypair()
+        with self.assertRaises(subprocess.CalledProcessError):
+            age_open(other, base64.b64decode(json.loads(printed)["age"]))
+
+    def test_an_x25519_key_still_gets_the_old_format(self):
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+        mine = X25519PrivateKey.generate()
+        public = base64.b64encode(mine.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
+        for cmd, info, made in (("report", b"vessel-inspection-report", analyze.report),
+                                ("summary", b"vessel-inspection-summary", analyze.summary)):
+            box = json.loads(self.run_main(cmd, "--node", "n1", "--address", "10.8.1.3", "--seal", public))
+            self.assertEqual(set(box), {"epk", "iv", "ct"})
+            shared = mine.exchange(X25519PublicKey.from_public_bytes(base64.b64decode(box["epk"])))
+            key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(shared)
+            plain = AESGCM(key).decrypt(base64.b64decode(box["iv"]), base64.b64decode(box["ct"]), None)
+            self.assertEqual(json.loads(plain), json.loads(json.dumps(made("n1", "10.8.1.3"))))
+
+    def test_without_a_usable_age_nothing_is_printed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for env in ({"VESSEL_INSPECT_AGE": str(Path(tmp) / "missing")}, {"VESSEL_INSPECT_AGE": old_age(tmp)},
+                        {"VESSEL_INSPECT_AGE": old_age(tmp, "(devel)")}, {"VESSEL_INSPECT_AGE": "", "PATH": tmp + "/none"}):
+                analyze._age_checked.clear()
+                out, err = io.StringIO(), io.StringIO()
+                with mock.patch.dict(os.environ, env), mock.patch.object(sys, "argv", [
+                        "analyze.py", "report", "--node", "n1", "--address", "10.8.1.3", "--seal", self.public]), \
+                        redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as stop:
+                    analyze.main()
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn("age", str(stop.exception))
+
+    def test_age_is_checked_once(self):
+        real = subprocess.run
+        calls = []
+        with mock.patch.dict(os.environ, {"VESSEL_INSPECT_AGE": AGE}), \
+                mock.patch.object(analyze.subprocess, "run", lambda cmd, **kw: calls.append(cmd[1]) or real(cmd, **kw)):
+            analyze.age_seal(b"one", [self.public])
+            analyze.age_seal(b"two", [self.public])
+        self.assertEqual(calls, ["--version", "--encrypt", "--encrypt"])
+
+    def test_a_key_of_neither_kind_is_refused(self):
+        bad = [self.public.upper(), self.public[:-1], self.public[:-1] + "b", self.public + "q", "age1" + "q" * 58]
+        for key in bad:
+            with self.assertRaises((analyze.AgeError, ValueError)):
+                analyze.sealed_output("report", {"x": 1}, key)
+
+
+class InspectRemote(unittest.TestCase):
+    """The forced command: which public keys it passes on to analyze.py."""
+
+    def run_remote(self, command):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / "env"
+            env.write_text("")
+            script = Path(tmp) / "inspect-remote"
+            text = (Path(__file__).resolve().parents[1] / "inspect-remote").read_text()
+            script.write_text(text.replace("/etc/vessel-inspect.env", str(env))
+                              .replace("A=(/usr/bin/python3 -I /opt/vessel-inspect-app/analyze.py)", "A=(echo ran)"))
+            return subprocess.run(["bash", str(script)], env={"SSH_ORIGINAL_COMMAND": command, "PATH": os.environ["PATH"]},
+                                  capture_output=True, text=True, check=False)
+
+    def test_keys(self):
+        x25519 = base64.b64encode(bytes(range(32))).decode()
+        pq = "age1pq1" + ("qpzry9x8gf2tvdw0s3jn54khce6mua7l" * 61)[:1952]
+        for key, allowed in ((x25519, True), (pq, True), (pq[:-1], False), (pq + "q", False), (pq[:-1] + "b", False),
+                             (pq[:-1] + "1", False), (pq[:-1] + "Q", False), ("age1" + "q" * 58, False),
+                             (pq[:-1] + ";", False), (x25519[:-1], False)):
+            for cmd in ("report", "summary"):
+                done = self.run_remote(f"{cmd} sg 10.8.1.3 {key}")
+                self.assertEqual(done.returncode == 0, allowed, (cmd, key[:12], len(key), done.stderr))
+                if allowed:
+                    self.assertEqual(done.stdout.split(), ["ran", cmd, "--node", "sg", "--address", "10.8.1.3", "--seal", key])
+
+    @needs_age
+    def test_a_real_key(self):
+        _, public = age_keypair()
+        self.assertEqual(len(public), 1959)
+        self.assertEqual(self.run_remote(f"report sg 10.8.1.3 {public}").returncode, 0)
 
 
 def wire(name):

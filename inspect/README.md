@@ -84,9 +84,14 @@ DNS 查詢另外看兩種狀況，系統與私有網路的名稱照上方的規�
 
 分析只看 IPv4。節點不轉送通道裡的 IPv6（`node/README.md` 的「IPv6 一律拒絕」），裝置經過 Vessel 的連線都是 IPv4。
 
-入口網站取得的報告是用使用者瀏覽器產生的 X25519 公鑰加密的（`report --seal`），入口網站的資料庫存的只有密文。
+入口網站取得的報告用使用者瀏覽器產生的公鑰加密（`report --seal`），入口網站的資料庫存的只有密文。公鑰有新舊兩種，兩種格式並存：
 
-團體的負責人提出、成員同意的檢測，另外替每位負責人產生一份摘要（`summary --seal`，規劃見 toomore/anoni-net-ws#483），用負責人瀏覽器產生的公鑰加密。摘要只有判定（`clean`、`check`、`threat`，跟報告頁的判定相同）、命中的類別與嚴重程度，以及涵蓋率（有連線的小時數與總小時數），不含網域、次數、出現的時段、第一筆與最後一筆資料的時間，以及流量。加密時 HKDF 的 `info` 用 `vessel-inspection-summary`，跟報告分開，摘要無法被當成報告打開。
+- 新的是 age 的後量子公鑰（`age1pq1` 開頭，共 1959 字元，ML-KEM-768 與 X25519 的混合），用來防範有人現在錄下密文、等量子電腦可用時再解開。分析主機用 age 命令列加密，輸出 `{"v": 2, "age": "<age 檔案的標準 base64>"}`，解開之後是 UTF-8 的 JSON `{"kind": "report", "data": <報告>}`
+- 舊的是 44 字元 base64 的 X25519 公鑰，給改版之前產生鑰匙的瀏覽器，照原本的方式加密（X25519、HKDF-SHA256、AES-256-GCM），輸出 `{epk, iv, ct}`。資料庫裡舊格式的報告照常在檢測結束後保存 7 天，到期刪除
+
+公鑰是 `age1pq1` 開頭時，age 找不到或版本低於 1.3.0 會直接報錯結束，不會改用舊格式，也不會輸出明文。age 的路徑取 `VESSEL_INSPECT_AGE`，沒有設定時用 `PATH` 上的 `age`，第一次遇到後量子公鑰時用 `age --version` 確認版本。
+
+團體的負責人提出、成員同意的檢測，另外替每位負責人產生一份摘要（`summary --seal`，規劃見 toomore/anoni-net-ws#483），用負責人瀏覽器產生的公鑰加密，格式跟報告一樣依公鑰的種類決定。摘要只有判定（`clean`、`check`、`threat`，跟報告頁的判定相同）、命中的類別與嚴重程度，以及涵蓋率（有連線的小時數與總小時數），不含網域、次數、出現的時段、第一筆與最後一筆資料的時間，以及流量。後量子格式用明文的 `"kind": "summary"` 區分，瀏覽器解開之後要確認 `kind`。舊格式的 HKDF `info` 用 `vessel-inspection-summary`，跟報告分開。兩種格式的摘要都無法被當成報告打開。
 
 `clear` 刪除某台裝置的結果，通道位址重複使用時，新的檢測要從空的開始。
 
@@ -96,8 +101,10 @@ DNS 查詢另外看兩種狀況，系統與私有網路的名稱照上方的規�
 
 在隱私權政策與同意頁改好之前，研究檢測只用在維護者自己的裝置。
 
-- 公鑰在 `/etc/vessel-inspect.env` 的 `VESSEL_INSPECT_RESEARCH_KEYS`，32 bytes 原始公鑰的 base64，多把之間用空白分隔，每把各加密一份，並記下公鑰 SHA-256 的前 16 個字元，解密時依它選鑰匙。沒有設定或其中一把格式不對時，不產生研究資料，也不能開始研究檢測
-- 加密跟報告相同（X25519、HKDF-SHA256、AES-256-GCM），HKDF 的 `info` 是 `vessel-inspection-research`，研究資料無法當成報告或摘要打開，反過來也一樣
+- 公鑰在 `/etc/vessel-inspect.env` 的 `VESSEL_INSPECT_RESEARCH_KEYS`，多把之間用空白分隔。新的是 age 的後量子公鑰（`age1pq1` 開頭），舊的是 32 bytes 原始 X25519 公鑰的 base64。全部的公鑰要是同一種，混用、沒有設定或其中一把格式不對時，不產生研究資料，也不能開始研究檢測，原因印在 stderr
+- 後量子公鑰：同一份壓縮過的內容用 age 一次加密給全部的公鑰，寫成 `<封包>.pcap.age` 與 `<封包>.logs.age`。age 找不到或版本低於 1.3.0 時不寫入，也不能開始研究檢測
+- 舊的 X25519 公鑰：照原本的方式（X25519、HKDF-SHA256、AES-256-GCM，`info` 是 `vessel-inspection-research`）每把各加密一份，記下公鑰 SHA-256 的前 16 個字元，寫成 `.sealed`
+- 研究金鑰從 X25519 換成後量子時，每位維護者各用 `research.py keygen` 產生一把新的，全部到齊之後一次換掉 `VESSEL_INSPECT_RESEARCH_KEYS`。換之前寫入的 `.sealed` 留到期限（結束後 30 天）刪除，舊的私鑰要保留到那時候才能解開
 - 研究的標記記在那次檢測的狀態檔。入口網站在檢測開始與結束時 `clear` 會刪除狀態檔，標記一起消失，通道位址重複使用時，下一台裝置不會被當成研究檢測
 - `research/<ID>/meta.json` 是明文，只有城市、通道位址、結束時間與刪除時間（結束後 `RESEARCH_DAYS`，30 天），`purge` 依它刪除，不需要入口網站。內容不完整的 meta 不影響其他研究檢測與 `purge`，資料夾放滿一天後刪除
 - 封包裡沒有這台裝置的那幾份不留下檔案，同一份封包重新分析時覆蓋原本的檔案。研究資料寫入失敗只印出錯誤，不影響一般檢測，封包照常刪除
@@ -114,13 +121,17 @@ python3 -I /opt/vessel-inspect-app/analyze.py research delete --id <ID>  # 停�
 
 使用者提早結束檢測時，研究資料要一起刪除。入口網站目前分不出提早結束與到期結束，要等研究檢測接上入口網站時處理，在那之前手動執行 `research delete`。
 
-維護者的鑰匙與解密用 `tools/research/research.py`，在維護者自己的電腦上執行，需要 `cryptography`：
+維護者的鑰匙與解密用 `tools/research/research.py`，在維護者自己的電腦上執行，需要 age 1.4.0（`age` 與 `age-keygen`），解開舊的 `.sealed` 另外需要 `cryptography`：
 
 ```bash
 python3 tools/research/research.py keygen --out - | gpg -e -r <自己的 PGP 鑰匙> > research-key.gpg   # 公鑰印在 stderr
 scp -r <分析主機>:/var/lib/vessel-inspect/research/<ID> ./<ID>
 gpg -d research-key.gpg | python3 tools/research/research.py open --key - --in ./<ID> --out ./<ID>-open
 ```
+
+`keygen` 呼叫 `age-keygen -pq` 產生後量子金鑰，確認公鑰是 `age1pq1` 開頭，`--out` 指定檔案時權限是 600，已經有同名的檔案就停止，不會覆寫。直接用 `age-keygen | gpg -e -r <自己的 PGP 鑰匙> > research-key.gpg` 也可以，age 1.4.0 預設就是後量子金鑰，公鑰同樣印在 stderr。
+
+`open` 依鑰匙的種類解開對應的檔案。age 的身分（`AGE-SECRET-KEY-PQ-1` 開頭）解開 `.age`，私鑰經 stdin 交給 `age --decrypt -i -`，不寫成暫存檔。舊的 X25519 私鑰解開 `.sealed`。換鑰匙前後寫入的資料夾兩種都有，各用各的鑰匙執行一次，不屬於這把鑰匙的檔案計入最後一行的 `not sealed to this key`。
 
 `open` 寫出每份封包的 pcap、Zeek 的紀錄，以及 `destinations.csv`：每個目的地（SNI、HTTP 的 Host、DNS 回答的名稱，都沒有時用 IP）的連線數、上傳與下載量、第一次與最後一次的時間、出現的小時數與連接埠。私鑰不放到任何一台主機，解開的內容判讀完就刪除。
 
@@ -134,14 +145,26 @@ command="/opt/vessel-inspect-app/inspect-remote",restrict,from="<入口主機的
 
 ## 安裝
 
-分析主機需要 Docker、Python 3、`python3-cryptography` 與 Tailscale，節點需要 `tcpdump`，以及 `node/README.md` 的「裝置檢測」。
+分析主機需要 Docker、Python 3、`python3-cryptography`（舊的 X25519 公鑰）、age 1.4.0（後量子公鑰）與 Tailscale，節點需要 `tcpdump`，以及 `node/README.md` 的「裝置檢測」。
 
 Zeek 讀取的封包內容可能被任何人操控，所以容器以 `nobody`（UID 65534）執行，不連網路、拿掉所有特權、檔案系統唯讀，記憶體與行程數有上限（`analyze.py` 的 `ZEEK_RUN`）。封包從標準輸入讀取，容器裡只掛載這一次的紀錄目錄。
 
+age 用官方 GitHub release 的 1.4.0，下載之後比對 SHA-256 再安裝。Debian 與 Ubuntu 的 apt 套件版本較舊，不支援後量子金鑰。下方的 SHA-256 是 release 頁面記錄的值，x86_64 的主機用 `linux-amd64`，ARM 的主機用 `linux-arm64`：
+
+| 檔案 | SHA-256 |
+|---|---|
+| `age-v1.4.0-linux-amd64.tar.gz` | `63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd` |
+| `age-v1.4.0-linux-arm64.tar.gz` | `2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436` |
+
 ```bash
+# 分析主機：age 1.4.0（ARM 的主機把 amd64 換成 arm64，SHA-256 換成上表那一列）
+curl -fsSLo /tmp/age.tar.gz https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
+echo '63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  /tmp/age.tar.gz' | sha256sum -c -
+tar -xzf /tmp/age.tar.gz -C /tmp age/age && install -m 755 /tmp/age/age /usr/local/bin/age && age --version   # v1.4.0
+
 # 分析主機
 install -d /opt/vessel-inspect-app; cp inspect/recv.py inspect/analyze.py inspect/inspect-remote node/exclude.txt /opt/vessel-inspect-app/
-printf 'VESSEL_INSPECT_LISTEN=<tailnet IP>:9400\nVESSEL_INSPECT_NODES=sg=<sg 節點的 tailnet IP> jp=<jp 節點的 tailnet IP>\nVESSEL_INSPECT_HOME=/var/lib/vessel-inspect\nVESSEL_INSPECT_EXCLUDE=/opt/vessel-inspect-app/exclude.txt\n' > /etc/vessel-inspect.env
+printf 'VESSEL_INSPECT_LISTEN=<tailnet IP>:9400\nVESSEL_INSPECT_NODES=sg=<sg 節點的 tailnet IP> jp=<jp 節點的 tailnet IP>\nVESSEL_INSPECT_HOME=/var/lib/vessel-inspect\nVESSEL_INSPECT_EXCLUDE=/opt/vessel-inspect-app/exclude.txt\nVESSEL_INSPECT_AGE=/usr/local/bin/age\n' > /etc/vessel-inspect.env
 install -d -m 700 /var/lib/vessel-inspect
 python3 -I /opt/vessel-inspect-app/analyze.py update-lists
 cp inspect/systemd/* /etc/systemd/system/ && systemctl daemon-reload
@@ -151,6 +174,8 @@ systemctl enable --now vessel-inspect-recv.service vessel-inspect-batch.timer ve
 cp node/host/vessel-inspect-stream.service /etc/systemd/system/
 systemctl daemon-reload && systemctl enable --now vessel-inspect-stream.service
 ```
+
+`VESSEL_INSPECT_AGE` 讓計時器與 `inspect-remote` 用同一個 age，不受 SSH 與 systemd 各自的 `PATH` 影響。已經在運作的分析主機改用後量子公鑰時，照上方安裝 age，在 `/etc/vessel-inspect.env` 加上 `VESSEL_INSPECT_AGE=/usr/local/bin/age`，再把 `analyze.py` 與 `inspect-remote` 複製到 `/opt/vessel-inspect-app/`。`inspect-remote` 接受 `age1pq1` 開頭、1959 字元、只有小寫 bech32 字元的公鑰，以及原本的 X25519 公鑰。
 
 ## 名單的更新
 
