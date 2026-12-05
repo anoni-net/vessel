@@ -3,7 +3,7 @@
 
   analyze.py update-lists              download the lists to compare against
   analyze.py batch                     process finished captures; nothing of them stays but the counts below
-  analyze.py report --node N --address A [--seal PUBLIC_KEY]
+  analyze.py report --node N --address A [--seal PUBLIC_KEY]     an age1pq1 key, or a bare X25519 one in base64
   analyze.py summary --node N --address A [--seal PUBLIC_KEY]
   analyze.py status
   analyze.py clear --node N --address A
@@ -155,6 +155,13 @@ FLAGGED = ("spyware", "stalkerware", "malware", "cti")
 SUMMARY_INFO = b"vessel-inspection-summary"  # the HKDF info a leader's summary is sealed with
 RESEARCH_INFO = b"vessel-inspection-research"  # and the one a research inspection's data is sealed with
 RESEARCH_DAYS = 30  # how long a research inspection's data is kept after its end
+# A post-quantum age recipient (ML-KEM-768 + X25519, age 1.3.0 and later): what the browsers and the maintainers make
+# now, in place of a bare X25519 key, so that what is sealed today cannot be opened by whoever records it and has a
+# quantum computer later. The system's `cryptography` has no ML-KEM, so the age command does the sealing. A bare X25519
+# key (44 characters of base64) still seals as before, for the browsers and keys made before.
+PQ_KEY = re.compile(r"age1pq1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{1952}")
+AGE_MIN = (1, 3, 0)  # the first age with post-quantum recipients
+AGE_MAGIC = b"age-encryption.org/v1\n"
 
 
 def words(path):
@@ -873,20 +880,89 @@ def seal(payload: bytes, public_key: str, info: bytes = b"vessel-inspection-repo
             "ct": base64.b64encode(AESGCM(key).encrypt(iv, payload, None)).decode()}
 
 
+class AgeError(RuntimeError):
+    """The age command is missing, too old, or failed: nothing is sealed then, and nothing goes out in the clear."""
+
+
+_age_checked = {}  # path -> version, once a process: a batch seals many captures
+
+
+def age_command():
+    """The age to seal with: VESSEL_INSPECT_AGE, else the one on PATH, checked once to be new enough for post-quantum
+    recipients. An older age would refuse them anyway; this says why, and never falls back to X25519 or the clear."""
+    path = os.environ.get("VESSEL_INSPECT_AGE") or shutil.which("age")
+    if not path:
+        raise AgeError("age not found: install age 1.4.0 or set VESSEL_INSPECT_AGE")
+    if path not in _age_checked:
+        try:
+            out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=30, check=False)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise AgeError(f"age not usable at {path}: {e}") from e
+        found = re.search(r"(\d+)\.(\d+)\.(\d+)", out.stdout)
+        version = tuple(map(int, found.groups())) if out.returncode == 0 and found else None
+        if version is None or version < AGE_MIN:
+            said = out.stdout.strip() or "of no known version"
+            raise AgeError(f"age at {path} is {said}; post-quantum keys need 1.3.0 or later")
+        _age_checked[path] = version
+    return path
+
+
+def age_seal(payload: bytes, recipients) -> bytes:
+    """Encrypt to post-quantum age recipients, all of them in one file. The payload goes through stdin, never a file."""
+    if not recipients or not all(PQ_KEY.fullmatch(r) for r in recipients):
+        raise AgeError("not a post-quantum age recipient")
+    command = [age_command(), "--encrypt"]
+    for r in recipients:
+        command += ["-r", r]
+    try:
+        out = subprocess.run(command, input=payload, capture_output=True, timeout=300, check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise AgeError(f"age failed: {e}") from e
+    if out.returncode != 0 or not out.stdout.startswith(AGE_MAGIC):
+        raise AgeError(f"age failed: {out.stderr.decode(errors='replace').strip()}")
+    return out.stdout
+
+
+def sealed_output(kind, data, public_key):
+    """What `report --seal` and `summary --seal` print. To a post-quantum key, version 2: the age file in base64, around
+    {"kind", "data"}, the kind telling a report from a summary as the HKDF info does for an X25519 key, whose output
+    stays what it was."""
+    if PQ_KEY.fullmatch(public_key):
+        plain = json.dumps({"kind": kind, "data": data}, ensure_ascii=False).encode()
+        return {"v": 2, "age": base64.b64encode(age_seal(plain, [public_key])).decode()}
+    if public_key.startswith("age1"):
+        raise AgeError("not a post-quantum age key: only age1pq1 keys are taken")
+    text = json.dumps(data, ensure_ascii=False)
+    return seal(text.encode(), public_key, SUMMARY_INFO if kind == "summary" else b"vessel-inspection-report")
+
+
 def research_keys():
     """(fingerprint, public key) of each maintainer's key in VESSEL_INSPECT_RESEARCH_KEYS, or none at all where any of
-    them is not a key: nothing is kept for research then, rather than sealed to fewer keys than meant, or kept plain."""
+    them is not a key, or post-quantum and X25519 keys are mixed: nothing is kept for research then, rather than sealed
+    to fewer keys than meant, to a weaker kind than meant, or kept plain. age itself refuses to mix the two."""
     keys = []
     for word in os.environ.get("VESSEL_INSPECT_RESEARCH_KEYS", "").split():
+        if PQ_KEY.fullmatch(word):
+            keys.append((hashlib.sha256(word.encode()).hexdigest()[:16], word))
+            continue
         try:
             raw = base64.b64decode(word, validate=True)
         except ValueError:
             raw = b""
         if len(raw) != 32:
-            print("VESSEL_INSPECT_RESEARCH_KEYS: not an X25519 public key", file=sys.stderr)
+            print("VESSEL_INSPECT_RESEARCH_KEYS: not a post-quantum age key or an X25519 public key", file=sys.stderr)
             return []
         keys.append((hashlib.sha256(raw).hexdigest()[:16], word))
+    if len({bool(PQ_KEY.fullmatch(key)) for _, key in keys}) > 1:
+        print("VESSEL_INSPECT_RESEARCH_KEYS: post-quantum and X25519 keys mixed; use one kind for every maintainer",
+              file=sys.stderr)
+        return []
     return keys
+
+
+def research_pq(keys):
+    """Whether the research keys are post-quantum ones, sealed with age into .age files rather than .sealed ones."""
+    return bool(keys) and PQ_KEY.fullmatch(keys[0][1]) is not None
 
 
 RESEARCH_ID = re.compile(r"[0-9a-f]{16}")
@@ -916,17 +992,26 @@ def research_marked(meta, rid):
     return path.exists() and load_state(meta["node"], meta["address"]).get("research") == rid
 
 
-def write_atomic(path, text):
+def write_atomic(path, content):
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text)
+    if isinstance(content, bytes):
+        tmp.write_bytes(content)
+    else:
+        tmp.write_text(content)
     os.replace(tmp, path)
 
 
 def research_start(node, address, until):
     """Mark the inspection now running at an address as a research one, until the end of `until` (a UTC date). Run
     after the portal started the inspection: starting it clears the state, and the mark with it."""
-    if not research_keys():
+    keys = research_keys()
+    if not keys:
         raise SystemExit("research: VESSEL_INSPECT_RESEARCH_KEYS has no key")
+    if research_pq(keys):
+        try:
+            age_command()
+        except AgeError as e:
+            raise SystemExit(f"research: {e}") from e
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", node) or not re.fullmatch(r"10\.8\.1\.[0-9]{1,3}", address):
         raise SystemExit("research: not a node and an address")
     end = dt.datetime.combine(dt.date.fromisoformat(until), dt.time(), dt.UTC) + dt.timedelta(days=1)
@@ -969,7 +1054,7 @@ def research_list():
         if not RESEARCH_ID.fullmatch(folder.name):
             continue
         meta = research_meta(folder.name)
-        files = list(folder.glob("*.sealed"))
+        files = [*folder.glob("*.sealed"), *folder.glob("*.age")]
         # "marked" false while it should still be kept means it was marked in the wrong order, or cleared since
         rows.append({"id": folder.name, **(meta or {"broken": True}), "marked": bool(meta and research_marked(meta, folder.name)),
                      "files": len(files), "bytes": sum(f.stat().st_size for f in files)})
@@ -1022,6 +1107,10 @@ def research_keep(node, path, logs):
             if payload is None:
                 continue
             body = gzip.compress(payload)
+            if research_pq(keys):
+                # one age file for every maintainer's key; the name says the capture and the kind
+                write_atomic(folder / f"{path.stem}.{kind}.age", age_seal(body, [key for _, key in keys]))
+                continue
             boxes = [{"key": fp, **seal(body, key, RESEARCH_INFO)} for fp, key in keys]
             write_atomic(folder / f"{path.stem}.{kind}.sealed", json.dumps({"kind": kind, "capture": path.name, "boxes": boxes}))
 
@@ -1159,12 +1248,15 @@ def main():
         sys.exit(1 if update_lists() else 0)
     elif args.cmd == "batch":
         batch()
-    elif args.cmd == "report":
-        text = json.dumps(report(args.node, args.address), ensure_ascii=False)
-        print(json.dumps(seal(text.encode(), args.seal)) if args.seal else text)
-    elif args.cmd == "summary":
-        text = json.dumps(summary(args.node, args.address), ensure_ascii=False)
-        print(json.dumps(seal(text.encode(), args.seal, SUMMARY_INFO)) if args.seal else text)
+    elif args.cmd in ("report", "summary"):
+        data = (report if args.cmd == "report" else summary)(args.node, args.address)
+        if not args.seal:
+            print(json.dumps(data, ensure_ascii=False))
+            return
+        try:
+            print(json.dumps(sealed_output(args.cmd, data, args.seal)))
+        except AgeError as e:
+            raise SystemExit(f"{args.cmd}: {e}") from e
     elif args.cmd == "status":
         print(json.dumps(status()))
     elif args.cmd == "clear":
