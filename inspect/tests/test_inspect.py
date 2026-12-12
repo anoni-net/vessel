@@ -31,6 +31,12 @@ def ip(src, dst, size):
     return bytes([0x45, 0]) + struct.pack(">H", size) + bytes(5) + bytes([6]) + bytes(2) + a + b
 
 
+def segment(src, sport, dst, dport, size, proto=6, fragment=0):
+    """The start of a TCP or UDP packet as the node cuts it: the IP header with the length of the whole, and the ports."""
+    head = bytes([0x45, 0]) + struct.pack(">HHHBBH", size, 0, fragment, 64, proto, 0)
+    return head + bytes(map(int, src.split("."))) + bytes(map(int, dst.split("."))) + struct.pack(">HH", sport, dport)
+
+
 def nflog(packet):
     body = struct.pack("<HH", 4 + len(packet), 9) + packet
     return bytes([2, 0, 0, 42]) + body
@@ -126,6 +132,24 @@ class Traffic(Base):
     def test_the_nodes_own_addresses_are_not_devices(self):
         got = self.write(101, [(T0, ip("10.8.1.1", "10.8.1.3", 300))])
         self.assertEqual(list(got), [("10.8.1.3", analyze.hour_of(T0))])
+
+    def flows(self, records):
+        path = analyze.HOME / "f.pcap"
+        path.write_bytes(pcap(239, [(T0, nflog(r)) for r in records]))
+        return analyze.flow_bytes(path)
+
+    def test_a_connection_counts_its_cut_packets_by_their_headers_both_ways(self):
+        got = self.flows([segment("10.8.1.3", 50000, "1.1.1.1", 443, 52), segment("1.1.1.1", 443, "10.8.1.3", 50000, 4912),
+                          segment("1.1.1.1", 443, "10.8.1.3", 50000, 1280)])
+        self.assertEqual(got, {(6, ("1.1.1.1", 443), ("10.8.1.3", 50000)): {"10.8.1.3": 52, "1.1.1.1": 6192}})
+        row = {"proto": "tcp", "id.orig_h": "10.8.1.3", "id.orig_p": 50000, "id.resp_h": "1.1.1.1", "id.resp_p": 443}
+        self.assertIn(analyze.row_flow(row), got)
+
+    def test_udp_on_the_same_ports_is_another_flow_and_later_fragments_and_icmp_are_not_counted(self):
+        got = self.flows([segment("10.8.1.3", 50000, "1.1.1.1", 443, 100), segment("10.8.1.3", 50000, "1.1.1.1", 443, 200, 17),
+                          segment("10.8.1.3", 50000, "1.1.1.1", 443, 300, 17, fragment=185),
+                          segment("10.8.1.3", 0, "1.1.1.1", 0, 84, 1)])
+        self.assertEqual(sorted((k[0], dict(v)) for k, v in got.items()), [(6, {"10.8.1.3": 100}), (17, {"10.8.1.3": 200})])
 
 
 class Checks(Base):
@@ -348,8 +372,8 @@ class Checks(Base):
         path.write_text(json.dumps(old))
         self.assertNotIn("old_tls", self.run_one(ssl=[{"ts": T0, "id.orig_h": "10.8.1.3", "uid": "C1", "version": "TLSv10"}]))
 
-    def ads_traffic(self, **kw):
-        analyze.merge("n1", {("10.8.1.3", analyze.hour_of(T0)): [600, 400]}, logs(**kw), self.lists)
+    def ads_traffic(self, flows=None, **kw):
+        analyze.merge("n1", {("10.8.1.3", analyze.hour_of(T0)): [600, 400]}, {**logs(**kw), "flows": flows}, self.lists)
         return analyze.report("n1", "10.8.1.3")
 
     @staticmethod
@@ -370,6 +394,17 @@ class Checks(Base):
         text = json.dumps(r) + analyze.state_path("n1", "10.8.1.3").read_text()
         self.assertNotIn("ad.example", text)
         self.assertNotIn("ads_traffic", json.dumps(analyze.summary("n1", "10.8.1.3")))
+
+    def test_the_traffic_to_ad_services_comes_from_the_packets_not_zeeks_counts(self):
+        # Zeek's counts leave out the packets the node cut to their start: 10 bytes here, 200 in the headers
+        path = analyze.HOME / "f.pcap"
+        path.write_bytes(pcap(239, [(T0, nflog(segment("10.8.1.3", 50000, "198.51.100.1", 443, 50))),
+                                    (T0, nflog(segment("198.51.100.1", 443, "10.8.1.3", 50000, 150)))]))
+        row = {**self.conn("C1", "198.51.100.1", 5, 5), "proto": "tcp", "id.orig_p": 50000}
+        ssl = [{"ts": T0, "id.orig_h": "10.8.1.3", "uid": uid, "server_name": "cdn.ad.example"} for uid in ("C1", "C2")]
+        # the port used again within the capture: Zeek has two rows, the packets are one flow and count once
+        r = self.ads_traffic(ssl=ssl, conn=[row, {**row, "uid": "C2"}], flows=analyze.flow_bytes(path))
+        self.assertEqual(r["ads_traffic_share"], 0.2)
 
     def test_no_traffic_to_ad_services_is_none_and_a_state_from_before_does_not_say(self):
         self.assertEqual(self.ads_traffic(conn=[self.conn("C1", "198.51.100.1", 100, 50)])["ads_traffic_share"], 0)
