@@ -21,14 +21,14 @@ NSD 只處理名單，看不到使用者的查詢。節點連線的 IP 不進 re
 ```bash
 sudo mkdir -p /srv/vessel-rpz/zones/state && sudo chown -R ubuntu:ubuntu /srv/vessel-rpz
 # 複製 Dockerfile、build-zones.sh、lists.sh、dedupe.py、nsd.conf，以及 node/exclude.txt
-cd /srv/vessel-rpz && docker build --no-cache -t vessel-rpz-nsd:alpine3.24 . && ./build-zones.sh
+cd /srv/vessel-rpz && docker build --no-cache -t vessel-rpz-nsd:alpine3.25 . && ./build-zones.sh
 docker run -d --name vessel-rpz-nsd --restart unless-stopped --network host --user 1000:1000 --cap-drop ALL \
   --security-opt no-new-privileges --read-only --tmpfs /tmp:uid=1000,gid=1000 --memory 2g --pids-limit 32 \
   --log-opt max-size=5m --log-opt max-file=2 -v /srv/vessel-rpz/zones:/z \
-  -v /srv/vessel-rpz/nsd.conf:/etc/nsd/nsd.conf:ro vessel-rpz-nsd:alpine3.24 nsd -d -c /etc/nsd/nsd.conf
+  -v /srv/vessel-rpz/nsd.conf:/etc/nsd/nsd.conf:ro vessel-rpz-nsd:alpine3.25 nsd -d -c /etc/nsd/nsd.conf
 ```
 
-映像在建置時執行 `apk upgrade`，取得 Alpine 補的安全修正。建置一定要加 `--no-cache`，否則會沿用第一次建置的套件。要更新時，在 `/srv/vessel-rpz` 用同樣的指令重新建置，`docker rm -f vessel-rpz-nsd` 之後再執行上面的 `docker run`。重建期間節點繼續用手上的名單，只是暫時無法取得更新。
+映像在建置時執行 `apk upgrade`，取得 Alpine 補的安全修正。建置一定要加 `--no-cache`，否則會沿用第一次建置的套件。要更新時，在 `/srv/vessel-rpz` 用同樣的指令重新建置，`docker rm -f vessel-rpz-nsd` 之後再執行上面的 `docker run`。映像的標籤跟著 `Dockerfile` 的 Alpine 版本，Dependabot 升級 Alpine 之後，建置與執行時都換成新的標籤。重建期間節點繼續用手上的名單，只是暫時無法取得更新。
 
 防火牆只放行節點的 Tailscale 位址，每個節點一條 `ufw allow in on tailscale0 from <節點> to <本機> port 5300`。節點在 UTC 04:37、10:37、16:37、22:37 取得更新，cron 在 7 分鐘前產生名單（下面的時間是台灣時間）：
 
