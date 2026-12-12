@@ -6,6 +6,11 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    # every github/codeql-action step in a workflow has to run the same version, or the analyze step fails, so the
+    # init, analyze and upload-sarif steps come in one PR
+    groups:
+      codeql-action:
+        patterns: ["github/codeql-action*"]
   - package-ecosystem: docker
     directories: [/api, /node, /deploy/rpz, /deploy/postgres]
     schedule: { interval: weekly }
