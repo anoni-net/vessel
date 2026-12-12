@@ -635,7 +635,9 @@ function Ended({ id, state, local, setKept, name, stop, grouped, reload, fail }:
         </div>
       )}
       <p class="card card--warn card--flat" data-testid="inspect-until">{fmt(t["inspect.keepUntil"], { date: formatDate(locale, state.report_until!) })}</p>
-      {state.report ? <Opened state={state} local={local} setKept={setKept} name={name} /> : <p class="muted">{t["inspect.noneYet"]}</p>}
+      {/* the key stays on the page for as long as the report is kept: to read it in another browser before then */}
+      {state.report ? <Opened state={state} local={local} setKept={setKept} name={name} aside={local && <CopyKey value={local.key} />} />
+        : <p class="muted">{t["inspect.noneYet"]}</p>}
       <button class="nb-button" type="button" onClick={() => open(false)} data-testid="inspect-new">{t["inspect.again"]}</button>
       <button class="link-button" type="button" onClick={remove}>{t["inspect.delete"]}</button>
     </div>
@@ -644,7 +646,7 @@ function Ended({ id, state, local, setKept, name, stop, grouped, reload, fail }:
 
 /**
  * The report, once a key opens it; asks for the key where this browser has none. `aside`: the card with the key, which
- * results so far put beside what is said under them.
+ * results so far put beside what is said under them, and a report kept after the end puts below it.
  */
 function Opened({ state, local, setKept, name, partial, aside }: {
   state: Inspection; local: Kept | null; setKept: (k: Kept) => void; name: string; partial?: boolean; aside?: ComponentChildren;
@@ -733,6 +735,8 @@ function Opened({ state, local, setKept, name, partial, aside }: {
     <div class="stack inspect-wide">
       {!partial && <button class="nb-button nb-button--primary" type="button" onClick={download} data-testid="inspect-download">{t["inspect.download"]}</button>}
       <div ref={area} class="inspect-wide"><ReportView report={report} locale={locale} span={spanOf(state, partial)} limits={!partial} /></div>
+      {/* after the end, below the report and out of the download */}
+      {!partial && aside}
       {partial && (
         // below the report, as a link: the results so far are there to read, and ending early stays the one thing at the top.
         // The key first, on the left of a wide screen, then these words: in the order they are seen, on a phone too. Two

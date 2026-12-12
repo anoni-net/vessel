@@ -173,6 +173,10 @@ test("opens a report sealed by the analysis host, with a reminder to download it
   expect(html).not.toContain("進行中");
   expect(html).not.toContain("data-partial");
   expect(html).not.toContain(KEY);
+  // the key is still there to copy, below the report, for as long as the report is kept
+  await expect(page.getByTestId("inspect-key").locator("code")).toHaveText(KEY);
+  const [report_, key] = await Promise.all([page.getByTestId("inspect-report").boundingBox(), page.getByTestId("inspect-key").boundingBox()]);
+  expect(key!.y).toBeGreaterThan(report_!.y + report_!.height);
 });
 
 const big = (findings: object[], extra: object = {}) => ({
@@ -238,6 +242,8 @@ test("without the key it asks for it, and rejects a wrong one", async ({ page })
   await page.getByTestId("inspect-key-input").fill(OTHER_KEY);
   await page.getByRole("button", { name: "打開報告" }).click();
   await expect(page.getByRole("alert")).toContainText("鑰匙不符");
+  // a key that does not open the report is not offered to copy
+  await expect(page.getByTestId("inspect-key")).toHaveCount(0);
   await page.getByTestId("inspect-key-input").fill(KEY);
   await page.getByRole("button", { name: "打開報告" }).click();
   await expect(page.getByTestId("inspect-report")).toBeVisible();
