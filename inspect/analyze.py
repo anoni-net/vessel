@@ -389,6 +389,50 @@ def traffic(path):
     return totals
 
 
+PROTOS = {"tcp": 6, "udp": 17}
+
+
+def flow_key(proto, a, b):
+    """A TCP or UDP connection, the same whichever way a packet goes: the protocol and its two (address, port) ends."""
+    return (proto, *sorted((a, b)))
+
+
+def flow_bytes(path):
+    """The bytes of each TCP and UDP connection in a capture, by the address that sent them, from the length in each IP
+    header. Zeek's *_ip_bytes leave out every packet the node cut to its start, all but a connection's first 12 (awgctl's
+    INSPECT_WHOLE): three and a half days of one phone came to 81 MB down by Zeek's count, 5.6 GB by the headers."""
+    flows = collections.defaultdict(collections.Counter)
+    for _, ip, src, dst in ipv4_packets(path):
+        head = (ip[0] & 15) * 4
+        # a fragment after the first has no ports
+        if ip[9] not in (6, 17) or len(ip) < head + 4 or struct.unpack(">H", ip[6:8])[0] & 0x1fff:
+            continue
+        sport, dport = struct.unpack(">HH", ip[head:head + 4])
+        flows[flow_key(ip[9], (src, sport), (dst, dport))][src] += struct.unpack(">H", ip[2:4])[0]
+    return flows
+
+
+def row_flow(row):
+    """The flow_key of a row of Zeek's conn log, or None for one that is not TCP or UDP."""
+    proto = PROTOS.get(row.get("proto"))
+    if proto is None or row.get("id.orig_p") is None or row.get("id.resp_p") is None:
+        return None
+    return flow_key(proto, (row.get("id.orig_h"), row["id.orig_p"]), (row.get("id.resp_h"), row["id.resp_p"]))
+
+
+def connection_bytes(row, flows, counted):
+    """{address: bytes it sent} on a connection, from flow_bytes. A port used again within a capture gives Zeek two
+    rows for one flow, and only the first gets its bytes (`counted`). A row the capture has no packets for keeps
+    Zeek's counts, as the only ones there are."""
+    key = row_flow(row)
+    if key in flows:
+        if key in counted:
+            return {}
+        counted.add(key)
+        return dict(flows[key])
+    return {row.get("id.orig_h"): row.get("orig_ip_bytes") or 0, row.get("id.resp_h"): row.get("resp_ip_bytes") or 0}
+
+
 def question_name(dns):
     """The name asked about in a DNS message, or None if the packet was cut before its end."""
     labels, at = [], 12
@@ -647,8 +691,8 @@ def merge(node, totals, logs, lists):
         state = get(address)
         if state["old_tls"] is not None:
             state["old_tls"] += len(connections)
-    # The traffic of connections to ad and tracking services, from the IP headers' lengths as the hours' traffic is (Zeek's
-    # *_ip_bytes stay whole in a packet cut to its start). A connection is named by its SNI or HTTP Host, or else by the
+    # The traffic of connections to ad and tracking services, from the IP headers' lengths as the hours' traffic is
+    # (flow_bytes; Zeek's *_ip_bytes leave out the packets cut to their start). A connection is named by its SNI or HTTP Host, or else by the
     # lookup in the same capture that answered with its address: a name looked up earlier and cached is not known, so
     # the share is if anything low. Only the bytes are kept.
     named_by = {}
@@ -662,12 +706,13 @@ def merge(node, totals, logs, lists):
             for answer in row.get("answers") or ():
                 answered[(row["id.orig_h"], answer)] = row["query"].lower()
     ads_bytes = collections.Counter()
+    flows, counted = logs.get("flows") or {}, set()
     for row in logs["conn"]:
         if not ours(row):
             continue
         name = named_by.get(row.get("uid")) or answered.get((row["id.orig_h"], row.get("id.resp_h")))
         if name and listed(name, lists["ads"]):
-            ads_bytes[row["id.orig_h"]] += (row.get("orig_ip_bytes") or 0) + (row.get("resp_ip_bytes") or 0)
+            ads_bytes[row["id.orig_h"]] += sum(connection_bytes(row, flows, counted).values())
     for address, size in ads_bytes.items():
         state = get(address)
         if state["ads_bytes"] is not None:
@@ -771,7 +816,7 @@ def batch():
         node = path.parent.name
         try:
             logs = zeek_logs(path)
-            merge(node, traffic(path), {**logs, "blocked": blocked_answers(path)}, lists)
+            merge(node, traffic(path), {**logs, "blocked": blocked_answers(path), "flows": flow_bytes(path)}, lists)
         except Exception as e:  # noqa: BLE001 - whatever one capture does wrong, the ones after it are still analysed
             # left in place for the next run; purge deletes what never succeeds
             print(f"{path.name}: {e}", file=sys.stderr)

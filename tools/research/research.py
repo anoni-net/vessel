@@ -4,14 +4,17 @@
   research.py keygen --out PATH     make a post-quantum age key with age-keygen; PATH may be - to pipe it to gpg, and
                                     the public key is printed
   research.py open --key PATH --in DIR --out DIR
+  research.py table --dir DIR       destinations.csv again, from what is already opened in DIR
 
 `open` reads the files copied from the analysis host's research/<id>/ and writes the captures and Zeek's rows in the
-clear to --out, with destinations.csv: each destination's connections, bytes up and down, and when they were.
+clear to --out, with destinations.csv: each destination's connections, bytes up and down, and when they were. The
+bytes are added up from the IP headers in the captures, Zeek's own counts leave out the packets the node cut short.
 --key - reads the private key from stdin, for one kept with gpg: gpg -d key.gpg | research.py open --key - ...
 
 The key is an age identity (AGE-SECRET-KEY-PQ-1...), which opens the .age files with the age command (1.3.0 or later),
 or an X25519 key made before, which opens the .sealed ones with the `cryptography` package. A folder sealed before and
-after the keys were changed holds both; each key opens its own and counts the others as not for it.
+after the keys were changed holds both; each key opens its own and counts the others as not for it. Open both into the
+same --out: destinations.csv is made from everything opened there.
 
 The private key never goes to a host, nor to a file here: age reads it from stdin."""
 
@@ -26,6 +29,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -108,15 +112,81 @@ def unseal(private, box):
 
 
 RESOLVERS = {"10.8.1.1", "10.8.1.253", "10.8.1.254"}  # the node's own; analyze.py's RESOLVERS
+SUBNET = "10.8.1."  # analyze.py's SUBNET
+PROTOS = {"tcp": 6, "udp": 17}
+
+
+def flow_key(proto, a, b):
+    """analyze.py's flow_key: a TCP or UDP connection, the same whichever way a packet goes."""
+    return (proto, *sorted((a, b)))
+
+
+def ip_packet(link, data):
+    """analyze.py's ip_packet: the IP packet in a record of a raw (101) or NFLOG (239) capture."""
+    if link == 101:
+        return data
+    if link == 239:
+        i = 4
+        while i + 4 <= len(data):
+            size, kind = struct.unpack("<HH", data[i:i + 4])
+            if kind == 9:
+                return data[i + 4:i + size]
+            if size < 4:
+                return None
+            i += (size + 3) & ~3
+    return None
+
+
+def flow_bytes(capture):
+    """analyze.py's flow_bytes, from a capture's bytes: what each address sent on each TCP and UDP connection, by the
+    length in the IP headers. Zeek's *_ip_bytes leave out the packets the node cut to their start, nearly all of a
+    download."""
+    flows = collections.defaultdict(collections.Counter)
+    if len(capture) < 24:
+        return flows
+    link, at = struct.unpack("<I", capture[20:24])[0], 24
+    while at + 16 <= len(capture):
+        length = struct.unpack("<I", capture[at + 8:at + 12])[0]
+        ip = ip_packet(link, capture[at + 16:at + 16 + length])
+        at += 16 + length
+        if not ip or len(ip) < 20 or ip[0] >> 4 != 4:
+            continue
+        head = (ip[0] & 15) * 4
+        if ip[9] not in (6, 17) or len(ip) < head + 4 or struct.unpack(">H", ip[6:8])[0] & 0x1fff:
+            continue
+        src, dst = ".".join(map(str, ip[12:16])), ".".join(map(str, ip[16:20]))
+        sport, dport = struct.unpack(">HH", ip[head:head + 4])
+        flows[flow_key(ip[9], (src, sport), (dst, dport))][src] += struct.unpack(">H", ip[2:4])[0]
+    return flows
+
+
+def up_down(row, flows, counted):
+    """(bytes the device sent, bytes it got) on a connection: from the capture's packets where they are there, the
+    first of Zeek's rows for a flow taking them all, else Zeek's own counts."""
+    proto = PROTOS.get(row.get("proto"))
+    orig, resp = row.get("id.orig_h"), row.get("id.resp_h")
+    key = None
+    if proto is not None and row.get("id.orig_p") is not None and row.get("id.resp_p") is not None:
+        key = flow_key(proto, (orig, row["id.orig_p"]), (resp, row["id.resp_p"]))
+    if key not in flows:
+        return row.get("orig_ip_bytes") or 0, row.get("resp_ip_bytes") or 0
+    if key in counted:
+        return 0, 0
+    counted.add(key)
+    sent = flows[key]
+    device = orig if (orig or "").startswith(SUBNET) else resp
+    return sent[device], sum(sent.values()) - sent[device]
 
 
 def destinations(rows_by_capture):
     """One row per destination: named by SNI, HTTP Host or the lookup that answered with its address, else the address.
-    The lookups carry over from one capture to the next in time order, as the device keeps their answers a while."""
+    The lookups carry over from one capture to the next in time order, as the device keeps their answers a while.
+    A capture's "flows" (flow_bytes) give the bytes; without them, Zeek's counts."""
     table = collections.defaultdict(lambda: {"connections": 0, "up": 0, "down": 0, "first": None, "last": None,
                                              "hours": set(), "ports": set()})
     answered = {}
     for logs in rows_by_capture:
+        flows, counted = logs.get("flows") or {}, set()
         named = {}
         for log, field in (("ssl", "server_name"), ("quic", "server_name"), ("http", "host")):
             for row in logs.get(log, ()):
@@ -135,8 +205,9 @@ def destinations(rows_by_capture):
             entry = table[name]
             ts = row.get("ts") or 0
             entry["connections"] += 1
-            entry["up"] += row.get("orig_ip_bytes") or 0
-            entry["down"] += row.get("resp_ip_bytes") or 0
+            up, down = up_down(row, flows, counted)
+            entry["up"] += up
+            entry["down"] += down
             entry["first"] = min(entry["first"] or ts, ts)
             entry["last"] = max(entry["last"] or ts, ts)
             entry["hours"].add(dt.datetime.fromtimestamp(ts, dt.UTC).strftime("%Y-%m-%dT%H"))
@@ -153,7 +224,7 @@ def open_dir(key, source, out):
     pq = isinstance(key, str)
     mine = None if pq else fingerprint(raw_public(key))
     out.mkdir(parents=True, exist_ok=True, mode=0o700)
-    rows, opened, skipped = [], 0, 0
+    opened, skipped = 0, 0
     for path in sorted([*source.glob("*.sealed"), *source.glob("*.age")]):
         if pq != (path.suffix == ".age"):
             skipped += 1
@@ -173,18 +244,29 @@ def open_dir(key, source, out):
             continue
         body = gzip.decompress(sealed)
         if kind == "logs":
-            rows.append(json.loads(body))
             name += ".json"
         (out / name).write_bytes(body)
         opened += 1
-    table = destinations(rows)
+    table = write_table(out)
+    print(f"opened {opened}, not sealed to this key {skipped}, destinations {len(table)}", file=sys.stderr)
+
+
+def write_table(out):
+    """destinations.csv from every capture opened into the folder so far: a folder sealed before and after the keys
+    were changed is opened once with each key, into the same folder, and the table holds both."""
+    captures = collections.defaultdict(dict)
+    for path in sorted(out.glob("*.logs.json")):
+        captures[path.name.removesuffix(".logs.json")].update(json.loads(path.read_bytes()))
+    for path in sorted(out.glob("*.pcap")):
+        captures[path.name.removesuffix(".pcap")]["flows"] = flow_bytes(path.read_bytes())
+    table = destinations(captures[name] for name in sorted(captures))
     with (out / "destinations.csv").open("w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["destination", "connections", "up_bytes", "down_bytes", "first_utc", "last_utc", "hours", "ports"])
         for name, e in sorted(table.items(), key=lambda kv: -(kv[1]["up"] + kv[1]["down"])):
             w.writerow([name, e["connections"], e["up"], e["down"], stamp(e["first"]), stamp(e["last"]), len(e["hours"]),
                         " ".join(sorted(e["ports"]))])
-    print(f"opened {opened}, not sealed to this key {skipped}, destinations {len(table)}", file=sys.stderr)
+    return table
 
 
 def main():
@@ -195,9 +277,12 @@ def main():
     o.add_argument("--key", required=True)
     o.add_argument("--in", dest="source", required=True, type=Path)
     o.add_argument("--out", required=True, type=Path)
+    sub.add_parser("table").add_argument("--dir", required=True, type=Path)
     args = parser.parse_args()
     if args.cmd == "keygen":
         keygen(args.out)
+    elif args.cmd == "table":
+        print(f"destinations {len(write_table(args.dir))}", file=sys.stderr)
     else:
         open_dir(read_key(args.key), args.source, args.out)
 

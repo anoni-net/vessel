@@ -21,7 +21,7 @@ import analyze
 import research
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
-from test_inspect import T0, Base, age_keypair, ip, logs, needs_age, nflog, old_age, pcap
+from test_inspect import T0, Base, age_keypair, ip, logs, needs_age, nflog, old_age, pcap, segment
 
 UNTIL = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 7 * 86400))
 SECRET = "secret-site.example"
@@ -93,6 +93,41 @@ class Research(ResearchCase):
         packets = list(analyze.ipv4_packets(out / "a.pcap"))
         self.assertEqual([(src, dst) for _, _, src, dst in packets], [("10.8.1.3", "1.1.1.1"), ("1.1.1.1", "10.8.1.3")])
         self.assertNotIn(b"other-device", (out / "a.logs.json").read_bytes())
+
+    def test_the_bytes_come_from_the_packets_the_node_cut_not_zeeks_counts(self):
+        analyze.zeek_logs = lambda path: logs(
+            conn=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.orig_p": 50000, "id.resp_h": "1.1.1.1", "id.resp_p": 443,
+                   "proto": "tcp", "orig_ip_bytes": 52, "resp_ip_bytes": 52}],
+            ssl=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "server_name": SECRET}])
+        rid = self.start()
+        spool = analyze.HOME / "spool" / "n1"
+        spool.mkdir(parents=True, exist_ok=True)
+        (spool / "a.pcap").write_bytes(pcap(239, [(T0, nflog(segment("10.8.1.3", 50000, "1.1.1.1", 443, 52))),
+                                                  (T0, nflog(segment("1.1.1.1", 443, "10.8.1.3", 50000, 52))),
+                                                  (T0, nflog(segment("1.1.1.1", 443, "10.8.1.3", 50000, 4912)))]))
+        analyze.batch()
+        rows = list(csv.DictReader((self.opened(rid) / "destinations.csv").open()))
+        self.assertEqual([(r["destination"], r["up_bytes"], r["down_bytes"]) for r in rows], [(SECRET, "52", "4964")])
+
+    def test_the_table_holds_everything_opened_into_the_folder(self):
+        rid = self.start()
+        self.capture()
+        analyze.batch()
+        out = self.opened(rid)
+        # what the other key opened into the same folder, as from before the keys were changed
+        (out / "b.logs.json").write_text(json.dumps(logs(
+            conn=[{"ts": T0 + 900, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "3.3.3.3", "id.resp_p": 443,
+                   "proto": "tcp", "orig_ip_bytes": 1, "resp_ip_bytes": 2}],
+            ssl=[{"ts": T0 + 900, "uid": "C1", "id.orig_h": "10.8.1.3", "server_name": "earlier.example"}])))
+        (out / "b.pcap").write_bytes(pcap(101, []))
+        with redirect_stderr(io.StringIO()):
+            research.open_dir(self.private, analyze.research_dir(rid), out)
+        rows = list(csv.DictReader((out / "destinations.csv").open()))
+        self.assertEqual(sorted(r["destination"] for r in rows), ["earlier.example", SECRET])
+        (out / "destinations.csv").unlink()
+        with mock.patch.object(sys, "argv", ["research.py", "table", "--dir", str(out)]), redirect_stderr(io.StringIO()):
+            research.main()
+        self.assertEqual(len(list(csv.DictReader((out / "destinations.csv").open()))), 2)
 
     def test_a_device_that_is_not_marked_leaves_nothing(self):
         self.start("10.8.1.9")
