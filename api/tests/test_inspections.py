@@ -1,5 +1,8 @@
+import base64
 import datetime as dt
 import importlib.util
+import io
+import json
 import time
 from pathlib import Path
 
@@ -760,6 +763,109 @@ def test_a_deletion_the_analysis_host_missed_is_tried_again(signed_in, node, db,
     analysis.down = False
     worker.tick(db)
     assert analysis.deleted == [rid] and queued(db) == []
+
+
+def ended_research(signed_in, node, db, research, analysis):
+    """A research inspection that ran to its end, its data kept: its research id."""
+    confirm_research(signed_in, research, node, db)
+    (rid,) = analysis.marks
+    db.execute("UPDATE device_inspections SET ends_at = now() - interval '1 minute'")
+    finish_it(db)
+    return rid
+
+
+LEGACY_SEALED = {"epk": base64.b64encode(b"e" * 32).decode(), "iv": base64.b64encode(b"i" * 12).decode(),
+                 "ct": base64.b64encode(b"ciphertext").decode()}
+AGE_SEALED = {"v": 2, "age": base64.b64encode(b"age-encryption.org/v1\n-> mlkem768x25519 ...").decode()}
+
+
+def deliver(monkeypatch, rid, sealed) -> None:
+    from app import admin
+    monkeypatch.setattr("sys.stdin", io.StringIO(sealed if isinstance(sealed, str) else json.dumps(sealed)))
+    admin.main(["research", "deliver", rid])
+
+
+def test_a_research_report_is_put_on_the_page_sealed_as_it_came(signed_in, node, db, research, analysis, monkeypatch, capsys):
+    from app import admin
+    rid = ended_research(signed_in, node, db, research, analysis)
+    assert read(signed_in, research)["research_report"] is None
+    admin.main(["research", "list"])
+    assert f"{rid}  ended " in capsys.readouterr().out
+    # the key to seal it to is the one the person's browser made
+    admin.main(["research", "key", rid])
+    assert capsys.readouterr().out.strip() == db.execute("SELECT public_key FROM device_inspections").fetchone()[0]
+    deliver(monkeypatch, rid, LEGACY_SEALED)
+    assert "delivered" in capsys.readouterr().out
+    assert read(signed_in, research)["research_report"] == LEGACY_SEALED
+    admin.main(["research", "list"])
+    assert "delivered" in capsys.readouterr().out
+    # again replaces it
+    other = {**LEGACY_SEALED, "ct": base64.b64encode(b"another").decode()}
+    deliver(monkeypatch, rid, other)
+    assert "replaced" in capsys.readouterr().out and read(signed_in, research)["research_report"] == other
+    # the inbox says it is there, and the note goes with the report
+    notes = [n for n in signed_in.get("/api/inbox").json()["notes"] if n["kind"] == "research_report"]
+    assert [n["device"] for n in notes] == [research] and notes[0]["key"].startswith(f"research_report:{research}:")
+    assert signed_in.delete(f"/api/devices/{research}/inspection", headers=HEADERS).status_code == 200
+    worker.tick(db)
+    assert not [n for n in signed_in.get("/api/inbox").json()["notes"] if n["kind"] == "research_report"]
+
+
+def test_a_research_report_past_its_days_goes_with_the_inspection(signed_in, node, db, research, analysis, monkeypatch):
+    rid = ended_research(signed_in, node, db, research, analysis)
+    deliver(monkeypatch, rid, LEGACY_SEALED)
+    db.execute("UPDATE device_inspections SET report_until = current_date - 1")
+    worker.tick(db)
+    assert read(signed_in, research)["status"] == "none"
+    assert db.execute("SELECT count(*) FROM device_inspections").fetchone()[0] == 0
+    assert not [n for n in signed_in.get("/api/inbox").json()["notes"] if n["kind"] == "research_report"]
+
+
+@pytest.mark.parametrize(("sealed", "why"), [
+    ("not json", "not JSON"),
+    ({"report": "plain"}, "X25519"),
+    ({**LEGACY_SEALED, "extra": "x"}, "X25519"),
+    ({**LEGACY_SEALED, "epk": base64.b64encode(b"short").decode()}, "not a sealed research report"),
+    (AGE_SEALED, "X25519"),  # an age file for an inspection whose key is X25519
+])
+def test_only_a_sealed_report_is_taken(signed_in, node, db, research, analysis, monkeypatch, sealed, why):
+    rid = ended_research(signed_in, node, db, research, analysis)
+    with pytest.raises(SystemExit, match=why):
+        deliver(monkeypatch, rid, sealed)
+    assert read(signed_in, research)["research_report"] is None
+
+
+def test_an_inspection_with_a_post_quantum_key_takes_an_age_file_only(signed_in, node, db, research, analysis, monkeypatch):
+    rid = ended_research(signed_in, node, db, research, analysis)
+    db.execute("UPDATE device_inspections SET public_key = %s", (pq_key(),))
+    with pytest.raises(SystemExit, match="post-quantum"):
+        deliver(monkeypatch, rid, LEGACY_SEALED)
+    with pytest.raises(SystemExit, match="post-quantum"):
+        deliver(monkeypatch, rid, {"v": 2, "age": base64.b64encode(b"not an age file").decode()})
+    deliver(monkeypatch, rid, AGE_SEALED)
+    assert read(signed_in, research)["research_report"] == AGE_SEALED
+
+
+def test_a_research_report_only_for_an_ended_research_inspection_still_kept(signed_in, node, db, research, analysis, monkeypatch):
+    from app import admin
+    for bad in ("nothex", "0" * 16):
+        with pytest.raises(SystemExit):
+            admin.main(["research", "key", bad])
+    confirm_research(signed_in, research, node, db)
+    (rid,) = analysis.marks
+    # still running
+    with pytest.raises(SystemExit, match="no ended research inspection"):
+        deliver(monkeypatch, rid, LEGACY_SEALED)
+    db.execute("UPDATE device_inspections SET ends_at = now() - interval '1 minute'")
+    finish_it(db)
+    # its report past its time
+    db.execute("UPDATE device_inspections SET report_until = current_date - 1")
+    with pytest.raises(SystemExit, match="no ended research inspection"):
+        deliver(monkeypatch, rid, LEGACY_SEALED)
+    # and the database refuses one on an inspection that is not research, however it got there
+    db.execute("UPDATE device_inspections SET report_until = current_date, research = false")
+    with pytest.raises(Exception, match="device_inspections_research_report"):
+        db.execute("UPDATE device_inspections SET research_report = %s", (json.dumps(LEGACY_SEALED),))
 
 
 def test_the_settings_for_research(db, capsys):

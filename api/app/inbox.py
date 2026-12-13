@@ -45,6 +45,15 @@ def notes(conn: psycopg.Connection, account_id: int) -> list[dict]:
     ):
         found.append({"key": f"report:{device_id}:{until}", "kind": "report", "device": device_id, "name": name,
                       "until": until.isoformat()})
+    # a research report the maintainers have put on the inspection page
+    for device_id, name, until in conn.execute(
+        "SELECT d.id, d.name, i.report_until FROM device_inspections i JOIN devices d ON d.id = i.device_id "
+        "WHERE d.account_id = %s AND i.research_report IS NOT NULL AND i.report_until >= current_date "
+        "ORDER BY d.created_on, d.id",
+        (account_id,),
+    ):
+        found.append({"key": f"research_report:{device_id}:{until}", "kind": "research_report", "device": device_id,
+                      "name": name, "until": until.isoformat()})
     for device_id, name, requested_on, until in conn.execute(
         "SELECT d.id, d.name, g.requested_on, g.until FROM group_inspections g JOIN devices d ON d.id = g.device_id "
         "WHERE d.account_id = %s AND g.status = 'requested' AND g.until >= current_date AND d.status = 'active' "

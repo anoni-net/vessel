@@ -7,9 +7,10 @@ import { formatBytes, formatCount, formatDate, formatDay, formatStamp, formatTim
 import { focusLater } from "../focus.ts";
 import { errorText, fmt } from "../i18n/index.ts";
 import { Icon } from "../icons.tsx";
-import { type Kept, forget, keep, keyFrom, kept, newKey, openReport, sealedId } from "../inspection-key.ts";
+import { type Kept, forget, keep, keyFrom, kept, newKey, openReport, openResearch, sealedId } from "../inspection-key.ts";
 import { progress } from "../inspection-progress.ts";
 import { flagOf } from "../regions.ts";
+import { type ResearchReport, readResearchReport } from "../research-report.ts";
 import { navigate } from "../router.ts";
 import { saveFile } from "../save-file.ts";
 import { setSignedIn } from "../session.ts";
@@ -17,6 +18,7 @@ import { NOTE_CATEGORIES, type SiteNote, noteFor } from "../site-notes.ts";
 import { qrSvg } from "../wgconfig.ts";
 import { AccountNav } from "./account.tsx";
 import { Layers } from "./layers.tsx";
+import { ResearchReportView } from "./research-report.tsx";
 import { NoteCategories, NoteLine } from "./site-note.tsx";
 import { Busy, SkButton, SkCard, SkLine, Spin } from "./skeleton.tsx";
 
@@ -284,7 +286,8 @@ export function Inspect() {
 function ResearchNote({ state }: { state: Inspection }) {
   const { t, locale } = useCtx();
   const words = state.research_early ? t["inspect.research.noteEarly"]
-    : state.status === "ended" ? fmt(t["inspect.research.noteEnded"], { date: formatDate(locale, state.report_until!) })
+    : state.status === "ended" ? fmt(t[state.research_report ? "inspect.research.noteDelivered" : "inspect.research.noteEnded"],
+      { date: formatDate(locale, state.report_until!) })
       : t["inspect.research.noteRunning"];
   return <p class="card card--tint card--flat small" data-testid="inspect-research-note">{words}</p>;
 }
@@ -752,6 +755,8 @@ function Ended({ id, state, local, setKept, name, stop, grouped, reload, fail }:
         </div>
       )}
       <p class="card card--warn card--flat" data-testid="inspect-until">{fmt(t["inspect.keepUntil"], { date: formatDate(locale, state.report_until!) })}</p>
+      {/* the research report first, once the maintainers have put it here: it is what a research inspection was for */}
+      {state.research_report && local && <ResearchDelivered sealed={state.research_report} keyText={local.key} name={name} />}
       {/* the key stays on the page for as long as the report is kept: to read it in another browser before then */}
       {state.report ? <Opened state={state} local={local} setKept={setKept} name={name} aside={local && <CopyKey value={local.key} />} />
         : <p class="muted">{t["inspect.noneYet"]}</p>}
@@ -869,6 +874,56 @@ function Opened({ state, local, setKept, name, partial, aside }: {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A research inspection's research report, opened with the key the report opens with. One that does not open, or does
+ * not have a report's shape, says so: the maintainers are asked to look again, and nothing half drawn is shown.
+ */
+function ResearchDelivered({ sealed, keyText, name }: { sealed: NonNullable<Inspection["research_report"]>; keyText: string; name: string }) {
+  const { t } = useCtx();
+  const [report, setReport] = useState<ResearchReport | null>(null);
+  const [broken, setBroken] = useState(false);
+  const area = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setReport(null);
+    setBroken(false);
+    openResearch<unknown>(sealed, keyText).then((r) => {
+      const read = readResearchReport(r);
+      if (read) setReport(read);
+      else setBroken(true);
+    }).catch(() => setBroken(true));
+  }, [sealedId(sealed), keyText]);
+  // the inbox links here: the part comes after the report is opened, past when the browser looked for it
+  useEffect(() => {
+    if (report && location.hash === "#research-report") document.getElementById("research-report")?.scrollIntoView();
+  }, [report]);
+  const download = () => {
+    const css = [...document.styleSheets].flatMap((s) => [...s.cssRules].map((r) => r.cssText)).join("\n");
+    const heading = t["inspect.research.reportTitle"];
+    const html = `<!doctype html><html lang="${document.documentElement.lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title></title><style>${css}</style><body><main class="wrap narrow stack research-page"><h1></h1><p class="lead"></p></main></body></html>`;
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    doc.title = heading;
+    doc.querySelector("h1")!.textContent = heading;
+    doc.querySelector(".lead")!.textContent = fmt(t["inspect.device"], { name });
+    doc.querySelector("main")!.append(doc.importNode(area.current!.querySelector(".research-report")!, true));
+    saveFile(`vessel-research-${new Date().toLocaleDateString("sv")}.html`,
+      new Blob([`<!doctype html>${doc.documentElement.outerHTML}`], { type: "text/html" }));
+  };
+  return (
+    <section class="stack inspect-wide research-delivered" id="research-report" aria-labelledby="research-report-title" data-testid="research-delivered">
+      <h2 id="research-report-title">{t["inspect.research.reportTitle"]}</h2>
+      {broken ? <p class="card card--warn card--flat" role="alert" data-testid="research-broken">{t["inspect.research.reportBroken"]}</p>
+        : !report ? <SkCard size="device" lines={["mid", "full", "long"]} />
+        : (
+          <>
+            <p class="small">{t["inspect.research.reportAbout"]}</p>
+            <button class="nb-button" type="button" onClick={download} data-testid="research-download">{t["inspect.research.download"]}</button>
+            <div ref={area} class="research-page"><ResearchReportView report={report} prefix="research-" /></div>
+          </>
+        )}
+    </section>
   );
 }
 

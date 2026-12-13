@@ -58,7 +58,7 @@ export interface Me {
 
 /** A note worked out from the account's own state; it goes when the thing it is about is done. */
 export type InboxNote = { key: string } & (
-  | { kind: "report" | "inspect_request"; device: string; name: string; until: string }
+  | { kind: "report" | "research_report" | "inspect_request"; device: string; name: string; until: string }
   | { kind: "moved"; region: string; names: string[]; until: string }
   | { kind: "throttled" | "group_closing"; until: string }
   | { kind: "invites"; left: number }
@@ -303,6 +303,8 @@ export interface Inspection {
   research?: boolean;
   /** a research one turned off before its end: what was kept is deleted, and there is no research report */
   research_early?: boolean;
+  /** a research one's research report, sealed to the same key as the report, once the maintainers have put it here */
+  research_report?: Sealed | null;
 }
 
 /** The node's answer: every config field except the private key and the preshared key. */

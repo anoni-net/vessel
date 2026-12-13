@@ -26,8 +26,8 @@ test("from the sample report to a research report, every part of it marked as a 
   await expect(page.getByTestId("research-verdict")).toContainText("有需要確認的地方");
   // the head and every section say it is a sample
   const sections = report.locator(".research-section");
-  await expect(sections).toHaveCount(8);
-  await expect(page.getByTestId("sample-mark")).toHaveCount(9);
+  await expect(sections).toHaveCount(7);
+  await expect(page.getByTestId("sample-mark")).toHaveCount(8);
   for (const s of await sections.all()) await expect(s.getByTestId("sample-mark")).toHaveText("範例資料");
   // the contents lead to each section
   await report.getByRole("navigation", { name: "報告的內容" }).getByRole("link", { name: "需要你處理的" }).click();

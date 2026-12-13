@@ -1397,7 +1397,7 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
    each finding in four labelled parts with the technical details last and quieter */
 .research-page { max-width: 760px; }
 .research-report { gap: 28px; }
-.research-head { border-style: dashed; }
+.research-report--sample .research-head, .research-report--sample .research-item { border-style: dashed; }
 .research-head .spec { border-top: 0; }
 .research-verdict { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 0; padding: 12px 14px; border: var(--border); border-radius: var(--radius); font-size: 18px; }
 .research-verdict__label { font-size: 14px; color: var(--muted); }
@@ -1408,13 +1408,13 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
 .research-section > h2 { margin: 0; scroll-margin-top: 16px; }
 .research-list { margin: 0; padding-inline-start: 1.3em; }
 .research-list > li + li { margin-top: 6px; }
-.research-item { border-style: dashed; }
 .research-item > h3 { margin: 0; }
 .research-parts { display: grid; gap: 4px; margin: 0; }
 .research-parts > dt { margin-top: 8px; font-size: 14px; font-weight: 700; color: var(--ink); }
 .research-parts > dt:first-child { margin-top: 0; }
 .research-parts > dd { margin: 0; }
 .research-parts > .research-parts__tech { color: var(--muted); font-size: 14px; }
+.research-parts > dd.research-parts__before { padding: 10px 12px; border-inline-start: 4px solid var(--caution); background: var(--grey); }
 .research-parts > dd.research-parts__tech { overflow-wrap: anywhere; }
 .research-table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .research-table th, .research-table td { padding: 8px 10px; text-align: start; vertical-align: top; border-bottom: 1px solid var(--line); }

@@ -210,7 +210,8 @@ def read(device_id: str, account_id: Account, conn: Conn) -> dict:
     owned(conn, device_id, account_id)
     row = conn.execute(
         "SELECT status, started_at, ends_at, stopped_at, report, report_until, research, research_early, "
-        "ceil(extract(epoch FROM code_at + make_interval(mins => %s) - now()))::int FROM device_inspections WHERE device_id = %s",
+        "ceil(extract(epoch FROM code_at + make_interval(mins => %s) - now()))::int, research_report "
+        "FROM device_inspections WHERE device_id = %s",
         (policy.INSPECT_CONFIRM_MINUTES, device_id),
     ).fetchone()
     asked = conn.execute("SELECT status FROM group_inspections WHERE device_id = %s AND status IN ('requested', 'started')",
@@ -227,7 +228,8 @@ def read(device_id: str, account_id: Account, conn: Conn) -> dict:
         return {**base, "status": "none"}
     # how long the link is still good for, so the page can say so before it runs out
     left = {"confirm_seconds": row[8]} if row[0] == "confirming" else {}
-    return {**base, **summary(row[:8]), **left}
+    # sealed to the same key as the report, once the maintainers have put it here
+    return {**base, **summary(row[:8]), **left, "research_report": row[9]}
 
 
 @router.delete("/devices/{device_id}/inspection", dependencies=[Depends(require_app_header)])

@@ -142,6 +142,23 @@ gpg -d research-key.gpg | python3 tools/research/research.py open --key - --in .
 
 `open` 寫出每份封包的 pcap、Zeek 的紀錄，以及 `destinations.csv`：每個目的地（SNI、HTTP 的 Host、DNS 回答的名稱，都沒有時用 IP）的連線數、上傳與下載量、第一次與最後一次的時間、出現的小時數與連接埠。`destinations.csv` 由資料夾裡已經解開的全部封包產生，兩把鑰匙解開到同一個資料夾時包含兩者。上傳與下載量跟分析主機一樣用封包的 IP 表頭加總，不用 Zeek 的計數。改版之前解開的資料夾，用 `research.py table --dir <資料夾>` 重新產生。私鑰不放到任何一台主機，解開的內容判讀完就刪除。
 
+### 研究報告的交付
+
+研究報告照 `tools/research/REPORT.md` 寫成 JSON，在維護者的電腦上用那次檢測的公鑰加密，入口網站只收到密文，使用者在檢測頁用自己的報告鑰匙打開（規劃見 toomore/anoni-net-ws#559）：
+
+```bash
+python3 tools/research/research.py check --in report.json            # 檢測頁畫得出來
+ssh <入口主機> 'cd ~/app/vessel/deploy && sudo docker compose exec -T api python -m app.admin research list'
+KEY=$(ssh <入口主機> 'cd ~/app/vessel/deploy && sudo docker compose exec -T api python -m app.admin research key <ID>')
+python3 tools/research/research.py seal --to "$KEY" --in report.json --out sealed.json
+ssh <入口主機> 'cd ~/app/vessel/deploy && sudo docker compose exec -T api python -m app.admin research deliver <ID>' < sealed.json
+python3 tools/research/research.py done --dir ./<ID>-open --also report.json sealed.json
+```
+
+`research list` 列出已經結束、資料還在保存期間的研究檢測，以及哪些已經有研究報告。`key` 印出使用者的瀏覽器產生的公鑰，公鑰本來就是公開的值。`seal` 先做 `check` 的檢查，再用跟分析主機相同的方式加密（`analyze.py` 的 `sealed_output`，種類是 `research`），後量子的公鑰需要 age 1.4.0。`deliver` 只收 `seal` 的輸出，確認跟那次檢測的鑰匙種類相符，再次執行會取代前一份。研究報告跟著那筆檢測保存與刪除，使用者的站內信箱出現「研究報告可以看了」的通知。
+
+放上檢測頁之後執行 `done`，刪除 `open` 解開的資料夾與報告的檔案。`done` 只刪除 `open` 留下標記（`.vessel-research-opened`）的資料夾，改版之前解開的資料夾沒有標記，要手動刪除。隱私權政策寫了維護者電腦上的副本在研究報告放上檢測頁之後刪除，最晚在檢測結束後 30 天內。
+
 ## 入口網站的呼叫
 
 入口網站用 SSH 連到分析主機，金鑰綁定 `inspect-remote`，只能取得加密的報告與負責人的摘要、清除結果、查詢狀態，以及在檢測結束時要 `recv.py` 立刻切檔：

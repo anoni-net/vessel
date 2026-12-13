@@ -9,7 +9,7 @@ export { forget } from "./kept-keys.ts";
 //
 // Keys made now are age's post-quantum hybrid keys (ML-KEM-768 with X25519, `AGE-SECRET-KEY-PQ-1...`, the public
 // half `age1pq1...`), and what is sealed to them is an age file: {"v": 2, "age": <base64>}, holding
-// {"kind": "report" | "summary", "data": ...}. Keys made before are 32 bytes of X25519 in base64, and what was sealed
+// {"kind": "report" | "summary" | "research", "data": ...}. Keys made before are 32 bytes of X25519 in base64, and what was sealed
 // to them is {epk, iv, ct}: X25519, HKDF-SHA256 and AES-256-GCM. Both still open; which way is told by the ciphertext.
 
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
@@ -17,6 +17,8 @@ const unb64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(
 const INFO = new TextEncoder().encode("vessel-inspection-report");
 // a group leader's summary is sealed with its own info (inspect/analyze.py, SUMMARY_INFO), so one cannot pass for the other
 const SUMMARY_INFO = new TextEncoder().encode("vessel-inspection-summary");
+// a research report, written by the maintainers and sealed on their computer (tools/research/research.py, `seal`)
+const RESEARCH_INFO = new TextEncoder().encode("vessel-research-report");
 
 const LEGACY = /^[A-Za-z0-9+/]{43}=$/;
 // bech32: 32 bytes are 52 characters, and 6 of checksum
@@ -150,7 +152,12 @@ export function openSummary<T>(sealed: Sealed, key: string): Promise<T> {
   return open<T>(sealed, key, "summary", SUMMARY_INFO);
 }
 
-async function open<T>(sealed: Sealed, key: string, kind: "report" | "summary", info: Uint8Array): Promise<T> {
+/** A research inspection's research report, or a rejected promise when this key does not open it. */
+export function openResearch<T>(sealed: Sealed, key: string): Promise<T> {
+  return open<T>(sealed, key, "research", RESEARCH_INFO);
+}
+
+async function open<T>(sealed: Sealed, key: string, kind: "report" | "summary" | "research", info: Uint8Array): Promise<T> {
   if (isAgeSealed(sealed)) {
     const { Decrypter } = await age();
     const decrypter = new Decrypter();

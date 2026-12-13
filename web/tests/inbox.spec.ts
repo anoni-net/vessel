@@ -20,14 +20,15 @@ const MESSAGES = [
 ];
 const ME = { created_on: "2026-10-01", last_login_on: "2026-11-16", device_limit: 3, monthly_quota_bytes: 50e9, used_bytes: 1e9 };
 
-async function backend(page: Page, opts: { read?: string[] } = {}) {
+async function backend(page: Page, opts: { read?: string[]; notes?: object[] } = {}) {
+  const NOTES_ = (opts.notes ?? NOTES) as { key: string }[];
   let unread = 2;
   await page.route("**/api/**", (route) => {
     const req = route.request();
     const key = `${req.method()} ${new URL(req.url()).pathname}`;
-    if (key === "GET /api/me") return route.fulfill({ json: { ...ME, inbox: { unread, notes: NOTES.map((n) => n.key) } } });
+    if (key === "GET /api/me") return route.fulfill({ json: { ...ME, inbox: { unread, notes: NOTES_.map((n) => n.key) } } });
     if (key === "GET /api/inbox") {
-      return route.fulfill({ json: { messages: MESSAGES.map((m) => ({ ...m, unread: unread > 0 && m.unread })), notes: NOTES } });
+      return route.fulfill({ json: { messages: MESSAGES.map((m) => ({ ...m, unread: unread > 0 && m.unread })), notes: NOTES_ } });
     }
     if (key === "POST /api/inbox/read") {
       opts.read?.push(req.headers()["x-vessel-request"]);
@@ -152,4 +153,13 @@ test("on a phone the reminders come before the announcements", async ({ page, is
   const messages = (await page.getByTestId("inbox-messages").boundingBox())!;
   expect(messages.y).toBeGreaterThan(notes.y + notes.height);
   expect(Math.round(messages.x)).toBe(Math.round(notes.x));
+});
+
+test("a research report the maintainers put on the page is a note of its own, to that part of the page", async ({ page }) => {
+  await backend(page, { notes: [{ key: "research_report:d1:2027-02-10", kind: "research_report", device: "d1", name: "手機", until: "2027-02-10" }] });
+  await page.goto("/inbox/");
+  const note = page.getByTestId("inbox-note");
+  await expect(note).toHaveAttribute("data-kind", "research_report");
+  await expect(note).toContainText("「手機」的研究報告可以看了，保存到 2027/02/10。");
+  await expect(note.getByRole("link", { name: "打開研究報告" })).toHaveAttribute("href", "/devices/inspect/?d=d1#research-report");
 });

@@ -2,7 +2,7 @@ import { type Page, expect, test } from "@playwright/test";
 import {
   ADS_TRAFFIC_REPORT, ALL_BLOCKED_REPORT, CAUTION_QUIET_REPORT, CAUTION_REPORT, TIMERS_QUIET_REPORT, TIMERS_REPORT, CONNS_QUIET_REPORT, CONNS_REPORT, DNS_QUIET_REPORT, DNS_REPORT, BLOCKED_REPORT, BYPASS_REPORT, CLEAN_PLAIN_REPORT, CLEAN_REPORT, CLEAN_TLS_REPORT, OLD_TLS_REPORT, PLAIN_REPORT, FULL_REPORT, KEY, MANY_REPORT, ONCE_ADS_REPORT, ONCE_LISTS_REPORT, ONCE_REPORT, ONCE_START, ONE_DAY_ADS_REPORT, SPYWARE_REPORT, SPYWARE_TWO_REPORT, THREAT_ADDRESS_REPORT, THREAT_ADS_REPORT, THREAT_APP_REPORT,
   THREAT_APPS_REPORT, THREAT_REPORT, WEEK_ADS_REPORT, WEEK_REPORT, WEEK_START, seal,
-  AGE_CLI_REPORT, PQ_KEY, PQ_OTHER_KEY, PQ_PUBLIC, pqPublicOf, sealAge,
+  AGE_CLI_REPORT, PQ_KEY, PQ_OTHER_KEY, PQ_PUBLIC, RESEARCH_CLI_REPORT, pqPublicOf, sealAge,
 } from "./inspect-fixtures.ts";
 
 // made with inspect/analyze.py's `seal`, so that the page and the analysis host are checked against each other
@@ -1618,6 +1618,110 @@ test("an ended research inspection says where the research report will be, and d
   await page.getByRole("button", { name: "現在刪除報告" }).click();
   await expect.poll(() => sent.some((x) => x.method === "DELETE")).toBe(true);
   expect(asked).toContain("研究檢測保存的資料與研究報告也會一起刪除");
+});
+
+const SMALL_RESEARCH = {
+  device: "小美的手機", period: "2027/01/04 到 01/11", read_on: "2027/01/14", verdict: { kind: "check", label: "有需要確認的地方" },
+  blocks: [
+    { h: "結論", id: "conclusion" },
+    { p: "有一項需要確認，`collect.example` 是**位置資料**公司的網域。" },
+    { h: "流量最多的地方", id: "top" },
+    { table: { head: ["對象", "下載"], rows: [["`video.example`", "5.1 GB"], ["</td><img src=x onerror=alert(1)><script>alert(2)</script>", "1 KB"]] } },
+    { item: { title: "定時連線的 App", happened: "每 30 分鐘一次", means: "在背景回報位置", before: "移除之後對方可能會發現", todo: ["找出 App", "關閉定位"], tech: "`2027-01-04 21:14` 起 301 次" } },
+  ],
+};
+
+test("a research report the maintainers put here opens with the report's key, above the report", async ({ page }) => {
+  const until = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+  await withKey(page);
+  await backend(page, { ...RESEARCH, status: "ended", research: true, research_early: false, report: SEALED, report_until: until,
+    started_at: WEEK_START, ends_at: WEEK_START, stopped_at: WEEK_START, research_report: seal(SMALL_RESEARCH, "vessel-research-report") });
+  await goto(page);
+  await expect(page.getByTestId("inspect-research-note")).toContainText("研究報告已經放在這一頁");
+  const delivered = page.getByTestId("research-delivered");
+  await expect(delivered.getByRole("heading", { level: 2, name: "研究報告" })).toBeVisible();
+  await expect(delivered.getByTestId("research-verdict")).toHaveAttribute("data-state", "check");
+  await expect(delivered.locator(".spec")).toContainText("小美的手機");
+  // what the report says is text: `code` and **bold** only
+  await expect(delivered.locator(".research-section").first().locator("code")).toHaveText("collect.example");
+  await expect(delivered.locator(".research-section").first().locator("strong")).toHaveText("位置資料");
+  // what to know before acting goes before what can be done
+  await expect(delivered.getByTestId("research-item").locator("dt")).toHaveText(["發生了什麼", "這代表什麼", "處理之前", "你可以做什麼", "技術細節"]);
+  await expect(delivered.getByTestId("research-before")).toHaveText("移除之後對方可能會發現");
+  // not a sample: no marks, and its sections have ids of their own beside the page's
+  await expect(delivered.getByTestId("sample-mark")).toHaveCount(0);
+  await expect(delivered.locator("#research-conclusion")).toHaveText("結論");
+  await delivered.getByRole("link", { name: "流量最多的地方" }).click();
+  await expect(page).toHaveURL(/#research-top$/);
+  // above the inspection's own report, which still opens as it did
+  const order = await page.evaluate(() => {
+    const r = document.querySelector('[data-testid="research-delivered"]')!;
+    const d = document.querySelector('[data-testid="inspect-download"]')!;
+    return r.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING;
+  });
+  expect(order).toBeTruthy();
+  // downloaded, it is the report alone, with the device's name and the page's styles, and nothing from the site
+  const [download] = await Promise.all([page.waitForEvent("download"), delivered.getByTestId("research-download").click()]);
+  expect(download.suggestedFilename()).toMatch(/^vessel-research-\d{4}-\d{2}-\d{2}\.html$/);
+  const chunks: Buffer[] = [];
+  for await (const c of await download.createReadStream()) chunks.push(c as Buffer);
+  const html = Buffer.concat(chunks).toString();
+  expect(html).toContain("<title>研究報告</title>");
+  expect(html).toContain("小美的手機");
+  expect(html).toContain("定時連線的 App");
+  // what the report says stays text in the file too
+  expect(html).not.toContain("<script");
+  expect(html).not.toContain("<img");
+  expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+  expect(html).not.toContain("research-download");
+});
+
+test("a research report sealed by research.py opens with a post-quantum key", async ({ page }) => {
+  const until = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+  await withKey(page, PQ_KEY);
+  await backend(page, { ...RESEARCH, status: "ended", research: true, research_early: false, report: await sealAge(WEEK_REPORT),
+    report_until: until, started_at: WEEK_START, ends_at: WEEK_START, stopped_at: WEEK_START, research_report: RESEARCH_CLI_REPORT });
+  await goto(page);
+  const delivered = page.getByTestId("research-delivered");
+  await expect(delivered.locator(".spec")).toContainText("測試的手機");
+  await expect(delivered.getByTestId("research-verdict")).toHaveAttribute("data-state", "clean");
+  await expect(delivered.getByTestId("research-item")).toHaveCount(1);
+  await expect(delivered.getByTestId("research-item").locator("li")).toHaveText(["第一件", "第二件"]);
+  // from the inbox's note, the page goes to it once it is open
+  await page.goto(`/devices/inspect/?d=${ID}#research-report`);
+  await expect(page.getByTestId("research-delivered")).toBeInViewport();
+});
+
+test("a research report that does not open, or is not one, says so and draws nothing of it", async ({ page }) => {
+  const until = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+  await withKey(page, PQ_KEY);
+  const ended = { ...RESEARCH, status: "ended", research: true, research_early: false, report: await sealAge(WEEK_REPORT),
+    report_until: until, started_at: WEEK_START, ends_at: WEEK_START, stopped_at: WEEK_START };
+  // an inspection's report does not pass for a research report
+  await backend(page, { ...ended, research_report: await sealAge(WEEK_REPORT, "report") });
+  await goto(page);
+  await expect(page.getByTestId("research-broken")).toContainText("研究報告無法打開");
+  await expect(page.getByTestId("research-report")).toHaveCount(0);
+  // nor does a research one without its shape
+  await page.unrouteAll();
+  await backend(page, { ...ended, research_report: await sealAge({ device: "x", blocks: [{ script: "<b>" }] }, "research") });
+  await page.reload();
+  await expect(page.getByTestId("research-broken")).toBeVisible();
+  await expect(page.getByTestId("research-report")).toHaveCount(0);
+  // the inspection's own report is still there
+  await expect(page.getByTestId("inspect-download")).toBeVisible();
+});
+
+test("without the key in this browser, the research report waits for it as the report does", async ({ page }) => {
+  const until = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+  await backend(page, { ...RESEARCH, status: "ended", research: true, research_early: false, report: SEALED, report_until: until,
+    started_at: WEEK_START, ends_at: WEEK_START, stopped_at: WEEK_START, research_report: seal(SMALL_RESEARCH, "vessel-research-report") });
+  await goto(page);
+  await expect(page.getByTestId("inspect-locked")).toBeVisible();
+  await expect(page.getByTestId("research-delivered")).toHaveCount(0);
+  await page.getByTestId("inspect-key-input").fill(KEY);
+  await page.getByRole("button", { name: "打開報告" }).click();
+  await expect(page.getByTestId("research-delivered").locator(".spec")).toContainText("小美的手機");
 });
 
 test("a research inspection ended early says the data is gone, and deleting it says nothing of research", async ({ page }) => {

@@ -72,6 +72,15 @@
                                                                body (`docker compose exec -T` passes stdin on)
   python -m app.admin messages delete ID
 
+  python -m app.admin research [list]                          ended research inspections whose data is kept, by
+                                                               research id, and whether each has its research report
+  python -m app.admin research key RESEARCH_ID                 the key the person's browser made, to seal the
+                                                               research report to on the maintainer's computer
+                                                               (tools/research/research.py seal --to)
+  python -m app.admin research deliver RESEARCH_ID < sealed.json
+                                                               put the sealed research report on the person's
+                                                               inspection page; again replaces it
+
 Settings: account_cap (0 means no cap), redeem_paused (true/false), user_invites (how many invites each account
 may make, 0 turns it off; toomore/anoni-net-ws#458), monthly_quota_gb (personal accounts' monthly quota, read by the
 portal and the worker within minutes; a group keeps the quota it was made with), pickup_open (true/false: whether
@@ -81,6 +90,8 @@ taken each time a device confirms one, and it stops at 0).
 """
 
 import argparse
+import base64
+import json
 import re
 import sys
 import time
@@ -195,6 +206,10 @@ def main(argv: list[str] | None = None) -> None:
     to.add_argument("--group")
     ma.add_argument("--days", type=int, default=30)
     ms.add_parser("delete").add_argument("id", type=int)
+    rr = sub.add_parser("research").add_subparsers(dest="action")
+    rr.add_parser("list")
+    rr.add_parser("key").add_argument("research_id")
+    rr.add_parser("deliver").add_argument("research_id")
     args = parser.parse_args(argv)
 
     settings = load()
@@ -280,6 +295,8 @@ def main(argv: list[str] | None = None) -> None:
             relays(conn, args)
         elif args.cmd == "groups":
             groups(conn, args, settings.hmac_key)
+        elif args.cmd == "research":
+            research(conn, args)
 
 
 ENDPOINT = re.compile(r"^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+):([0-9]{1,5})$")
@@ -513,6 +530,73 @@ def messages(conn: psycopg.Connection, args: argparse.Namespace) -> None:
     ):
         to = f"region {region}" if region else f"group {group}" if group else "all"
         print(f"{mid}  {to}  {created.date()} to {until}  {'(by its leaders)' if leader else title}")
+
+
+RESEARCH_ID = re.compile(r"^[0-9a-f]{16}$")
+AGE_MAGIC = b"age-encryption.org/v1\n"
+RESEARCH_REPORT_MAX = 2_000_000  # bytes of the sealed report as it comes in: a long report is a few hundred KB
+
+
+def research_row(conn: psycopg.Connection, rid: str) -> tuple[str, bool]:
+    """(public key, has a research report) of the ended research inspection that kept `rid`, while its report is kept."""
+    if not RESEARCH_ID.match(rid):
+        sys.exit("a research id is 16 hex digits, as in the analysis host's research/<id>/")
+    row = conn.execute(
+        "SELECT public_key, research_report IS NOT NULL FROM device_inspections WHERE research_id = %s AND research "
+        "AND NOT research_early AND status = 'ended' AND report_until >= current_date",
+        (rid,),
+    ).fetchone()
+    if row is None:
+        sys.exit(f"no ended research inspection {rid} whose report is still kept")
+    return row
+
+
+def sealed_research(text: str, public_key: str) -> dict:
+    """What `research.py seal` printed, checked to be sealed to this kind of key and to be no more than that: the
+    portal stores it as it is, and the person's browser opens it."""
+    try:
+        sealed = json.loads(text)
+    except ValueError:
+        sys.exit("not JSON: pipe in what research.py seal printed")
+    def b64(value, size=None) -> bytes:
+        try:
+            raw = base64.b64decode(value, validate=True) if isinstance(value, str) else b""
+        except ValueError:
+            raw = b""
+        if not raw or (size is not None and len(raw) != size):
+            sys.exit("not a sealed research report")
+        return raw
+    if public_key.startswith("age1pq1"):
+        if not isinstance(sealed, dict) or set(sealed) != {"v", "age"} or sealed["v"] != 2 \
+                or not b64(sealed["age"]).startswith(AGE_MAGIC):
+            sys.exit("not sealed to this inspection's post-quantum key: seal it with research.py seal --to <its key>")
+    elif not isinstance(sealed, dict) or set(sealed) != {"epk", "iv", "ct"} or not (b64(sealed["epk"], 32) and b64(sealed["iv"], 12) and b64(sealed["ct"])):
+        sys.exit("not sealed to this inspection's X25519 key: seal it with research.py seal --to <its key>")
+    return sealed
+
+
+def research(conn: psycopg.Connection, args: argparse.Namespace) -> None:
+    """Research reports (toomore/anoni-net-ws#559): which ended research inspections are waiting for one, the key to seal
+    one to, and putting a sealed one on the person's inspection page. Nothing here reads a report: it comes sealed."""
+    if args.action == "key":
+        print(research_row(conn, args.research_id)[0])
+        return
+    if args.action == "deliver":
+        public_key, had = research_row(conn, args.research_id)
+        text = sys.stdin.read(RESEARCH_REPORT_MAX + 1)
+        if len(text.encode()) > RESEARCH_REPORT_MAX:
+            sys.exit(f"over {RESEARCH_REPORT_MAX} bytes: not a research report")
+        conn.execute("UPDATE device_inspections SET research_report = %s WHERE research_id = %s",
+                     (Jsonb(sealed_research(text, public_key)), args.research_id))
+        print(f"{'replaced' if had else 'delivered'} the research report of {args.research_id}")
+        return
+    # what is waiting, newest first: the research id, when the inspection ended, until when it and its data are kept
+    for rid, ended, until, done in conn.execute(
+        "SELECT research_id, coalesce(stopped_at, ends_at)::date, report_until, research_report IS NOT NULL "
+        "FROM device_inspections WHERE research AND NOT research_early AND status = 'ended' AND research_id IS NOT NULL "
+        "AND report_until >= current_date ORDER BY report_until"
+    ):
+        print(f"{rid}  ended {ended}  kept until {until}  {'delivered' if done else 'waiting for its report'}")
 
 
 def size(n: float) -> str:

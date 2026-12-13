@@ -98,6 +98,9 @@ function Note({ note, fresh }: { note: InboxNote; fresh: boolean }) {
       case "report":
         return [fmt(t["inbox.note.report"], { name: note.name, date: day(note.until) }), "inbox.link.report",
           `/devices/inspect/?d=${encodeURIComponent(note.device)}`];
+      case "research_report":
+        return [fmt(t["inbox.note.research_report"], { name: note.name, date: day(note.until) }), "inbox.link.research",
+          `/devices/inspect/?d=${encodeURIComponent(note.device)}#research-report`];
       case "inspect_request":
         return [fmt(t["inbox.note.inspect_request"], { name: note.name, date: day(note.until) }), "inbox.link.request",
           `/devices/inspect/?d=${encodeURIComponent(note.device)}`];

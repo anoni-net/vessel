@@ -5,6 +5,14 @@
                                     the public key is printed
   research.py open --key PATH --in DIR --out DIR
   research.py table --dir DIR       destinations.csv again, from what is already opened in DIR
+  research.py check --in FILE       whether a research report (JSON, web/src/research-report.ts) has the shape the
+                                    inspection page draws
+  research.py seal --to KEY --in FILE [--out FILE]
+                                    check it, then seal it to the key the person's browser made (`python -m app.admin
+                                    research key <id>` on the portal host), for `research deliver <id>`
+  research.py done --dir DIR [--also FILE ...]
+                                    delete what `open` wrote to DIR, and the files given (the report and its drafts),
+                                    once the research report is on the person's page
 
 `open` reads the files copied from the analysis host's research/<id>/ and writes the captures and Zeek's rows in the
 clear to --out, with destinations.csv: each destination's connections, bytes up and down, and when they were. The
@@ -16,7 +24,11 @@ or an X25519 key made before, which opens the .sealed ones with the `cryptograph
 after the keys were changed holds both; each key opens its own and counts the others as not for it. Open both into the
 same --out: destinations.csv is made from everything opened there.
 
-The private key never goes to a host, nor to a file here: age reads it from stdin."""
+The private key never goes to a host, nor to a file here: age reads it from stdin.
+
+A research report is sealed as the analysis host seals an inspection's report (inspect/analyze.py, `sealed_output`),
+with its own kind, so that one cannot pass for the other: the portal stores only what this prints. `done` deletes a
+folder only where `open` left its mark in it."""
 
 import argparse
 import base64
@@ -37,6 +49,9 @@ from pathlib import Path
 INFO = b"vessel-inspection-research"  # analyze.py's RESEARCH_INFO
 PQ_PUBLIC = re.compile(r"age1pq1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{1952}")  # analyze.py's PQ_KEY
 NOT_MINE = "no identity matched any of the recipients"  # what age says of a file sealed to other keys only
+OPENED_MARK = ".vessel-research-opened"  # left by `open` in its --out, for `done` to know the folder for one of its own
+SECTION_ID = re.compile(r"[a-z][a-z0-9-]{0,31}")  # web/src/research-report.ts, SECTION_ID
+TEXT_MAX, LIST_MAX = 8000, 2000  # and its limits
 
 
 def raw_public(private):
@@ -224,6 +239,7 @@ def open_dir(key, source, out):
     pq = isinstance(key, str)
     mine = None if pq else fingerprint(raw_public(key))
     out.mkdir(parents=True, exist_ok=True, mode=0o700)
+    (out / OPENED_MARK).write_text(f"opened from {source.resolve()} by research.py open; research.py done deletes it\n")
     opened, skipped = 0, 0
     for path in sorted([*source.glob("*.sealed"), *source.glob("*.age")]):
         if pq != (path.suffix == ".age"):
@@ -269,6 +285,124 @@ def write_table(out):
     return table
 
 
+def report_problems(report):
+    """What keeps a research report from being drawn, as web/src/research-report.ts reads it: none for one that is."""
+    problems = []
+
+    def text(value, where):
+        if not isinstance(value, str) or len(value) > TEXT_MAX:
+            problems.append(f"{where}: text of up to {TEXT_MAX} characters")
+
+    def texts(value, where):
+        if not isinstance(value, list) or len(value) > LIST_MAX:
+            problems.append(f"{where}: a list of up to {LIST_MAX} texts")
+            return
+        for i, v in enumerate(value):
+            text(v, f"{where}[{i}]")
+
+    def keys(value, where, need, may=()):
+        if not isinstance(value, dict):
+            problems.append(f"{where}: an object")
+            return False
+        extra = set(value) - set(need) - set(may)
+        missing = set(need) - set(value)
+        if extra or missing:
+            problems.append(f"{where}: keys {sorted(need)}" + (f", may have {sorted(may)}" if may else "")
+                            + (f"; not {sorted(extra)}" if extra else "") + (f"; missing {sorted(missing)}" if missing else ""))
+            return False
+        return True
+
+    if not keys(report, "report", ["device", "period", "read_on", "verdict", "blocks"]):
+        return problems
+    for k in ("device", "period", "read_on"):
+        text(report[k], k)
+    if keys(report["verdict"], "verdict", ["kind", "label"]):
+        if report["verdict"]["kind"] not in ("clean", "check", "threat"):
+            problems.append("verdict.kind: clean, check or threat")
+        text(report["verdict"]["label"], "verdict.label")
+    blocks = report["blocks"]
+    if not isinstance(blocks, list) or not blocks or len(blocks) > LIST_MAX:
+        problems.append(f"blocks: a list of 1 to {LIST_MAX} blocks")
+        return problems
+    if not (isinstance(blocks[0], dict) and "h" in blocks[0]):
+        problems.append("blocks[0]: a heading, {\"h\": ...}")
+    for i, b in enumerate(blocks):
+        where = f"blocks[{i}]"
+        kind = next((k for k in ("h", "p", "ul", "table", "item") if isinstance(b, dict) and k in b), None)
+        if kind == "h":
+            if keys(b, where, ["h"], ["id"]):
+                text(b["h"], f"{where}.h")
+                if "id" in b and not (isinstance(b["id"], str) and SECTION_ID.fullmatch(b["id"])):
+                    problems.append(f"{where}.id: a-z first, then a-z, 0-9 and -, up to 32")
+        elif kind == "p":
+            if keys(b, where, ["p"]):
+                text(b["p"], f"{where}.p")
+        elif kind == "ul":
+            if keys(b, where, ["ul"]):
+                texts(b["ul"], f"{where}.ul")
+        elif kind == "table":
+            if keys(b, where, ["table"]) and keys(b["table"], f"{where}.table", ["head", "rows"]):
+                head, rows = b["table"]["head"], b["table"]["rows"]
+                texts(head, f"{where}.table.head")
+                if not head:
+                    problems.append(f"{where}.table.head: at least one column")
+                if not isinstance(rows, list) or len(rows) > LIST_MAX:
+                    problems.append(f"{where}.table.rows: a list of up to {LIST_MAX} rows")
+                else:
+                    for j, row in enumerate(rows):
+                        texts(row, f"{where}.table.rows[{j}]")
+                        if isinstance(row, list) and isinstance(head, list) and len(row) != len(head):
+                            problems.append(f"{where}.table.rows[{j}]: as many cells as the head has")
+        elif kind == "item":
+            if keys(b, where, ["item"]) and keys(b["item"], f"{where}.item", ["title", "happened", "means", "todo", "tech"],
+                                                 ["before"]):
+                item = b["item"]
+                for k in ("title", "happened", "means", "tech", *(["before"] if "before" in item else [])):
+                    text(item[k], f"{where}.item.{k}")
+                (texts if isinstance(item["todo"], list) else text)(item["todo"], f"{where}.item.todo")
+        else:
+            problems.append(f"{where}: one of h, p, ul, table, item")
+    return problems
+
+
+def read_report(path):
+    try:
+        report = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"research: {path}: {e}") from e
+    problems = report_problems(report)
+    if problems:
+        raise SystemExit("research: not a research report the page can draw:\n  " + "\n  ".join(problems[:30]))
+    return report
+
+
+def seal_report(report, public_key):
+    """The report sealed as the analysis host seals an inspection's (inspect/analyze.py, sealed_output), as research."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "inspect"))
+    import analyze
+
+    try:
+        return analyze.sealed_output("research", report, public_key.strip())
+    except analyze.AgeError as e:
+        raise SystemExit(f"research: {e}") from e
+    except ValueError as e:
+        raise SystemExit(f"research: not a key the inspection made: {e}") from e
+
+
+def done(folder, also):
+    """Delete what `open` wrote, and the report files given. Only a folder `open` marked: never one named by mistake."""
+    if not (folder / OPENED_MARK).is_file():
+        raise SystemExit(f"research: {folder} has no {OPENED_MARK}: not a folder research.py open wrote; delete it by hand")
+    for path in also:
+        if not path.is_file():
+            raise SystemExit(f"research: {path} is not a file")
+    count = sum(1 for p in folder.rglob("*") if p.is_file())
+    shutil.rmtree(folder)
+    for path in also:
+        path.unlink()
+    print(f"deleted {folder} ({count} files)" + "".join(f", {p}" for p in also), file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -278,9 +412,29 @@ def main():
     o.add_argument("--in", dest="source", required=True, type=Path)
     o.add_argument("--out", required=True, type=Path)
     sub.add_parser("table").add_argument("--dir", required=True, type=Path)
+    sub.add_parser("check").add_argument("--in", dest="source", required=True, type=Path)
+    se = sub.add_parser("seal")
+    se.add_argument("--to", required=True)
+    se.add_argument("--in", dest="source", required=True, type=Path)
+    se.add_argument("--out", type=Path)
+    dn = sub.add_parser("done")
+    dn.add_argument("--dir", required=True, type=Path)
+    dn.add_argument("--also", nargs="*", default=[], type=Path)
     args = parser.parse_args()
     if args.cmd == "keygen":
         keygen(args.out)
+    elif args.cmd == "check":
+        report = read_report(args.source)
+        items = sum(1 for b in report["blocks"] if "item" in b)
+        print(f"a research report: {sum(1 for b in report['blocks'] if 'h' in b)} sections, {items} findings", file=sys.stderr)
+    elif args.cmd == "seal":
+        sealed = json.dumps(seal_report(read_report(args.source), args.to))
+        if args.out:
+            args.out.write_text(sealed + "\n")
+        else:
+            print(sealed)
+    elif args.cmd == "done":
+        done(args.dir, args.also)
     elif args.cmd == "table":
         print(f"destinations {len(write_table(args.dir))}", file=sys.stderr)
     else:
