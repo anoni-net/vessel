@@ -937,6 +937,7 @@
   "researchPage.more": "About the research inspection pilot and how to take part",
   "researchPage.lead": "If you want to know where your phone connects in the background and which app does it, you are welcome to join the research inspection pilot. Use your phone as usual for 7 days. When the inspection ends you get a research report: which app the connections likely come from, when they happened, what that is based on, and what you can change.",
   "researchPage.slots": "Places are limited during the pilot. When they are taken, or your account is less than 14 days old, the inspection page says so, and you can run an ordinary inspection instead.",
+  "researchPage.noAccount": "No Vessel account yet? Ask for an invite code and create an account once the request is approved, or create one now with an invite code you already have. You can join a research inspection once the account is 14 days old.",
   "researchPage.get.title": "What the research report holds",
   "researchPage.get.lead": "The ordinary inspection report is made as usual. The research report is a second one, encrypted with the key your browser made and put on the inspection page. Every finding comes with technical details, for anyone who wants to check it themselves.",
   "researchPage.get.1": "Which app each kind of connection likely comes from, when, and what that is based on",

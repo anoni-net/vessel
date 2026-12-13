@@ -21,6 +21,11 @@ test("the research pilot: the invitation, what the report holds, the steps and w
   await expect(page.getByTestId("research-slots")).toContainText("可以改用一般檢測");
   await expect(page.getByRole("link", { name: "前往我的裝置" }).first()).toHaveAttribute("href", "/devices/");
   await expect(page.getByRole("link", { name: "研究檢測的報告範例" })).toHaveAttribute("href", "/sample-report/research/");
+  // the page is public: without an account, asking for an invite code, and when the account can join
+  const fresh = page.getByTestId("research-no-account");
+  await expect(fresh).toContainText("帳號建立滿 14 天之後");
+  await expect(fresh.getByRole("link", { name: "申請邀請碼" })).toHaveAttribute("href", "/pickup/");
+  await expect(fresh.getByRole("link", { name: "我有邀請碼" })).toHaveAttribute("href", "/redeem/");
   await expect(page.locator("main").getByRole("heading", { level: 2 })).toHaveText([
     "研究報告的內容", "試行的目的", "參加的步驟", "參加之前要知道的事",
   ]);
@@ -43,6 +48,7 @@ test("the research pilot: the invitation, what the report holds, the steps and w
   await page.goto("/en/research/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Research inspection pilot");
   await expect(page.getByRole("link", { name: "Go to my devices" }).first()).toHaveAttribute("href", "/en/devices/");
+  await expect(page.getByTestId("research-no-account").getByRole("link", { name: "Ask for an invite" })).toHaveAttribute("href", "/en/pickup/");
   await page.goto("/zh-cn/research/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("研究检测试行");
 });

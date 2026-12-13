@@ -22,6 +22,11 @@ export function Research() {
         <a class="nb-button nb-button--primary" href={href("/devices/")}>{t["home.devices"]}</a>
         <a class="nb-button" href={href("/sample-report/research/")}>{t["sample.start.research"]}</a>
       </div>
+      {/* the page is public: someone without an account yet is told how to get one, and when they can join */}
+      <div class="stack" data-testid="research-no-account">
+        <p>{t["researchPage.noAccount"]}</p>
+        <p class="small"><a href={href("/pickup/")}>{t["pickup.title"]}</a> · <a href={href("/redeem/")}>{t["home.invite"]}</a></p>
+      </div>
 
       <h2 id="research-get">{t["researchPage.get.title"]}</h2>
       <p>{t["researchPage.get.lead"]}</p>
