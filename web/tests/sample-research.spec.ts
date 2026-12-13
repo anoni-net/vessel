@@ -43,6 +43,7 @@ test("from the sample report to a research report, every part of it marked as a 
   await expect(start).toContainText("試行期間開放，名額有限");
   await expect(start.getByRole("link", { name: "前往我的裝置" })).toHaveAttribute("href", "/devices/");
   await expect(start.getByRole("link", { name: "一般檢測的報告範例" })).toHaveAttribute("href", "/sample-report/");
+  await expect(start.getByRole("link", { name: "研究檢測試行的說明與參加步驟" })).toHaveAttribute("href", "/research/");
   await expect(start.getByRole("link", { name: "研究檢測會保存哪些資料、如何處理" })).toHaveAttribute("href", "/privacy/#research");
   expect(asked).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

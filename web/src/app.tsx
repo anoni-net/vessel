@@ -21,6 +21,7 @@ import { Pickup } from "./pages/pickup.tsx";
 import { Redeem } from "./pages/redeem.tsx";
 import { SampleReport } from "./pages/sample-report.tsx";
 import { SampleResearch } from "./pages/sample-research.tsx";
+import { Research } from "./pages/research.tsx";
 import { StatusPage } from "./pages/status.tsx";
 import { loadNewDevice, loadedNewDevice } from "./pages/lazy.ts";
 import { NewDeviceSkeleton } from "./pages/skeleton.tsx";
@@ -117,6 +118,7 @@ const ROUTES: Record<string, [MessageKey, () => preact.JSX.Element]> = {
   "/for-groups/apply/": ["groupApply.title", () => <GroupApply />],
   "/sample-report/": ["sample.title", () => <SampleReport />],
   "/sample-report/research/": ["sampleResearch.title", () => <SampleResearch />],
+  "/research/": ["researchPage.title", () => <Research />],
   "/feedback/": ["feedback.title", () => <Feedback />],
   "/status/": ["status.title", () => <StatusPage />],
   "/terms/": ["terms.title", () => <Legal doc="terms" titleKey="terms.title" />],
@@ -218,6 +220,7 @@ export function App({ url }: { url?: string } = {}) {
                 <li><a href={href("/faq/")}>{t["nav.faq"]}</a></li>
                 <li><a href={href("/dns/")}>{t["dns.title"]}</a></li>
                 <li><a href={href("/for-groups/")}>{t["forGroups.title"]}</a></li>
+                <li><a href={href("/research/")}>{t["researchPage.title"]}</a></li>
               </ul>
             </nav>
             <nav aria-labelledby="footer-checks" class="title-block__cell footer-group">
