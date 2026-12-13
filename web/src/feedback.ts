@@ -92,7 +92,7 @@ export function feedbackPayload(f: Feedback, locale: Locale, from: string): Form
   return { surveyId: SURVEYS[survey], finished: true, data };
 }
 
-export const FROM = ["devices", "faq", "footer", "new-device", "home", "check", "status", "learn", "dns"];
+export const FROM = ["devices", "faq", "footer", "new-device", "home", "check", "status", "learn", "dns", "research"];
 
 export type FeedbackResult = "sent" | "closed" | "network" | "other";
 

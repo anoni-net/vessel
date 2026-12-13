@@ -47,7 +47,7 @@ async function backend(page: Page, signedIn: boolean) {
 
 const PAGES: [string, boolean][] = [
   ["/", false], ["/en/", false], ["/faq/", false], ["/learn/", false], ["/for-groups/", false], ["/for-groups/apply/", false], ["/dns/", false], ["/dns/lists/", false], ["/check/", false],
-  ["/status/", false], ["/feedback/", false], ["/terms/", false], ["/privacy/", false], ["/login/", false], ["/sample-report/research/", false],
+  ["/status/", false], ["/feedback/", false], ["/terms/", false], ["/privacy/", false], ["/login/", false], ["/sample-report/research/", false], ["/research/", false],
   ["/redeem/", false], ["/devices/", true], ["/devices/new/", true], ["/account/", true], ["/group/", true],
 ];
 

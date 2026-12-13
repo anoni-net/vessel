@@ -1396,6 +1396,10 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
 /* /sample-report/research/: a made-up research report, read top to bottom: who and when, the conclusion, its parts,
    each finding in four labelled parts with the technical details last and quieter */
 .research-page { max-width: 760px; }
+/* /research/: the pilot's invitation, as wide as the sample it links to, its lists indented like the reading pages' */
+.research-recruit { max-width: 760px; }
+.research-recruit ol, .research-recruit ul { margin: 0; padding-inline-start: 1.4em; }
+.research-recruit li + li { margin-top: 6px; }
 .research-report { gap: 28px; }
 .research-report--sample .research-head, .research-report--sample .research-item { border-style: dashed; }
 .research-head .spec { border-top: 0; }
