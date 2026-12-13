@@ -20,6 +20,7 @@ import { Login } from "./pages/login.tsx";
 import { Pickup } from "./pages/pickup.tsx";
 import { Redeem } from "./pages/redeem.tsx";
 import { SampleReport } from "./pages/sample-report.tsx";
+import { SampleResearch } from "./pages/sample-research.tsx";
 import { StatusPage } from "./pages/status.tsx";
 import { loadNewDevice, loadedNewDevice } from "./pages/lazy.ts";
 import { NewDeviceSkeleton } from "./pages/skeleton.tsx";
@@ -115,6 +116,7 @@ const ROUTES: Record<string, [MessageKey, () => preact.JSX.Element]> = {
   "/for-groups/": ["forGroups.title", () => <ForGroups />],
   "/for-groups/apply/": ["groupApply.title", () => <GroupApply />],
   "/sample-report/": ["sample.title", () => <SampleReport />],
+  "/sample-report/research/": ["sampleResearch.title", () => <SampleResearch />],
   "/feedback/": ["feedback.title", () => <Feedback />],
   "/status/": ["status.title", () => <StatusPage />],
   "/terms/": ["terms.title", () => <Legal doc="terms" titleKey="terms.title" />],

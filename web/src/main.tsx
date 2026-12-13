@@ -3,6 +3,7 @@ import { App } from "./app.tsx";
 import { homeRedirect } from "./langpref.ts";
 import { splitLocale } from "./i18n/index.ts";
 import { normalizePath } from "./pages.ts";
+import { preloadResearchSample } from "./pages/sample-research.tsx";
 import { preloadLegal } from "./pages/simple.tsx";
 // IBM Plex Mono (SIL OFL) for the wordmark, labels and figures, served from the site itself: the latin subset only,
 // since Chinese falls back to the system's sans-serif
@@ -15,7 +16,7 @@ import "./styles.css";
 
 // Pages are prerendered (scripts/prerender.mjs). On the page the HTML was made for, pick it up instead of
 // replacing it; elsewhere (404.html in another language, a path without its trailing slash) start over.
-// A legal page's text is loaded first, so the first render matches what was prerendered.
+// A legal page's text, or the sample research report, is loaded first, so the first render matches what was prerendered.
 const root = document.getElementById("app")!;
 // iOS Safari honours touch-action: manipulation (styles.css) only for a tap on something that responds to clicks, so
 // tapping twice on plain text still zoomed. On #app because WebKit does not count a listener on <body> or higher.
@@ -26,7 +27,7 @@ const path = normalizePath(rest);
 // language's prerendered home, so nothing here renders first
 const home = homeRedirect(location.pathname);
 if (home) location.replace(home + location.search + location.hash);
-else preloadLegal(locale, path).finally(() => {
+else Promise.all([preloadLegal(locale, path), preloadResearchSample(locale, path)]).finally(() => {
   if (root.dataset.path === location.pathname) return hydrate(<App />, root);
   root.textContent = "";
   render(<App />, root);
