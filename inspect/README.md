@@ -99,7 +99,7 @@ DNS 查詢另外看兩種狀況，系統與私有網路的名稱照上方的規�
 
 研究檢測讓維護者判讀名單以外的異常（規劃見 toomore/anoni-net-ws#535）。維護者判讀之後寫給使用者的報告，內容與寫法見 `tools/research/REPORT.md`。標成研究檢測的裝置，每份封包分析完、刪除之前，另外取出那台裝置雙向的封包（照節點截斷後的樣子）與 Zeek 對它的紀錄，壓縮之後用維護者的公鑰加密，寫進 `research/<ID>/`。主機上只有密文，加密前的內容只在分析當下的記憶體裡。一般檢測的報告照常產生。
 
-在隱私權政策與同意頁改好之前，研究檢測只用在維護者自己的裝置。
+使用者在檢測頁選擇研究檢測並同意（規劃見 toomore/anoni-net-ws#559），入口網站的設定 `research_open` 打開、`research_slots` 還有名額時才接受，預設關閉。開始之前入口網站先看 `status` 的 `research`，金鑰或 age 有問題時不接受。
 
 - 公鑰在 `/etc/vessel-inspect.env` 的 `VESSEL_INSPECT_RESEARCH_KEYS`，多把之間用空白分隔。新的是 age 的後量子公鑰（`age1pq1` 開頭），舊的是 32 bytes 原始 X25519 公鑰的 base64。全部的公鑰要是同一種，混用、沒有設定或其中一把格式不對時，不產生研究資料，也不能開始研究檢測，原因印在 stderr
 - 後量子公鑰：同一份壓縮過的內容用 age 一次加密給全部的公鑰，寫成 `<封包>.pcap.age` 與 `<封包>.logs.age`。age 找不到或版本低於 1.3.0 時不寫入，也不能開始研究檢測
@@ -109,7 +109,14 @@ DNS 查詢另外看兩種狀況，系統與私有網路的名稱照上方的規�
 - `research/<ID>/meta.json` 是明文，只有城市、通道位址、結束時間與刪除時間（結束後 `RESEARCH_DAYS`，30 天），`purge` 依它刪除，不需要入口網站。內容不完整的 meta 不影響其他研究檢測與 `purge`，資料夾放滿一天後刪除
 - 封包裡沒有這台裝置的那幾份不留下檔案，同一份封包重新分析時覆蓋原本的檔案。研究資料寫入失敗只印出錯誤，不影響一般檢測，封包照常刪除
 
-第一步還沒有接上入口網站，在分析主機上手動操作，順序是先從入口網站開始檢測、在裝置上確認，再標記：
+入口網站經 `inspect-remote` 呼叫 `research-start`、`research-stop` 與 `research-delete`：
+
+- 裝置確認之後，先 `clear` 再 `research-start`，研究 ID 當下存進資料庫，之後才請節點開始複製，不會有沒標記到的封包。節點開始失敗時，下一次重試會先刪掉上一次的 ID 再重新標記
+- 到期結束時，最後一份封包分析完、產生報告之後 `research-stop`，再 `clear`。資料留到期限，報告也保存 30 天
+- 在預定的日期之前結束時，入口網站當下排進刪除，worker 下一次執行時 `research-delete`，報告照一般檢測保存 7 天
+- 資料庫裡那次檢測被刪除時（使用者刪除報告、刪除裝置或帳號、新的檢測取代、報告到期），trigger 把研究 ID 排進 `research_deletions`，worker 呼叫 `research-delete`，失敗的下次再試
+
+手動操作用在維護者自己的裝置測試，或入口網站沒有接上時，順序是先從入口網站開始檢測、在裝置上確認，再標記：
 
 ```bash
 set -a; . /etc/vessel-inspect.env; set +a   # 公鑰與資料目錄，跟計時器執行時相同
@@ -119,7 +126,7 @@ python3 -I /opt/vessel-inspect-app/analyze.py research stop --id <ID>    # 停�
 python3 -I /opt/vessel-inspect-app/analyze.py research delete --id <ID>  # 停止並刪除
 ```
 
-使用者提早結束檢測時，研究資料要一起刪除。入口網站目前分不出提早結束與到期結束，要等研究檢測接上入口網站時處理，在那之前手動執行 `research delete`。
+手動標記的研究檢測，入口網站不知道它的 ID，使用者提早結束時要手動執行 `research delete`。
 
 維護者的鑰匙與解密用 `tools/research/research.py`，在維護者自己的電腦上執行，需要 age 1.4.0（`age` 與 `age-keygen`），解開舊的 `.sealed` 另外需要 `cryptography`：
 

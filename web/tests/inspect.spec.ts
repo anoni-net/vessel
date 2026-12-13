@@ -20,7 +20,9 @@ const URL_NEW = "https://confirm.vessel.anoni.net/c/NEWCODEABCDEFGHJ";
 
 type Sent = { method: string; body: unknown };
 
-async function backend(page: Page, inspection: object, opts: { me?: object; postError?: string; after?: object; renewed?: object | "expired" } = {}) {
+async function backend(page: Page, inspection: object, opts: {
+  me?: object; postError?: string; postStatus?: number; after?: object; renewed?: object | "expired";
+} = {}) {
   const sent: Sent[] = [];
   let current = inspection;
   await page.route("**/api/**", (route) => {
@@ -39,7 +41,7 @@ async function backend(page: Page, inspection: object, opts: { me?: object; post
     if (path.endsWith("/inspection")) {
       if (req.method() !== "GET") {
         sent.push({ method: req.method(), body: req.postData() ? req.postDataJSON() : null });
-        if (opts.postError) return json({ error: opts.postError }, 503);
+        if (opts.postError) return json({ error: opts.postError }, opts.postStatus ?? 503);
         if (opts.after) current = opts.after;
         return json(req.method() === "POST" ? { code: "ABCDEFGHJKLMNPQR", url: URL_, minutes: 30 } : { ok: true });
       }
@@ -1524,4 +1526,130 @@ test.describe("on a wide screen", () => {
     }
     expect(await sideways(page)).toBe(0);
   });
+});
+
+// research inspections (toomore/anoni-net-ws#559)
+const RESEARCH = { ...BASE, research_open: true, research_consent_version: "2026-12-13r", research_report_days: 30, research_account_days: 14 };
+
+test("research is not offered while it is closed", async ({ page }) => {
+  await backend(page, { ...BASE, status: "none", research_open: false });
+  await goto(page);
+  await expect(page.getByTestId("inspect-consent")).toBeVisible();
+  await expect(page.getByTestId("inspect-kind")).toHaveCount(0);
+});
+
+test("research is a choice of its own, with what is kept and who reads it, and its own consent", async ({ page }) => {
+  const sent = await backend(page, { ...RESEARCH, status: "none" }, { after: { ...RESEARCH, status: "confirming", research: true } });
+  await goto(page);
+  // the ordinary one is chosen to begin with, and says nothing of research
+  await expect(page.getByTestId("inspect-kind-normal")).toBeChecked();
+  await expect(page.getByTestId("inspect-research")).toHaveCount(0);
+  await page.getByTestId("inspect-agree").check();
+  await page.getByTestId("inspect-kind-research").check();
+  // a new choice is a new consent
+  await expect(page.getByTestId("inspect-agree")).not.toBeChecked();
+  const terms = page.getByTestId("inspect-research");
+  await expect(terms).toContainText("Claude");
+  await expect(terms).toContainText("Anthropic");
+  await expect(terms).toContainText("30 天");
+  await expect(terms).toContainText("會被保存，我們會讀到");
+  await expect(terms).toContainText("14 天以上");
+  // what the ordinary consent says of deleting at once is not said for research
+  await expect(page.getByTestId("inspect-consent")).not.toContainText("分析完立刻刪除。留下的只有");
+  await page.getByTestId("inspect-agree").check();
+  await page.getByRole("button", { name: "同意並開始" }).click();
+  await expect(page.getByTestId("inspect-url")).toHaveAttribute("href", URL_);
+  const body = sent[0].body as { consent_version: string; research?: boolean };
+  expect(body.consent_version).toBe("2026-12-13r");
+  expect(body.research).toBe(true);
+  await expect(page.getByTestId("inspect-research-note")).toBeVisible();
+});
+
+test("the ordinary choice sends the ordinary consent", async ({ page }) => {
+  const sent = await backend(page, { ...RESEARCH, status: "none" }, { after: { ...RESEARCH, status: "confirming" } });
+  await goto(page);
+  await page.getByTestId("inspect-agree").check();
+  await page.getByRole("button", { name: "同意並開始" }).click();
+  await expect(page.getByTestId("inspect-url")).toBeVisible();
+  const body = sent[0].body as { consent_version: string; research?: boolean };
+  expect(body.consent_version).toBe("2026-11-09");
+  expect(body.research).toBeUndefined();
+});
+
+test("a research inspection that cannot start says why", async ({ page }) => {
+  await backend(page, { ...RESEARCH, status: "none" }, { postError: "research_full", postStatus: 409 });
+  await goto(page);
+  await page.getByTestId("inspect-kind-research").check();
+  await page.getByTestId("inspect-agree").check();
+  await page.getByRole("button", { name: "同意並開始" }).click();
+  await expect(page.locator("#inspect-error")).toHaveText("研究檢測的名額已滿，可以改用一般檢測。");
+  // the choice and the consent are still there, to pick the ordinary one
+  await expect(page.getByTestId("inspect-kind-research")).toBeChecked();
+});
+
+test("ending a research inspection early says what was kept is deleted", async ({ page }) => {
+  const ends = new Date(Date.now() + 3 * 86400_000).toISOString();
+  const started = new Date(Date.now() - 4 * 86400_000).toISOString();
+  const sent = await backend(page, { ...RESEARCH, status: "active", research: true, started_at: started, ends_at: ends },
+    { after: { ...RESEARCH, status: "ending", research: true, research_early: true } });
+  await goto(page);
+  await expect(page.getByTestId("inspect-research-note")).toContainText("立刻刪除");
+  let asked = "";
+  page.once("dialog", (d) => { asked = d.message(); void d.accept(); });
+  await page.getByRole("button", { name: "提早結束" }).click();
+  await expect.poll(() => sent.some((x) => x.method === "DELETE")).toBe(true);
+  expect(asked).toContain("保存的封包與紀錄會立刻刪除");
+  expect(asked).toContain("7 天");
+});
+
+test("an ended research inspection says where the research report will be, and deleting says what goes with it", async ({ page }) => {
+  const until = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+  await withKey(page);
+  const sent = await backend(page, { ...RESEARCH, status: "ended", research: true, research_early: false, report: SEALED, report_until: until,
+    started_at: WEEK_START, ends_at: WEEK_START, stopped_at: WEEK_START }, { after: { ...RESEARCH, status: "none" } });
+  await goto(page);
+  await expect(page.getByTestId("inspect-research-note")).toContainText("研究報告完成後會放在這一頁");
+  await page.getByTestId("inspect-new").click();
+  await expect(page.getByTestId("inspect-replace")).toContainText("研究檢測保存的資料與研究報告會立刻刪除");
+  await page.getByTestId("inspect-again-back").click();
+  let asked = "";
+  page.once("dialog", (d) => { asked = d.message(); void d.accept(); });
+  await page.getByRole("button", { name: "現在刪除報告" }).click();
+  await expect.poll(() => sent.some((x) => x.method === "DELETE")).toBe(true);
+  expect(asked).toContain("研究檢測保存的資料與研究報告也會一起刪除");
+});
+
+test("a research inspection ended early says the data is gone, and deleting it says nothing of research", async ({ page }) => {
+  const until = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
+  await withKey(page);
+  await backend(page, { ...RESEARCH, status: "ended", research: true, research_early: true, report: SEALED, report_until: until,
+    started_at: WEEK_START, ends_at: WEEK_START, stopped_at: WEEK_START });
+  await goto(page);
+  await expect(page.getByTestId("inspect-research-note")).toContainText("已經刪除");
+  let asked = "";
+  page.once("dialog", (d) => { asked = d.message(); void d.dismiss(); });
+  await page.getByRole("button", { name: "現在刪除報告" }).click();
+  await expect.poll(() => asked).not.toBe("");
+  expect(asked).not.toContain("研究");
+});
+
+test("the two kinds are compared under the choice, folded until asked for", async ({ page }) => {
+  await backend(page, { ...RESEARCH, status: "none" });
+  await goto(page);
+  const compare = page.getByTestId("inspect-compare");
+  await expect(compare.locator("table")).toBeHidden();
+  await compare.locator("summary").click();
+  const table = compare.getByRole("table");
+  await expect(table.getByRole("columnheader")).toHaveText(["項目", "一般檢測", "研究檢測（試行募集中）"]);
+  await expect(table.getByRole("row")).toHaveCount(7);
+  await expect(table).toContainText("分析完立刻刪除");
+  await expect(table).toContainText("保存 30 天");
+  await expect(table).toContainText("14 天以上");
+});
+
+test("closed to research, there is nothing to compare", async ({ page }) => {
+  await backend(page, { ...BASE, status: "none" });
+  await goto(page);
+  await expect(page.getByTestId("inspect-consent")).toBeVisible();
+  await expect(page.getByTestId("inspect-compare")).toHaveCount(0);
 });

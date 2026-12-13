@@ -94,6 +94,7 @@ worker 停擺時容器與 API 照樣是健康的，2026-10-27 就有一個多小
 - 某個節點探測的統計超過 3 小時沒有新的一筆（節點上的 `vessel-probe-watch.timer` 停了，或節點的 `awgctl-remote` 還沒有 `probe --csv`，見下方的「節點被探測的數字」）
 - 有節點工作排隊超過 15 分鐘
 - 有裝置在檢測時，分析主機比對用的名單超過 24 小時沒有更新（分析主機上的 `vessel-inspect-lists.timer` 停了或下載失敗，見 `inspect/README.md` 的「名單的更新」）
+- 有裝置在檢測時，分析主機的磁碟用到 80% 以上（`DISK_FULL`）。研究檢測的資料在結束後保存 30 天，先暫停新的研究檢測（`settings research_open false`），再用 `analyze.py research list` 看各自的大小
 - 後端沒有回應
 
 節點打不開的網站另外比對，跟服務狀態頁一樣，只算某個節點打不開、其他節點打得開的網站。有網站新打不開或恢復時，推一則一般優先的通知，列出變化的網站。上一次的清單記在 `VESSEL_REACH_STATE`（預設 `~/.cache/vessel-reach.state`），第一次執行只記下清單，不推播。

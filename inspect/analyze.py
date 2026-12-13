@@ -1010,6 +1010,21 @@ def research_pq(keys):
     return bool(keys) and PQ_KEY.fullmatch(keys[0][1]) is not None
 
 
+def research_ready():
+    """Whether a research inspection can start here: keys set, and age new enough for post-quantum ones. The portal
+    asks before it offers one, so that a host without keys turns the person away at the start, not after the device
+    confirmed it."""
+    keys = research_keys()
+    if not keys:
+        return False
+    if research_pq(keys):
+        try:
+            age_command()
+        except AgeError:
+            return False
+    return True
+
+
 RESEARCH_ID = re.compile(r"[0-9a-f]{16}")
 
 
@@ -1183,7 +1198,7 @@ def status():
     return {"last_batch": stamp.stat().st_mtime if stamp.exists() else None, "disk_used": usage.used / usage.total,
             "waiting": sum(1 for _ in (HOME / "spool").glob("*/*.pcap")),
             "connected": connected.read_text().split() if connected.exists() else [],
-            "lists_at": lists_at()}
+            "lists_at": lists_at(), "research": research_ready()}
 
 
 def spyware_sources(index):

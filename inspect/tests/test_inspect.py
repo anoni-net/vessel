@@ -1256,6 +1256,20 @@ class InspectRemote(unittest.TestCase):
                 if allowed:
                     self.assertEqual(done.stdout.split(), ["ran", cmd, "--node", "sg", "--address", "10.8.1.3", "--seal", key])
 
+    def test_research(self):
+        rid = "0123456789abcdef"
+        for command, args in ((f"research-start sg 10.8.1.3 2027-01-11",
+                               ["research", "start", "--node", "sg", "--address", "10.8.1.3", "--until", "2027-01-11"]),
+                              (f"research-stop {rid}", ["research", "stop", "--id", rid]),
+                              (f"research-delete {rid}", ["research", "delete", "--id", rid])):
+            done = self.run_remote(command)
+            self.assertEqual((done.returncode, done.stdout.split()), (0, ["ran", *args]), done.stderr)
+        for command in ("research-start sg 10.8.1.3 tomorrow", "research-start sg 10.8.2.3 2027-01-11",
+                        "research-start sg 10.8.1.3 2027-01-11 x", "research-start ;ls 10.8.1.3 2027-01-11",
+                        f"research-stop {rid.upper()}", f"research-stop {rid}0", "research-delete ../x",
+                        "research-delete", "research list"):
+            self.assertNotEqual(self.run_remote(command).returncode, 0, command)
+
     @needs_age
     def test_a_real_key(self):
         _, public = age_keypair()

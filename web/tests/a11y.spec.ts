@@ -331,6 +331,16 @@ const INSPECT: Record<string, InspectState> = {
   loading: { inspection: "hang", ready: 'main [aria-busy="true"]' },
   "could not load": { inspection: "error", ready: '[role="alert"]' },
   consent: { inspection: { ...INSPECT_BASE, status: "none" }, ready: '[data-testid="inspect-consent"]' },
+  // research open (toomore/anoni-net-ws#559): the choice of kind, and what research keeps and who reads it
+  "consent, research chosen": {
+    inspection: { ...INSPECT_BASE, status: "none", research_open: true, research_consent_version: "2026-12-13r", research_report_days: 30 },
+    ready: '[data-testid="inspect-kind"]',
+    act: async (page) => {
+      await page.getByTestId("inspect-kind-research").check();
+      await page.getByTestId("inspect-compare").locator("summary").click();
+    },
+  },
+  "research report": { inspection: { ...ENDED, research: true, research_early: false, report: seal(FULL_REPORT) }, kept: { key: KEY }, ready: '[data-testid="inspect-research-note"]' },
   waiting: { inspection: { ...INSPECT_BASE, status: "confirming", confirm_seconds: 1800 }, kept: { key: KEY, url: LINK, minutes: 30 }, ready: '[data-testid="inspect-url"]' },
   "link about to run out": { inspection: { ...INSPECT_BASE, status: "confirming", confirm_seconds: 200 }, kept: { key: KEY, url: LINK, minutes: 30 }, ready: '[data-testid="inspect-soon"]' },
   "link not here": { inspection: { ...INSPECT_BASE, status: "confirming", confirm_seconds: 1800 }, ready: '[data-testid="inspect-lost"]' },

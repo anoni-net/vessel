@@ -111,6 +111,8 @@ REACH_STALE = 3 * 3600
 STREAM_STALE = 900  # 秒，worker 每 5 分鐘確認一次，節點斷線後 15 秒內會重連
 # 分析主機每 6 小時下載一次比對用的名單（inspect/systemd/vessel-inspect-lists.timer），一天沒有更新代表連續失敗
 LISTS_STALE = 24 * 3600
+# 分析主機的磁碟用到這個比例就推播。研究檢測的資料在結束後保存 30 天，一台一週約 0.5 到 3 GB，額度用滿的最多約 9 GB
+DISK_FULL = 0.8
 
 
 def evaluate(data: dict) -> tuple[str, list[str]]:
@@ -143,6 +145,10 @@ def evaluate(data: dict) -> tuple[str, list[str]]:
         # a list that was never downloaded is recorded as 1970
         how = "有名單還沒下載過" if lists > 20 * 365 * 86400 else f"最舊的一份 {lists // 3600} 小時沒有更新"
         lines.append(f"- 分析主機比對用的名單：{how}，檢測中的裝置是跟舊名單比對的")
+    disk = data.get("analysis_disk")
+    if disk is not None and disk >= DISK_FULL:
+        problems.append("disk")
+        lines.append(f"- 分析主機的磁碟用了 {disk:.0%}，滿了之後檢測複製的封包與研究檢測的資料都寫不進去")
     for region, age in sorted(data.get("stream_age", {}).items()):
         if age is None or age > STREAM_STALE:
             problems.append(f"stream:{region}")
@@ -170,6 +176,9 @@ def check(data: dict | str) -> tuple[str, str]:
         return state, "worker、各節點的用量讀取與網站自測都正常。"
     if "worker" in state:
         hint = "worker 停了或連不上資料庫：sudo docker compose logs --tail 50 worker，必要時 restart worker。"
+    elif state == "disk":
+        hint = ("在分析主機上看 du -sh /var/lib/vessel-inspect/*，研究檢測的資料用 analyze.py research list 看各自的大小。"
+                "先暫停新的研究檢測（settings research_open false），再決定要不要加大磁碟。")
     elif state == "lists":
         hint = "在分析主機上看 systemctl status vessel-inspect-lists.timer vessel-inspect-lists.service，手動更新用 analyze.py update-lists。"
     elif "usage:" in state or "jobs" in state:

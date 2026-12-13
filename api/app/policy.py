@@ -35,6 +35,19 @@ INSPECT_CONFIRM_HOST = "confirm.vessel.anoni.net"
 # A change to what the leaders see changes this, the group consent page (pages/inspect.tsx) and the privacy policy.
 GROUP_INSPECT_CONSENT_VERSION = "2026-11-10g"
 GROUP_INSPECT_REQUEST_DAYS = 7  # a leader's request waits this long for the member, and a no stays on the page as long
+# A research inspection (toomore/anoni-net-ws#535, #559): the person turns it on from the device page, and the analysis
+# host keeps that device's packets and Zeek's logs sealed to the maintainers' keys for a closer reading. Its own consent:
+# a change to what is kept or who reads it changes this, the research consent page (pages/inspect.tsx) and the privacy
+# policy. Offered only while `settings research_open` is true and `research_slots` has places left.
+RESEARCH_CONSENT_VERSION = "2026-12-13r"
+RESEARCH_REPORT_DAYS = 30     # its report is kept this long after the end, and the analysis host keeps the data as long;
+                              # one ended early keeps its report INSPECT_REPORT_DAYS, its data deleted at once
+RESEARCH_AT_ONCE = 10         # research inspections waiting for the device or running at once. The analysis host keeps
+                              # each one's data for RESEARCH_REPORT_DAYS after the end, so its disk holds about all of the
+                              # `research_slots` whatever this is; deploy/health_warn.py warns when the disk fills
+# an account this old at least, and a device that has connected before: a research inspection is not for an account made
+# on the spot to have someone else's phone copied
+RESEARCH_ACCOUNT_DAYS = 14
 GROUP_CLOSE_DAYS = 30        # how long a closing group goes on, unless the maintainer gives another day
 GROUP_MESSAGES = 5           # announcements a group's leaders can have up at once (app/groups.py)
 GROUP_MESSAGE_DAYS = 30      # and how long each stays in the members' inboxes

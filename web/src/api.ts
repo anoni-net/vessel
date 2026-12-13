@@ -292,6 +292,17 @@ export interface Inspection {
   group?: boolean;
   /** the consent for a leader's request, which also says what the leaders see */
   group_consent_version?: string;
+  /** research inspections are offered now (toomore/anoni-net-ws#559); places and the rest are checked on starting */
+  research_open?: boolean;
+  research_consent_version?: string;
+  /** how long a research inspection's report and data are kept after its end */
+  research_report_days?: number;
+  /** how old an account must be for a research inspection */
+  research_account_days?: number;
+  /** this inspection is a research one */
+  research?: boolean;
+  /** a research one turned off before its end: what was kept is deleted, and there is no research report */
+  research_early?: boolean;
 }
 
 /** The node's answer: every config field except the private key and the preshared key. */
@@ -420,7 +431,7 @@ export const api = {
     }),
   deleteDevice: (id: string) => call("DELETE", `/devices/${encodeURIComponent(id)}`),
   inspection: (id: string) => call<Inspection>("GET", `/devices/${encodeURIComponent(id)}/inspection`).then((r) => r.data),
-  startInspection: (id: string, body: { consent_version: string; public_key: string; group?: boolean }) =>
+  startInspection: (id: string, body: { consent_version: string; public_key: string; group?: boolean; research?: boolean }) =>
     call<{ code: string; url: string; minutes: number }>("POST", `/devices/${encodeURIComponent(id)}/inspection`, body).then((r) => r.data),
   stopInspection: (id: string) => call("DELETE", `/devices/${encodeURIComponent(id)}/inspection`),
   /** says no to a leader's request; using Vessel goes on as before */
