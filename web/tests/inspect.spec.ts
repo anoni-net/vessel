@@ -1550,6 +1550,7 @@ test("research is a choice of its own, with what is kept and who reads it, and i
   await expect(page.getByTestId("inspect-agree")).not.toBeChecked();
   const terms = page.getByTestId("inspect-research");
   await expect(terms).toContainText("Claude");
+  await expect(terms.getByTestId("inspect-research-sample")).toHaveAttribute("href", "/sample-report/research/");
   await expect(terms).toContainText("Anthropic");
   await expect(terms).toContainText("30 天");
   await expect(terms).toContainText("會被保存，我們會讀到");

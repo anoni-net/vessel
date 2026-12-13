@@ -553,6 +553,7 @@ function ResearchTerms({ state, grouped }: { state: Inspection; grouped: boolean
   return (
     <div class="stack inspect-wide" data-testid="inspect-research">
       <p>{fmt(t["inspect.research.intro"], { days: state.days })}</p>
+      <p><a href={href("/sample-report/research/")} target="_blank" rel="noopener" data-testid="inspect-research-sample">{t["inspect.research.sampleLink"]}</a></p>
       <div class="inspect-pair inspect-wide">
         <div class="card card--flat stack">
           <h2>{t["inspect.research.collect.title"]}</h2>
