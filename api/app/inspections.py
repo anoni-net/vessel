@@ -221,7 +221,7 @@ def read(device_id: str, account_id: Account, conn: Conn) -> dict:
             "requested": bool(asked and asked[0] == "requested"), "group": bool(asked and asked[0] == "started"),
             # offered on the page only while it is open; places and the rest are checked when it is asked for
             "research_open": research_open(conn), "research_consent_version": policy.RESEARCH_CONSENT_VERSION,
-            "research_report_days": policy.RESEARCH_REPORT_DAYS}
+            "research_report_days": policy.RESEARCH_REPORT_DAYS, "research_account_days": policy.RESEARCH_ACCOUNT_DAYS}
     # a link past its time confirms nothing, even before the worker deletes it
     if row is None or (row[0] == "confirming" and row[8] <= 0):
         return {**base, "status": "none"}
@@ -335,10 +335,10 @@ def finish(conn, analysis) -> None:
     what it has received; once that has been analysed the report is sealed and the results cleared. Clearing any sooner
     would leave the last packets out of the report, and the next analysis would bring their results back."""
     node = get_node()
-    for device_id, region, host, address, key, stopped, settled, flushed, overdue, research, rid in conn.execute(
+    for device_id, region, host, address, key, stopped, settled, flushed, overdue, research, rid, early in conn.execute(
         "SELECT d.id, r.id, r.node_host, d.tunnel_address, i.public_key, i.stopped_at IS NOT NULL, "
         "i.stopped_at < now() - make_interval(secs => %s), i.flushed_at IS NOT NULL, "
-        "i.flushed_at < now() - make_interval(mins => %s), i.research, i.research_id "
+        "i.flushed_at < now() - make_interval(mins => %s), i.research, i.research_id, i.research_early "
         "FROM device_inspections i JOIN devices d ON d.id = i.device_id JOIN regions r ON r.id = d.region_id "
         "WHERE i.status = 'ending' OR (i.status = 'active' AND i.ends_at <= now())",
         (SETTLE_SECONDS, DRAIN_MINUTES),
@@ -363,7 +363,9 @@ def finish(conn, analysis) -> None:
                 analysis.clear(region, address)
                 conn.execute(
                     "UPDATE device_inspections SET status = 'ended', report = %s, report_until = current_date + %s WHERE device_id = %s",
-                    (Jsonb(report), policy.RESEARCH_REPORT_DAYS if research else policy.INSPECT_REPORT_DAYS, device_id),
+                    # one ended early has no research report to wait for: its report is kept as an ordinary one's
+                    (Jsonb(report), policy.RESEARCH_REPORT_DAYS if research and not early else policy.INSPECT_REPORT_DAYS,
+                     device_id),
                 )
         except NodeError:
             # the node's own end time has stopped it either way; the next tick tries this step again

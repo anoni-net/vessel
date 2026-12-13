@@ -695,6 +695,8 @@ def test_turning_research_off_early_deletes_what_was_kept(signed_in, node, db, r
     finish_it(db)
     after = read(signed_in, research)
     assert after["status"] == "ended" and after["research_early"] is True
+    # no research report to wait for: kept as an ordinary report is
+    assert after["report_until"] == (dt.datetime.now(dt.UTC).date() + dt.timedelta(days=policy.INSPECT_REPORT_DAYS)).isoformat()
     assert analysis.deleted == [rid] and analysis.stopped == [] and queued(db) == []
     assert db.execute("SELECT research_id FROM device_inspections").fetchone()[0] is None
 

@@ -266,6 +266,7 @@ export function Inspect() {
         : status === "none" && <Consent id={id} state={state} grouped={!!me?.group} setKept={setKept} reload={load} fail={fail} />}
       {status === "none" && saidNo && <p class="card card--tint card--flat" data-testid="inspect-declined">{t["inspect.group.declined"]}</p>}
       {status !== "none" && state.group && <p class="card card--tint card--flat small" data-testid="inspect-group-note">{t["inspect.group.note"]}</p>}
+      {status !== "none" && state.research && <ResearchNote state={state} />}
       {status === "confirming" && <Confirming id={id} state={state} local={local} setKept={setKept} reload={load} fail={fail} stop={stop} />}
       {status === "active" && <Running state={state} local={local} setKept={setKept} name={name} />}
       {status === "ending" && <p class="card card--tint card--flat">{t["inspect.ending"]}</p>}
@@ -277,6 +278,15 @@ export function Inspect() {
       {back}
     </section>
   );
+}
+
+/** Where a research inspection stands as to what was kept: running, kept with the report, or deleted when it ended early. */
+function ResearchNote({ state }: { state: Inspection }) {
+  const { t, locale } = useCtx();
+  const words = state.research_early ? t["inspect.research.noteEarly"]
+    : state.status === "ended" ? fmt(t["inspect.research.noteEnded"], { date: formatDate(locale, state.report_until!) })
+      : t["inspect.research.noteRunning"];
+  return <p class="card card--tint card--flat small" data-testid="inspect-research-note">{words}</p>;
 }
 
 /**
@@ -417,12 +427,18 @@ function Consent({ state, grouped, id, setKept, reload, fail }: {
   const { t, href } = useCtx();
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
+  // a research inspection (toomore/anoni-net-ws#559): offered only while it is open, chosen here, and its own consent
+  const [research, setResearch] = useState(false);
+  const offered = !!state.research_open;
+  const studied = offered && research;
   const start = async (e: Event) => {
     e.preventDefault();
     setBusy(true);
     try {
       const { key, publicKey } = await newKey();
-      const r = await api.startInspection(id, { consent_version: state.consent_version, public_key: publicKey });
+      const r = await api.startInspection(id, studied
+        ? { consent_version: state.research_consent_version!, public_key: publicKey, research: true }
+        : { consent_version: state.consent_version, public_key: publicKey });
       setKept({ key, url: r.url, minutes: r.minutes });
       await reload();
     } catch (x) {
@@ -432,11 +448,30 @@ function Consent({ state, grouped, id, setKept, reload, fail }: {
     }
   };
   const items = (["names", "where", "size", "packets", "plain"] as const).map((k) => t[`inspect.collect.${k}`]);
+  // a new choice is a new consent: what was ticked for the other one does not carry over
+  const choose = (next: boolean) => {
+    setResearch(next);
+    setSure(false);
+  };
   return (
     <form class="stack inspect-wide" onSubmit={start} data-testid="inspect-consent">
       <p>{fmt(t["inspect.intro"], { days: state.days })}</p>
       <p><a href={href("/sample-report/")} target="_blank" rel="noopener" data-testid="inspect-sample">{t["inspect.sampleLink"]}</a></p>
-      {/* side by side on a wide screen: what is collected, then how it is handled, read left to right */}
+      {offered && (
+        <fieldset class="card card--flat stack inspect-kind" data-testid="inspect-kind">
+          <legend>{t["inspect.research.legend"]}</legend>
+          <label class="check">
+            <input type="radio" name="inspect-kind" checked={!research} onChange={() => choose(false)} data-testid="inspect-kind-normal" />
+            <span><strong>{t["inspect.research.normal"]}</strong><br /><span class="small muted">{t["inspect.research.normalHint"]}</span></span>
+          </label>
+          <label class="check">
+            <input type="radio" name="inspect-kind" checked={research} onChange={() => choose(true)} data-testid="inspect-kind-research" />
+            <span><strong>{t["inspect.research.research"]}</strong><br />
+              <span class="small muted">{fmt(t["inspect.research.researchHint"], { days: state.research_report_days ?? 30 })}</span></span>
+          </label>
+        </fieldset>
+      )}
+      {studied ? <ResearchTerms state={state} grouped={grouped} /> : (
       <div class="inspect-pair inspect-wide">
         <div class="card card--flat stack">
           <h2>{t["inspect.collect.title"]}</h2>
@@ -456,14 +491,51 @@ function Consent({ state, grouped, id, setKept, reload, fail }: {
           <p class="small"><a href={href("/privacy/#inspection")}>{t["inspect.handling.more"]}</a></p>
         </div>
       </div>
+      )}
       <label class="check">
         <input type="checkbox" checked={sure} onChange={(e) => setSure(e.currentTarget.checked)} data-testid="inspect-agree" />
-        {t["inspect.agree"]}
+        {t[studied ? "inspect.research.agree" : "inspect.agree"]}
       </label>
       <button class="nb-button nb-button--primary" type="submit" disabled={!sure || busy} aria-busy={busy}>
         {busy && <Spin />}{t["inspect.start"]}
       </button>
     </form>
+  );
+}
+
+/**
+ * What a research inspection collects and who reads it, in place of the ordinary consent's two cards: most of what those
+ * say about deleting at once and nobody reading is not so here.
+ */
+function ResearchTerms({ state, grouped }: { state: Inspection; grouped: boolean }) {
+  const { t, href } = useCtx();
+  const days = state.research_report_days ?? 30;
+  const items = (["all", "packets", "sealed", "plain"] as const).map((k) => t[`inspect.research.collect.${k}`]);
+  return (
+    <div class="stack inspect-wide" data-testid="inspect-research">
+      <p>{fmt(t["inspect.research.intro"], { days: state.days })}</p>
+      <div class="inspect-pair inspect-wide">
+        <div class="card card--flat stack">
+          <h2>{t["inspect.research.collect.title"]}</h2>
+          <ul class="inspect-list">{items.map((x) => <li>{x}</li>)}</ul>
+          <p class="muted small">{t["inspect.research.collect.not"]}</p>
+        </div>
+        <div class="card card--flat stack">
+          <h2>{t["inspect.handling.title"]}</h2>
+          <dl class="spec small">
+            <dt>{t["inspect.handling.who"]}</dt><dd>{t["inspect.handling.whoValue"]}</dd>
+            <dt>{t["inspect.handling.where"]}</dt><dd>{t["inspect.handling.whereValue"]}</dd>
+            <dt>{t["inspect.research.kept"]}</dt><dd>{fmt(t["inspect.research.keptValue"], { days })}</dd>
+            <dt>{t["inspect.research.readers"]}</dt><dd>{t["inspect.research.readersValue"]}</dd>
+            <dt>{t["inspect.handling.report"]}</dt><dd>{fmt(t["inspect.research.reportValue"], { days })}</dd>
+            <dt>{t["inspect.handling.stop"]}</dt><dd>{fmt(t["inspect.research.stopValue"], { days: state.report_days })}</dd>
+          </dl>
+          {grouped && <p class="small" data-testid="inspect-group">{t["inspect.handling.group"]}</p>}
+          <p class="small"><a href={href("/privacy/#research")}>{t["inspect.handling.more"]}</a></p>
+        </div>
+      </div>
+      <p class="card card--tint card--flat small" data-testid="inspect-research-who">{fmt(t["inspect.research.who"], { days: state.research_account_days ?? 14 })}</p>
+    </div>
   );
 }
 
@@ -559,7 +631,8 @@ function Confirming({ id, state, local, setKept, reload, fail, stop }: {
  */
 function RunningStatus({ state, stop }: { state: Inspection; stop: (words?: string) => Promise<void> }) {
   const { t, locale } = useCtx();
-  const end = () => window.confirm(fmt(t["inspect.endConfirm"], { days: state.report_days })) && stop();
+  // a research one: what was kept is deleted at once, and its report is kept as an ordinary one's
+  const end = () => window.confirm(fmt(t[state.research ? "inspect.research.endConfirm" : "inspect.endConfirm"], { days: state.report_days })) && stop();
   const { day } = progress(state);
   return (
     <div class="inspect-device inspect-status" data-testid="inspect-status">
@@ -597,7 +670,10 @@ function Ended({ id, state, local, setKept, name, stop, grouped, reload, fail }:
   const [own, setOwn] = useState(false);
   const [saidNo, setSaidNo] = useState(false);
   // one a leader asked for: the leaders are told it was deleted, and nothing else
-  const remove = () => window.confirm(t[state.group ? "inspect.group.deleteConfirm" : "inspect.deleteConfirm"]) && stop(t["inspect.said.deleted"]);
+  // what was kept for a research one goes with the report, and the research report with it
+  const kept = state.research && !state.research_early;
+  const remove = () => window.confirm(t[state.group ? "inspect.group.deleteConfirm" : kept ? "inspect.research.deleteConfirm" : "inspect.deleteConfirm"])
+    && stop(t["inspect.said.deleted"]);
   const open = (theirs: boolean) => {
     setOwn(!theirs);
     setSaidNo(false);
@@ -613,7 +689,8 @@ function Ended({ id, state, local, setKept, name, stop, grouped, reload, fail }:
     return (
       <div class="stack inspect-wide" data-testid="inspect-again">
         {/* a leader's request does not delete the leaders' view of this one: it is theirs again, from the new one */}
-        <p class="card card--warn card--flat" data-testid="inspect-replace">{t[state.group && !asked ? "inspect.again.group" : "inspect.again.note"]}</p>
+        <p class="card card--warn card--flat" data-testid="inspect-replace">
+          {t[state.group && !asked ? "inspect.again.group" : kept ? "inspect.research.again" : "inspect.again.note"]}</p>
         {asked
           ? <GroupConsent id={id} state={state} setKept={setKept} reload={reload} fail={fail} own={() => setOwn(true)}
               declined={() => { setAgain(false); setSaidNo(true); announce(t["inspect.group.declined"]); toHeading(); }} />
@@ -630,7 +707,7 @@ function Ended({ id, state, local, setKept, name, stop, grouped, reload, fail }:
       {saidNo && <p class="card card--tint card--flat" data-testid="inspect-declined">{t["inspect.group.declined"]}</p>}
       {state.requested && (
         <div class="card card--warn card--flat stack" data-testid="inspect-asked-again">
-          <p>{t["inspect.group.askedEnded"]}</p>
+          <p>{t[kept ? "inspect.research.askedEnded" : "inspect.group.askedEnded"]}</p>
           <button class="nb-button" type="button" onClick={() => open(true)}>{t["inspect.group.answer"]}</button>
         </div>
       )}

@@ -618,6 +618,11 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
 .nb-input--code::placeholder { font-weight: 500; letter-spacing: 0.06em; }
 .check { display: flex; gap: 12px; align-items: center; min-height: 44px; font-weight: 700; cursor: pointer; }
 .check input { width: 24px; height: 24px; margin: 0; accent-color: var(--ink); flex: none; }
+/* the kind of inspection (pages/inspect.tsx): the legend inside the card, and each choice a name over a line of what it means */
+.inspect-kind { margin: 0; min-width: 0; }
+.inspect-kind > legend { float: left; width: 100%; padding: 0; font-weight: 700; }
+.inspect-kind > legend + * { clear: both; }
+.inspect-kind .check { align-items: flex-start; font-weight: 400; }
 
 .number-box { border: var(--border); border-radius: var(--radius); background: var(--tint); padding: 20px 12px; text-align: center; }
 .number { font-family: var(--mono); color: var(--ink); font-size: clamp(22px, 6.5vw, 30px); font-weight: 600; letter-spacing: .04em; }

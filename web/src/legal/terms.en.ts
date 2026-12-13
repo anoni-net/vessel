@@ -1,7 +1,7 @@
 import type { LegalDoc } from "./types.ts";
 
 export default {
-  updated: "2026-11-10",
+  updated: "2026-12-13",
   blocks: [
     { h: "The service" },
     { p: "Vessel is a free VPN set up by the anoni.net anonymous network community and run by volunteers, made up of the portal (vessel.anoni.net) and nodes in several cities. It is in testing: no network is guaranteed to work, and the service may be interrupted. We may change the allowance, nodes and features, or end the service, and will try to announce changes in advance." },
@@ -18,6 +18,7 @@ export default {
         "Send spam or large volumes of unsolicited messages",
         "Spread malware or host phishing sites",
         "Use BitTorrent or other P2P file sharing during the test",
+        "Turn on a device inspection or research inspection on a device someone else uses without their knowledge",
       ],
     },
     { p: "Nodes block outgoing TCP port 25, so mail cannot be sent straight to a mail server." },
