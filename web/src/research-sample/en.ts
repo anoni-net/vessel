@@ -143,19 +143,5 @@ export default {
         ],
       },
     },
-
-    { h: "The full list of connections", id: "list" },
-    { p: "1,140 rows, in `destinations.csv`, which opens in a spreadsheet. Each row is a destination:" },
-    {
-      ul: [
-        "`destination`: the destination's name, or its IP address where it has none",
-        "`connections`: how many connections",
-        "`up_bytes`, `down_bytes`: bytes uploaded and downloaded",
-        "`first_utc`, `last_utc`: the first and last connection (UTC; add 8 hours for Taiwan time)",
-        "`hours`: how many hours had connections",
-        "`ports`: the protocols and ports used",
-      ],
-    },
-    { p: "This report and the list record everywhere this phone went for 7 days. Kept on a computer or phone someone else also uses, or in a shared cloud folder, they can be read by others too. If that worries you, read them without downloading, or keep them somewhere only you can open." },
   ],
 } satisfies ResearchReport;

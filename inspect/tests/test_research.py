@@ -447,5 +447,111 @@ class Keygen(unittest.TestCase):
             self.assertFalse(path.exists())
 
 
+REPORT = {"device": "a phone", "period": "a week", "read_on": "a day", "verdict": {"kind": "check", "label": "to check"},
+          "blocks": [{"h": "Conclusion", "id": "conclusion"}, {"p": "`a.example` is **fine**"},
+                     {"table": {"head": ["what", "how much"], "rows": [["video", "5 GB"]]}},
+                     {"item": {"title": "t", "happened": "h", "means": "m", "todo": ["one", "two"], "tech": "x"}},
+                     {"item": {"title": "t", "happened": "h", "means": "m", "before": "b", "todo": "one", "tech": "x"}}]}
+
+
+def run(*argv):
+    out = io.StringIO()
+    with mock.patch.object(sys, "argv", ["research.py", *argv]), redirect_stderr(io.StringIO()) as err, \
+            mock.patch.object(sys, "stdout", out):
+        research.main()
+    return out.getvalue(), err.getvalue()
+
+
+class ResearchReportTool(unittest.TestCase):
+    """A research report as the maintainers write it: checked to have the page's shape, sealed to the person's key, and
+    what `open` wrote deleted after."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+        self.report = self.dir / "report.json"
+        self.report.write_text(json.dumps(REPORT, ensure_ascii=False))
+
+    def test_check_takes_the_shape_the_page_draws(self):
+        self.assertIn("1 sections, 2 findings", run("check", "--in", str(self.report))[1])
+        for bad, said in [
+            ({**REPORT, "extra": 1}, "keys"),
+            ({**REPORT, "verdict": {"kind": "fine", "label": "x"}}, "verdict.kind"),
+            ({**REPORT, "blocks": [{"p": "no heading first"}]}, "blocks[0]"),
+            ({**REPORT, "blocks": [{"h": "x", "id": "Not An Id"}]}, "blocks[0].id"),
+            ({**REPORT, "blocks": [{"h": "x"}, {"table": {"head": ["a", "b"], "rows": [["1"]]}}]}, "as many cells"),
+            ({**REPORT, "blocks": [{"h": "x"}, {"html": "<b>"}]}, "one of h, p, ul, table, item"),
+            ({**REPORT, "blocks": [{"h": "x"}, {"p": "x" * 9000}]}, "text of up to"),
+            ({**REPORT, "blocks": [{"h": "x"}, {"item": {**REPORT["blocks"][-1]["item"], "before": 1}}]}, "item.before"),
+        ]:
+            self.report.write_text(json.dumps(bad))
+            with self.assertRaises(SystemExit) as caught:
+                run("check", "--in", str(self.report))
+            self.assertIn(said, str(caught.exception))
+
+    def test_sealed_to_an_x25519_key_it_opens_as_a_research_report_only(self):
+        private, public = keypair()
+        sealed = json.loads(run("seal", "--to", public, "--in", str(self.report))[0])
+        self.assertEqual(set(sealed), {"epk", "iv", "ct"})
+        self.assertEqual(json.loads(open_x25519(private, sealed, b"vessel-research-report")), REPORT)
+        # with the info of an inspection's report it does not open: one cannot pass for the other
+        with self.assertRaises(InvalidTag):
+            open_x25519(private, sealed, b"vessel-inspection-report")
+
+    @needs_age
+    def test_sealed_to_a_post_quantum_key_it_is_an_age_file_of_kind_research(self):
+        identity, public = age_keypair()
+        out = self.dir / "sealed.json"
+        run("seal", "--to", public, "--in", str(self.report), "--out", str(out))
+        sealed = json.loads(out.read_text())
+        self.assertEqual(sealed["v"], 2)
+        from test_inspect import age_open
+        self.assertEqual(json.loads(age_open(identity, base64.b64decode(sealed["age"]))), {"kind": "research", "data": REPORT})
+
+    def test_a_report_that_is_not_one_is_not_sealed(self):
+        _, public = keypair()
+        self.report.write_text(json.dumps({**REPORT, "blocks": []}))
+        with self.assertRaises(SystemExit):
+            run("seal", "--to", public, "--in", str(self.report))
+        self.report.write_text(json.dumps(REPORT))
+        with self.assertRaises(SystemExit) as caught:
+            run("seal", "--to", "not a key", "--in", str(self.report))
+        self.assertIn("not a key", str(caught.exception))
+
+    def test_done_deletes_only_a_folder_open_wrote(self):
+        opened = self.dir / "opened"
+        opened.mkdir()
+        (opened / "a.pcap").write_bytes(b"x")
+        with self.assertRaises(SystemExit):
+            run("done", "--dir", str(opened), "--also", str(self.report))
+        self.assertTrue((opened / "a.pcap").exists() and self.report.exists())
+        (opened / research.OPENED_MARK).write_text("x")
+        with self.assertRaises(SystemExit):
+            run("done", "--dir", str(opened), "--also", str(self.dir / "missing.json"))
+        self.assertTrue(opened.exists())
+        run("done", "--dir", str(opened), "--also", str(self.report))
+        self.assertFalse(opened.exists() or self.report.exists())
+
+    def test_open_marks_its_folder(self):
+        private, _ = keypair()
+        out = self.dir / "out"
+        with redirect_stderr(io.StringIO()):
+            research.open_dir(private, self.dir, out)
+        self.assertTrue((out / research.OPENED_MARK).is_file())
+
+
+def open_x25519(private, sealed, info):
+    """What the browser does with a report sealed to an X25519 key (web/src/inspection-key.ts)."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    shared = private.exchange(X25519PublicKey.from_public_bytes(base64.b64decode(sealed["epk"])))
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(shared)
+    return AESGCM(key).decrypt(base64.b64decode(sealed["iv"]), base64.b64decode(sealed["ct"]), None)
+
+
 if __name__ == "__main__":
     unittest.main()

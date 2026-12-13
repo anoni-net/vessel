@@ -153,6 +153,8 @@ TIMER_ON_TIME = 0.7     # and this share of the gaps on time makes it steady: a 
 THREAT = {"spyware", "stalkerware"}
 FLAGGED = ("spyware", "stalkerware", "malware", "cti")
 SUMMARY_INFO = b"vessel-inspection-summary"  # the HKDF info a leader's summary is sealed with
+# and a research report, sealed on the maintainer's computer (tools/research/research.py, `seal`)
+RESEARCH_REPORT_INFO = b"vessel-research-report"
 RESEARCH_INFO = b"vessel-inspection-research"  # and the one a research inspection's data is sealed with
 RESEARCH_DAYS = 30  # how long a research inspection's data is kept after its end
 # A post-quantum age recipient (ML-KEM-768 + X25519, age 1.3.0 and later): what the browsers and the maintainers make
@@ -978,7 +980,8 @@ def sealed_output(kind, data, public_key):
     if public_key.startswith("age1"):
         raise AgeError("not a post-quantum age key: only age1pq1 keys are taken")
     text = json.dumps(data, ensure_ascii=False)
-    return seal(text.encode(), public_key, SUMMARY_INFO if kind == "summary" else b"vessel-inspection-report")
+    info = {"summary": SUMMARY_INFO, "research": RESEARCH_REPORT_INFO}.get(kind, b"vessel-inspection-report")
+    return seal(text.encode(), public_key, info)
 
 
 def research_keys():
