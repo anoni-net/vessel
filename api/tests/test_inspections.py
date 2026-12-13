@@ -701,12 +701,14 @@ def test_turning_research_off_early_deletes_what_was_kept(signed_in, node, db, r
     assert db.execute("SELECT research_id FROM device_inspections").fetchone()[0] is None
 
 
-@pytest.mark.parametrize("how", ["report", "device", "expired", "replaced"])
+@pytest.mark.parametrize("how", ["report", "device", "account", "expired", "replaced"])
 def test_what_was_kept_goes_with_the_report(signed_in, node, db, research, analysis, how):
     confirm_research(signed_in, research, node, db)
     (rid,) = analysis.marks
     if how == "device":
         signed_in.delete(f"/api/devices/{research}", headers=HEADERS)
+    elif how == "account":
+        db.execute("DELETE FROM accounts")
     else:
         db.execute("UPDATE device_inspections SET ends_at = now() - interval '1 minute'")
         finish_it(db)

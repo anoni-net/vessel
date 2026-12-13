@@ -1552,7 +1552,7 @@ test("research is a choice of its own, with what is kept and who reads it, and i
   await expect(terms).toContainText("Claude");
   await expect(terms).toContainText("Anthropic");
   await expect(terms).toContainText("30 天");
-  await expect(terms).toContainText("會完整保存");
+  await expect(terms).toContainText("會被保存，我們會讀到");
   await expect(terms).toContainText("14 天以上");
   // what the ordinary consent says of deleting at once is not said for research
   await expect(page.getByTestId("inspect-consent")).not.toContainText("分析完立刻刪除。留下的只有");
@@ -1598,7 +1598,7 @@ test("ending a research inspection early says what was kept is deleted", async (
   page.once("dialog", (d) => { asked = d.message(); void d.accept(); });
   await page.getByRole("button", { name: "提早結束" }).click();
   await expect.poll(() => sent.some((x) => x.method === "DELETE")).toBe(true);
-  expect(asked).toContain("保存的完整連線資料會立刻刪除");
+  expect(asked).toContain("保存的封包與紀錄會立刻刪除");
   expect(asked).toContain("7 天");
 });
 
