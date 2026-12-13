@@ -26,6 +26,11 @@ class FakeAnalysis:
         self.summaries: list[str] = []  # the keys each summary was sealed to
         self.report_keys: list[str] = []  # the keys each report was sealed to
         self.sealed: dict = SEALED  # what the report comes back as
+        self.research = True  # whether its keys are set for research inspections
+        self.marks: dict[str, tuple] = {}  # research id: (node, address, until), while it is marked
+        self.stopped: list[str] = []
+        self.deleted: list[str] = []
+        self.research_down = False
 
     def report(self, node, address, public_key):
         if self.down:
@@ -48,7 +53,7 @@ class FakeAnalysis:
     def status(self):
         if self.down:
             raise NodeError("timeout")
-        status = {"last_batch": 1, "waiting": self.waiting, "connected": self.connected}
+        status = {"last_batch": 1, "waiting": self.waiting, "connected": self.connected, "research": self.research}
         # an analysis host from before it said how old its lists are has no "lists_at" at all
         return status if self.lists_at is False else {**status, "lists_at": self.lists_at}
 
@@ -56,6 +61,24 @@ class FakeAnalysis:
         if self.down:
             raise NodeError("timeout")
         self.flushes += 1
+
+    def research_start(self, node, address, until):
+        if self.down or self.research_down:
+            raise NodeError("timeout")
+        rid = f"{len(self.marks) + len(self.deleted) + 1:016x}"
+        self.marks[rid] = (node, address, until)
+        return rid
+
+    def research_stop(self, rid):
+        if self.down:
+            raise NodeError("timeout")
+        self.stopped.append(rid)
+
+    def research_delete(self, rid):
+        if self.down:
+            raise NodeError("timeout")
+        self.marks.pop(rid, None)
+        self.deleted.append(rid)
 
 
 @pytest.fixture
@@ -505,3 +528,215 @@ def test_an_older_analysis_host_says_nothing_about_its_lists(client, signed_in, 
 def test_nothing_happens_without_an_analysis_host(db, node):
     set_analysis(None)
     inspections.tick(db, True)
+
+
+# research inspections (toomore/anoni-net-ws#535, #559)
+
+
+@pytest.fixture
+def research(db, device):
+    """Open, with places, for an account old enough and a device that has connected."""
+    db.execute("UPDATE settings SET value = 'true' WHERE key = 'research_open'")
+    db.execute("UPDATE settings SET value = '2' WHERE key = 'research_slots'")
+    db.execute("UPDATE accounts SET created_on = current_date - %s", (policy.RESEARCH_ACCOUNT_DAYS,))
+    db.execute("UPDATE devices SET connected = true")
+    return device
+
+
+def start_research(client, device_id, **kw):
+    return start(client, device_id, consent_version=policy.RESEARCH_CONSENT_VERSION, research=True, **kw)
+
+
+def confirm_research(client, device_id, node, db, address="10.8.1.2"):
+    code = start_research(client, device_id).json()["code"]
+    node.confirms.append({"code": code, "address": address})
+    worker.tick(db)
+    return code
+
+
+def slots(db) -> int:
+    return int(db.execute("SELECT value FROM settings WHERE key = 'research_slots'").fetchone()[0])
+
+
+def queued(db) -> list[str]:
+    return [r[0] for r in db.execute("SELECT research_id FROM research_deletions")]
+
+
+def test_research_is_not_offered_until_it_is_opened(signed_in, db, device):
+    assert read(signed_in, device)["research_open"] is False
+    assert start_research(signed_in, device).json() == {"error": "research_closed"}
+    db.execute("UPDATE settings SET value = 'true' WHERE key = 'research_open'")
+    assert read(signed_in, device)["research_open"] is True
+
+
+def test_research_closed_never_asks_the_analysis_host(signed_in, db, device, analysis, monkeypatch):
+    monkeypatch.setattr(analysis, "status", lambda: pytest.fail("asked the analysis host"))
+    assert start_research(signed_in, device).json() == {"error": "research_closed"}
+
+
+def test_turning_it_off_past_its_end_keeps_what_was_kept(signed_in, node, db, research, analysis):
+    confirm_research(signed_in, research, node, db)
+    (rid,) = analysis.marks
+    db.execute("UPDATE device_inspections SET ends_at = now() - interval '1 minute'")
+    signed_in.delete(f"/api/devices/{research}/inspection", headers=HEADERS)
+    finish_it(db)
+    assert read(signed_in, research)["research_early"] is False
+    assert analysis.stopped == [rid] and analysis.deleted == []
+
+
+def test_research_has_its_own_consent(signed_in, research):
+    assert start(signed_in, research, research=True).json() == {"error": "consent_outdated"}
+    assert read(signed_in, research)["research_consent_version"] == policy.RESEARCH_CONSENT_VERSION
+
+
+def test_a_leaders_request_is_never_a_research_one(signed_in, research):
+    r = start(signed_in, research, consent_version=policy.GROUP_INSPECT_CONSENT_VERSION, group=True, research=True)
+    assert r.status_code == 400 and r.json() == {"error": "research_group"}
+
+
+def test_research_waits_for_an_analysis_host_that_can_keep_it(signed_in, db, research, analysis):
+    analysis.research = False
+    assert start_research(signed_in, research).json() == {"error": "research_unavailable"}
+    analysis.research, analysis.down = True, True
+    assert start_research(signed_in, research).json() == {"error": "research_unavailable"}
+    assert db.execute("SELECT count(*) FROM device_inspections").fetchone()[0] == 0
+
+
+def test_research_needs_an_account_some_days_old(signed_in, db, research):
+    db.execute("UPDATE accounts SET created_on = current_date - %s", (policy.RESEARCH_ACCOUNT_DAYS - 1,))
+    assert start_research(signed_in, research).json() == {"error": "research_too_new"}
+
+
+def test_research_needs_a_device_that_has_connected(signed_in, db, research):
+    db.execute("UPDATE devices SET connected = false")
+    assert start_research(signed_in, research).json() == {"error": "research_not_connected"}
+
+
+def test_research_needs_a_place_and_one_waiting_holds_it(signed_in, db, research):
+    db.execute("UPDATE settings SET value = '1' WHERE key = 'research_slots'")
+    other = create(signed_in, name="laptop").json()["id"]
+    db.execute("UPDATE devices SET connected = true")
+    assert "code" in start_research(signed_in, research).json()
+    assert start_research(signed_in, other).json() == {"error": "research_full"}
+    db.execute("UPDATE settings SET value = '0' WHERE key = 'research_slots'")
+    signed_in.delete(f"/api/devices/{research}/inspection", headers=HEADERS)
+    assert start_research(signed_in, other).json() == {"error": "research_full"}
+
+
+def test_only_so_many_research_inspections_at_once(signed_in, db, research, monkeypatch):
+    monkeypatch.setattr(policy, "RESEARCH_AT_ONCE", 1)
+    other = create(signed_in, name="laptop").json()["id"]
+    db.execute("UPDATE devices SET connected = true")
+    start_research(signed_in, research)
+    assert start_research(signed_in, other).json() == {"error": "research_busy"}
+    # an ordinary inspection is not held back by it
+    assert "code" in start(signed_in, other).json()
+
+
+def test_confirming_marks_it_after_clearing_and_takes_a_place(signed_in, node, db, research, analysis):
+    confirm_research(signed_in, research, node, db)
+    after = read(signed_in, research)
+    assert after["status"] == "active" and after["research"] is True and research in node.inspecting
+    (rid, (where, address, until)), = analysis.marks.items()
+    ends = dt.datetime.fromisoformat(after["ends_at"])
+    assert (where, address, until) == ("sg", "10.8.1.2", ends.date().isoformat())
+    assert analysis.cleared == [("sg", "10.8.1.2")]
+    assert db.execute("SELECT research_id FROM device_inspections").fetchone()[0] == rid
+    assert slots(db) == 1
+
+
+def test_an_ordinary_inspection_marks_nothing_and_takes_no_place(signed_in, node, db, research, analysis):
+    confirm(signed_in, research, node, db)
+    assert analysis.marks == {} and slots(db) == 2 and read(signed_in, research)["research"] is False
+
+
+def test_no_copying_starts_before_the_mark(signed_in, node, db, research, analysis):
+    analysis.research_down = True
+    code = confirm_research(signed_in, research, node, db)
+    assert research not in node.inspecting and read(signed_in, research)["status"] == "confirming"
+    # the confirmation stays on the node for the next try
+    assert code not in node.acked
+    analysis.research_down = False
+    worker.tick(db)
+    assert read(signed_in, research)["status"] == "active" and len(analysis.marks) == 1
+
+
+def test_a_mark_from_a_try_that_failed_after_it_is_deleted(signed_in, node, db, research, analysis, monkeypatch):
+    real = node.inspect_on
+    monkeypatch.setattr(node, "inspect_on", lambda *a: (_ for _ in ()).throw(NodeError("timeout")))
+    confirm_research(signed_in, research, node, db)
+    (first,) = analysis.marks
+    assert db.execute("SELECT research_id, status FROM device_inspections").fetchone() == (first, "confirming")
+    monkeypatch.setattr(node, "inspect_on", real)
+    worker.tick(db)
+    worker.tick(db)
+    (second,) = analysis.marks
+    assert second != first and first in analysis.deleted and queued(db) == []
+    assert db.execute("SELECT research_id, status FROM device_inspections").fetchone() == (second, "active")
+    assert slots(db) == 1
+
+
+def test_a_research_inspection_that_runs_to_its_end_keeps_its_data_with_the_report(signed_in, node, db, research, analysis):
+    confirm_research(signed_in, research, node, db)
+    (rid,) = analysis.marks
+    db.execute("UPDATE device_inspections SET ends_at = now() - interval '1 minute'")
+    finish_it(db)
+    after = read(signed_in, research)
+    assert after["status"] == "ended" and after["research"] is True and after["research_early"] is False
+    assert after["report_until"] == (dt.datetime.now(dt.UTC).date() + dt.timedelta(days=policy.RESEARCH_REPORT_DAYS)).isoformat()
+    assert analysis.stopped == [rid] and analysis.deleted == []
+
+
+def test_turning_research_off_early_deletes_what_was_kept(signed_in, node, db, research, analysis):
+    confirm_research(signed_in, research, node, db)
+    (rid,) = analysis.marks
+    signed_in.delete(f"/api/devices/{research}/inspection", headers=HEADERS)
+    assert queued(db) == [rid]
+    finish_it(db)
+    after = read(signed_in, research)
+    assert after["status"] == "ended" and after["research_early"] is True
+    assert analysis.deleted == [rid] and analysis.stopped == [] and queued(db) == []
+    assert db.execute("SELECT research_id FROM device_inspections").fetchone()[0] is None
+
+
+@pytest.mark.parametrize("how", ["report", "device", "expired", "replaced"])
+def test_what_was_kept_goes_with_the_report(signed_in, node, db, research, analysis, how):
+    confirm_research(signed_in, research, node, db)
+    (rid,) = analysis.marks
+    if how == "device":
+        signed_in.delete(f"/api/devices/{research}", headers=HEADERS)
+    else:
+        db.execute("UPDATE device_inspections SET ends_at = now() - interval '1 minute'")
+        finish_it(db)
+        if how == "report":
+            signed_in.delete(f"/api/devices/{research}/inspection", headers=HEADERS)
+        elif how == "expired":
+            db.execute("UPDATE device_inspections SET report_until = current_date - 1")
+            worker.tick(db)
+        else:
+            start(signed_in, research)
+    worker.tick(db)
+    assert rid in analysis.deleted and queued(db) == []
+
+
+def test_a_deletion_the_analysis_host_missed_is_tried_again(signed_in, node, db, research, analysis):
+    confirm_research(signed_in, research, node, db)
+    (rid,) = analysis.marks
+    signed_in.delete(f"/api/devices/{research}", headers=HEADERS)
+    analysis.down = True
+    worker.tick(db)
+    assert queued(db) == [rid]
+    analysis.down = False
+    worker.tick(db)
+    assert analysis.deleted == [rid] and queued(db) == []
+
+
+def test_the_settings_for_research(db, capsys):
+    from app import admin
+    admin.main(["settings", "research_open", "true"])
+    admin.main(["settings", "research_slots", "3"])
+    out = capsys.readouterr().out
+    assert "research_open = true" in out and "research_slots = 3" in out
+    for bad in (["research_open", "yes"], ["research_slots", "-1"]):
+        with pytest.raises(SystemExit):
+            admin.main(["settings", *bad])

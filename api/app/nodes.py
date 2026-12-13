@@ -19,6 +19,8 @@ class NodeError(Exception):
 # what may go into the command that reaches a host through a jump host (probe_controls)
 ADDRESS = re.compile(r"^[A-Za-z0-9_.:-]+$")
 JUMP = re.compile(r"^[a-z_][a-z0-9_-]*@[A-Za-z0-9_.:-]+$")
+# what the analysis host calls a research inspection's data (inspect/analyze.py)
+RESEARCH_ID = re.compile(r"^[0-9a-f]{16}$")
 
 
 class Node(Protocol):
@@ -44,6 +46,9 @@ class Analysis(Protocol):
     def clear(self, node: str, address: str) -> None: ...
     def status(self) -> dict: ...
     def flush(self) -> None: ...
+    def research_start(self, node: str, address: str, until: str) -> str: ...
+    def research_stop(self, research_id: str) -> None: ...
+    def research_delete(self, research_id: str) -> None: ...
 
 
 class SSHNode:
@@ -182,6 +187,19 @@ class SSHAnalysis:
 
     def flush(self):
         self.ssh._run(self.host, "flush")
+
+    def research_start(self, node, address, until):
+        """The research id the analysis host gave the inspection, marked until the end of `until` (a UTC date)."""
+        rid = self.ssh._run(self.host, "research-start", node, address, until).strip()
+        if not RESEARCH_ID.fullmatch(rid):
+            raise NodeError("analysis: research-start gave no id")
+        return rid
+
+    def research_stop(self, research_id):
+        self.ssh._run(self.host, "research-stop", research_id)
+
+    def research_delete(self, research_id):
+        self.ssh._run(self.host, "research-delete", research_id)
 
 
 _node: Node | None = None

@@ -79,6 +79,12 @@ class Research(ResearchCase):
         env.start()
         self.addCleanup(env.stop)
 
+    def test_status_says_whether_a_research_inspection_can_start(self):
+        self.assertTrue(analyze.status()["research"])
+        for keys in ("", "not-a-key", f"{self.x25519} age1pq1" + "q" * 1952):
+            with mock.patch.dict(os.environ, {"VESSEL_INSPECT_RESEARCH_KEYS": keys}), redirect_stderr(io.StringIO()):
+                self.assertFalse(analyze.status()["research"], keys[:12])
+
     def test_the_marked_device_is_kept_sealed_and_opens_with_the_key(self):
         rid = self.start()
         self.capture()
@@ -176,6 +182,33 @@ class Research(ResearchCase):
         self.assertEqual(list(analyze.research_dir(rid).glob("*.sealed")), [])
         self.assertNotIn("research", analyze.load_state("n1", "10.8.1.3"))
         analyze.research_stop(rid, delete=True)
+        self.assertFalse(analyze.research_dir(rid).exists())
+
+    def test_the_portal_retrying_a_start_deletes_the_old_mark_and_keeps_the_new(self):
+        # app/inspections.py: clear, mark, and the node fails to start copying; the next try clears and marks again,
+        # then deletes the first one, which must leave the second marked
+        clear = lambda: analyze.state_path("n1", "10.8.1.3").unlink(missing_ok=True)  # noqa: E731
+        clear()
+        first = self.start()
+        clear()
+        second = self.start()
+        analyze.research_stop(first, delete=True)
+        self.assertFalse(analyze.research_dir(first).exists())
+        self.assertEqual(analyze.load_state("n1", "10.8.1.3")["research"], second)
+        self.capture()
+        analyze.batch()
+        self.assertEqual(len(list(analyze.research_dir(second).glob("*.sealed"))), 2)
+
+    def test_stop_then_clear_and_deleting_what_is_gone(self):
+        # the end of a research inspection: stop, then the portal clears the address
+        rid = self.start()
+        analyze.research_stop(rid)
+        analyze.state_path("n1", "10.8.1.3").unlink()
+        self.assertTrue(analyze.research_meta(rid))
+        # the report's deletion after the analysis host's own purge: nothing left, and no error
+        analyze.research_stop(rid, delete=True)
+        analyze.research_stop(rid, delete=True)
+        analyze.research_stop(rid)
         self.assertFalse(analyze.research_dir(rid).exists())
 
     def test_purge_deletes_it_at_its_time(self):
@@ -370,6 +403,9 @@ class ResearchPQ(ResearchCase):
                     self.capture()
                     analyze.batch()
                 self.assertIn("research: age", err.getvalue())
+                analyze._age_checked.clear()
+                with mock.patch.dict(os.environ, {"VESSEL_INSPECT_AGE": age}):
+                    self.assertFalse(analyze.status()["research"])
                 # the capture is gone all the same, and nothing of it is kept, sealed or not
                 self.assertEqual(list((analyze.HOME / "spool" / "n1").iterdir()), [])
                 self.assertEqual(list(analyze.research_dir(rid).iterdir()), [analyze.research_dir(rid) / "meta.json"])

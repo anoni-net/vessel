@@ -75,7 +75,9 @@
 Settings: account_cap (0 means no cap), redeem_paused (true/false), user_invites (how many invites each account
 may make, 0 turns it off; toomore/anoni-net-ws#458), monthly_quota_gb (personal accounts' monthly quota, read by the
 portal and the worker within minutes; a group keeps the quota it was made with), pickup_open (true/false: whether
-/pickup/ takes requests; numbers already given still work when it is false).
+/pickup/ takes requests; numbers already given still work when it is false), research_open (true/false: whether the
+device page offers research inspections; toomore/anoni-net-ws#559) and research_slots (how many more may start: one is
+taken each time a device confirms one, and it stops at 0).
 """
 
 import argparse
@@ -207,11 +209,12 @@ def main(argv: list[str] | None = None) -> None:
                 print(code)
         elif args.cmd == "settings":
             if args.key and args.value is not None:
-                if args.key not in ("account_cap", "redeem_paused", "user_invites", "monthly_quota_gb", "pickup_open"):
+                if args.key not in ("account_cap", "redeem_paused", "user_invites", "monthly_quota_gb", "pickup_open",
+                                    "research_open", "research_slots"):
                     sys.exit(f"unknown setting {args.key}")
-                if args.key in ("redeem_paused", "pickup_open") and args.value not in ("true", "false"):
+                if args.key in ("redeem_paused", "pickup_open", "research_open") and args.value not in ("true", "false"):
                     sys.exit(f"{args.key} is true or false")
-                if args.key in ("account_cap", "user_invites", "monthly_quota_gb") and not args.value.isdigit():
+                if args.key in ("account_cap", "user_invites", "monthly_quota_gb", "research_slots") and not args.value.isdigit():
                     sys.exit(f"{args.key} is a number")
                 if args.key == "monthly_quota_gb" and int(args.value) <= 0:
                     sys.exit("monthly_quota_gb must be above zero")

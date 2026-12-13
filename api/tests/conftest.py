@@ -52,13 +52,15 @@ def schema():
 def db(schema):
     with psycopg.connect(DB_URL, autocommit=True) as conn:
         conn.execute(
-            "TRUNCATE groups, accounts, invites, sessions, regions, relays, devices, account_usage, device_counters, jobs, heartbeats, node_totals CASCADE"
+            "TRUNCATE groups, accounts, invites, sessions, regions, relays, devices, account_usage, device_counters, jobs, heartbeats, node_totals, research_deletions CASCADE"
         )
         conn.execute("UPDATE settings SET value = '0' WHERE key = 'account_cap'")
         conn.execute("UPDATE settings SET value = 'false' WHERE key = 'redeem_paused'")
         conn.execute("UPDATE settings SET value = '0' WHERE key = 'user_invites'")
         conn.execute("UPDATE settings SET value = '50' WHERE key = 'monthly_quota_gb'")
         conn.execute("UPDATE settings SET value = 'false' WHERE key = 'pickup_open'")
+        conn.execute("UPDATE settings SET value = 'false' WHERE key = 'research_open'")
+        conn.execute("UPDATE settings SET value = '0' WHERE key = 'research_slots'")
         yield conn
 
 
