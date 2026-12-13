@@ -1626,7 +1626,7 @@ const SMALL_RESEARCH = {
     { h: "結論", id: "conclusion" },
     { p: "有一項需要確認，`collect.example` 是**位置資料**公司的網域。" },
     { h: "流量最多的地方", id: "top" },
-    { table: { head: ["對象", "下載"], rows: [["`video.example`", "5.1 GB"]] } },
+    { table: { head: ["對象", "下載"], rows: [["`video.example`", "5.1 GB"], ["</td><img src=x onerror=alert(1)><script>alert(2)</script>", "1 KB"]] } },
     { item: { title: "定時連線的 App", happened: "每 30 分鐘一次", means: "在背景回報位置", before: "移除之後對方可能會發現", todo: ["找出 App", "關閉定位"], tech: "`2027-01-04 21:14` 起 301 次" } },
   ],
 };
@@ -1669,7 +1669,10 @@ test("a research report the maintainers put here opens with the report's key, ab
   expect(html).toContain("<title>研究報告</title>");
   expect(html).toContain("小美的手機");
   expect(html).toContain("定時連線的 App");
+  // what the report says stays text in the file too
   expect(html).not.toContain("<script");
+  expect(html).not.toContain("<img");
+  expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
   expect(html).not.toContain("research-download");
 });
 

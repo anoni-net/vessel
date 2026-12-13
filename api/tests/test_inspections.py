@@ -811,6 +811,16 @@ def test_a_research_report_is_put_on_the_page_sealed_as_it_came(signed_in, node,
     assert not [n for n in signed_in.get("/api/inbox").json()["notes"] if n["kind"] == "research_report"]
 
 
+def test_a_research_report_past_its_days_goes_with_the_inspection(signed_in, node, db, research, analysis, monkeypatch):
+    rid = ended_research(signed_in, node, db, research, analysis)
+    deliver(monkeypatch, rid, LEGACY_SEALED)
+    db.execute("UPDATE device_inspections SET report_until = current_date - 1")
+    worker.tick(db)
+    assert read(signed_in, research)["status"] == "none"
+    assert db.execute("SELECT count(*) FROM device_inspections").fetchone()[0] == 0
+    assert not [n for n in signed_in.get("/api/inbox").json()["notes"] if n["kind"] == "research_report"]
+
+
 @pytest.mark.parametrize(("sealed", "why"), [
     ("not json", "not JSON"),
     ({"report": "plain"}, "X25519"),
