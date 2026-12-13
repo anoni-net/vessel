@@ -461,6 +461,13 @@ def tick(conn, usage: bool) -> None:
             "ON CONFLICT (name) DO UPDATE SET at = EXCLUDED.at",
             (status["lists_at"] or 0,),
         )
+    # how full its disk is: deploy/health_warn.py warns before research data fills it
+    if isinstance(status.get("disk_used"), (int, float)):
+        conn.execute(
+            "INSERT INTO analysis_disk (used, at) VALUES (%s, now()) "
+            "ON CONFLICT (only_row) DO UPDATE SET used = EXCLUDED.used, at = EXCLUDED.at",
+            (min(max(float(status["disk_used"]), 0.0), 1.0),),
+        )
     # deploy/health_warn.py warns when a node with a device under inspection has stopped sending
     for region in regions:
         if region in status.get("connected", ()):

@@ -31,6 +31,7 @@ class FakeAnalysis:
         self.stopped: list[str] = []
         self.deleted: list[str] = []
         self.research_down = False
+        self.disk_used: float | None = 0.1  # None: an analysis host from before it said how full its disk is
 
     def report(self, node, address, public_key):
         if self.down:
@@ -54,6 +55,8 @@ class FakeAnalysis:
         if self.down:
             raise NodeError("timeout")
         status = {"last_batch": 1, "waiting": self.waiting, "connected": self.connected, "research": self.research}
+        if self.disk_used is not None:
+            status["disk_used"] = self.disk_used
         # an analysis host from before it said how old its lists are has no "lists_at" at all
         return status if self.lists_at is False else {**status, "lists_at": self.lists_at}
 
@@ -523,6 +526,30 @@ def test_an_older_analysis_host_says_nothing_about_its_lists(client, signed_in, 
     worker.tick(db, usage=True)
     data = client.get("/internal/health").json()
     assert data["lists_age"] is None and health_warn.evaluate(data)[0] == "ok"
+
+
+def test_health_warns_when_the_analysis_hosts_disk_fills(client, signed_in, node, db, device, analysis):
+    assert client.get("/internal/health").json()["analysis_disk"] is None
+    confirm(signed_in, device, node, db)
+    worker.tick(db, usage=True)
+    data = client.get("/internal/health").json()
+    assert abs(data["analysis_disk"] - 0.1) < 1e-6 and health_warn.evaluate(data)[0] == "ok"
+    analysis.disk_used = 0.85
+    worker.tick(db, usage=True)
+    state, lines = health_warn.evaluate(client.get("/internal/health").json())
+    assert state == "disk" and "85%" in lines[0]
+    assert "research_open false" in health_warn.check(client.get("/internal/health").json())[1]
+    # with nothing being inspected nothing is written there, and nothing is said
+    db.execute("UPDATE device_inspections SET status = 'ended'")
+    assert client.get("/internal/health").json()["analysis_disk"] is None
+
+
+def test_an_older_analysis_host_says_nothing_about_its_disk(client, signed_in, node, db, device, analysis):
+    analysis.disk_used = None
+    confirm(signed_in, device, node, db)
+    worker.tick(db, usage=True)
+    data = client.get("/internal/health").json()
+    assert data["analysis_disk"] is None and health_warn.evaluate(data)[0] == "ok"
 
 
 def test_nothing_happens_without_an_analysis_host(db, node):
