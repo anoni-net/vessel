@@ -1632,3 +1632,24 @@ test("a research inspection ended early says the data is gone, and deleting it s
   await expect.poll(() => asked).not.toBe("");
   expect(asked).not.toContain("研究");
 });
+
+test("the two kinds are compared under the choice, folded until asked for", async ({ page }) => {
+  await backend(page, { ...RESEARCH, status: "none" });
+  await goto(page);
+  const compare = page.getByTestId("inspect-compare");
+  await expect(compare.locator("table")).toBeHidden();
+  await compare.locator("summary").click();
+  const table = compare.getByRole("table");
+  await expect(table.getByRole("columnheader")).toHaveText(["項目", "一般檢測", "研究檢測（試行募集中）"]);
+  await expect(table.getByRole("row")).toHaveCount(7);
+  await expect(table).toContainText("分析完立刻刪除");
+  await expect(table).toContainText("保存 30 天");
+  await expect(table).toContainText("14 天以上");
+});
+
+test("closed to research, there is nothing to compare", async ({ page }) => {
+  await backend(page, { ...BASE, status: "none" });
+  await goto(page);
+  await expect(page.getByTestId("inspect-consent")).toBeVisible();
+  await expect(page.getByTestId("inspect-compare")).toHaveCount(0);
+});
