@@ -21,7 +21,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
+      # without the packages' install scripts, as deploy/deploy.sh installs them
+      - run: npm ci --ignore-scripts
       # the pictures under 使用情境 are drawn by this script; the data file has to be what it draws
       - run: python3 scripts/hero-figures.py --check
       # the notes on sites in inspection reports: their format, categories, domains, sources, and a review within the year
@@ -48,7 +49,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test --shard=${{ matrix.shard }}/3
 
