@@ -262,9 +262,9 @@ def poll_usage(conn: psycopg.Connection) -> None:
                     if isinstance(value, int):
                         conn.execute("INSERT INTO node_totals (region_id, name, value, since) VALUES (%s, %s, %s, %s)",
                                      (region_id, name, value, started))
-        # for daily_stats: today's traffic on this node, and the devices whose last handshake is today
+        # for daily_stats: today's traffic and blocked lookups on this node, and the devices whose last handshake is today
         day_start = datetime.combine(datetime.now(UTC).date(), time.min, tzinfo=UTC).timestamp()
-        day_rx = day_tx = active = 0
+        day_rx = day_tx = day_blocked = day_ads = active = 0
         for peer in data["peers"]:
             with conn.transaction():
                 device = conn.execute(
@@ -336,6 +336,8 @@ def poll_usage(conn: psycopg.Connection) -> None:
                     )
                 day_rx += d_rx
                 day_tx += d_tx
+                day_blocked += d_blocked
+                day_ads += d_ads
                 if d_rx or d_tx or d_blocked or d_ads:
                     conn.execute(
                         "INSERT INTO device_usage (device_id, period, rx_bytes, tx_bytes, blocked, blocked_ads) "
@@ -350,13 +352,14 @@ def poll_usage(conn: psycopg.Connection) -> None:
         # handshakes only move forward within a day, but a node restart forgets them: keep the day's highest count
         # the same for the devices that keep failing to connect: the most at one reading
         conn.execute(
-            "INSERT INTO daily_stats (day, region_id, active_devices, rx_bytes, tx_bytes, failing_devices) "
-            "VALUES (current_date, %s, %s, %s, %s, %s) "
+            "INSERT INTO daily_stats (day, region_id, active_devices, rx_bytes, tx_bytes, failing_devices, blocked, "
+            "blocked_ads) VALUES (current_date, %s, %s, %s, %s, %s, %s, %s) "
             "ON CONFLICT (day, region_id) DO UPDATE SET "
             "active_devices = greatest(daily_stats.active_devices, EXCLUDED.active_devices), "
             "rx_bytes = daily_stats.rx_bytes + EXCLUDED.rx_bytes, tx_bytes = daily_stats.tx_bytes + EXCLUDED.tx_bytes, "
-            "failing_devices = greatest(daily_stats.failing_devices, EXCLUDED.failing_devices)",
-            (region_id, active, day_rx, day_tx, stuck),
+            "failing_devices = greatest(daily_stats.failing_devices, EXCLUDED.failing_devices), "
+            "blocked = daily_stats.blocked + EXCLUDED.blocked, blocked_ads = daily_stats.blocked_ads + EXCLUDED.blocked_ads",
+            (region_id, active, day_rx, day_tx, stuck, day_blocked, day_ads),
         )
         beat(conn, f"usage:{region_id}")
     # devices show this month only; earlier months are not kept. The account's monthly totals last a year.

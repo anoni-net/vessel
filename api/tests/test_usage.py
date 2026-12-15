@@ -317,6 +317,25 @@ def test_daily_stats_count_devices_seen_today_and_the_traffic(signed_in, node, d
     assert daily(db) == [("sg", 2, 600, 0)]
 
 
+def test_daily_stats_count_the_lookups_blocked_today(signed_in, node, db):
+    phone = create(signed_in).json()["id"]
+    tablet = create(signed_in, name="tablet", dns_filter="ads").json()["id"]
+    blocked = lambda: db.execute(
+        "SELECT blocked, blocked_ads FROM daily_stats WHERE day = current_date AND region_id = 'sg'").fetchone()
+    node.blocked[phone], node.blocked[tablet], node.blocked_ads[tablet] = 2, 1, 30
+    worker.tick(db)
+    assert blocked() == (3, 30)
+    node.blocked[phone], node.blocked_ads[tablet] = 5, 45
+    worker.tick(db)
+    assert blocked() == (6, 45)
+    # a node restart starts its counters again: what it counts after is new, and adds to the day
+    node.started = "2026-10-28T00:00:00Z"
+    node.blocked.clear()
+    node.blocked_ads[tablet] = 4
+    worker.tick(db)
+    assert blocked() == (6, 49)
+
+
 def test_daily_stats_count_expired_devices_and_drop_old_days(signed_in, node, db):
     create(signed_in)
     db.execute("UPDATE devices SET expires_on = current_date - 1")
@@ -334,10 +353,21 @@ def test_report_prints_totals_only(signed_in, node, db, capsys):
     create(signed_in, name="laptop", dns_filter="none")
     node.counters[phone] = (1_000_000, 2_000_000)
     node.handshakes[phone] = 1_700_000_000
+    node.blocked[phone], node.blocked_ads[phone] = 4, 70
     worker.tick(db)
     db.execute("UPDATE devices SET created_on = current_date - 2")
+    account = db.execute("SELECT id FROM accounts").fetchone()[0]
+    db.execute(
+        "INSERT INTO account_usage (account_id, period, rx_bytes, tx_bytes, blocked, blocked_ads) "
+        "VALUES (%s, date_trunc('month', current_date) - interval '1 month', 1, 1, 9, 300)",
+        (account,),
+    )
     admin.report(db, 14)
     out = capsys.readouterr().out
+    last, this = date.today().replace(day=1) - timedelta(days=1), date.today()
+    assert "devices with traffic this month by filter: ads 1\n" in out
+    assert f"blocked lookups by month (malware and scams / ads): {last:%Y-%m} 9 / 300, {this:%Y-%m} 4 / 70\n" in out
+    assert f"  {this.isoformat()}  sg           0     3.0 MB        0        0        4       70\n" in out
     assert "devices that have connected at least once: 1 of 2 (created in the last 7 days: 1 of 2)" in out
     assert "accounts: with a device 1, with a device that connected 1, of 1" in out
     assert "accounts: 1 (new in the last 7 days: 1)" in out
