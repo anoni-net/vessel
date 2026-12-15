@@ -67,11 +67,14 @@ SH
 chmod +x "$TMP/bin/curl" "$TMP/bin/docker"
 export PATH=$TMP/bin:$PATH VESSEL_RPZ_DIR=$R VESSEL_NTFY=http://ntfy.invalid/t
 build() { : > "$TMP/docker.log"; "$R/build-zones.sh" > "$TMP/out" 2>&1; }
-# data.gov.tw's page of a dataset, listing one file
-dataset() { printf '{"success": true, "result": {"distribution": [{"resourceDownloadUrl": "%s"}]}}' "$2" > "$TMP/up/$1"; }
+# data.gov.tw's page of a dataset: the file used, in its format, and one in another format on the same host
+dataset() { # dataset format url
+  printf '{"success": true, "result": {"distribution": [{"resourceFormat": "XML", "resourceDownloadUrl": "%s.xml"}, {"resourceFormat": "%s", "resourceDownloadUrl": "%s"}]}}' \
+    "$3" "$2" "$3" > "$TMP/up/$1"
+}
 src_of() { sed -n "s/^  \[$1\]=//p" lists.sh; }
-dataset 176455 "$(src_of tw165)"
-dataset 165027 "$(src_of twmoda)"
+dataset 176455 CSV "$(src_of tw165)"
+dataset 165027 JSON "$(src_of twmoda)"
 serial() { awk '$2 == "SOA" { print $5 }' "$R/zones/$1.zone"; }
 
 build || { cat "$TMP/out"; fail "first build"; }
@@ -124,23 +127,48 @@ grep -qx 'pages.dev' "$R/platforms.txt" || fail "a short list of platforms repla
 grep -qx 'suffix.example' "$R/suffixes.txt" || fail "a short list of platforms replaced the public suffixes"
 [ -z "$(find "$R" -maxdepth 1 \( -name 'platforms.?*' -o -name 'suffixes.?*' \) ! -name platforms.txt ! -name suffixes.txt)" ] || fail "temporary platform files left behind"
 
-# a government dataset that lists another file now alerts, once; a dataset page that cannot be read does not
+# a government dataset that lists a new file on the same host: that file is used, with no alert
 python3 -I - "$TMP/up" <<'PY'
 import sys
 open(f"{sys.argv[1]}/public_suffix_list.dat", "w").write("// ===BEGIN ICANN DOMAINS===\ncom\nsuffix.example\n// ===END ICANN DOMAINS===\n// ===BEGIN PRIVATE DOMAINS===\npages.dev\n" + "".join(f"p{i}.example\n" for i in range(1000)) + "// ===END PRIVATE DOMAINS===\n")
+open(f"{sys.argv[1]}/next-month.csv", "w", encoding="utf-8").write("網域\n" + "".join(f"t{i}.example\n" for i in range(700)) + "next-month.example\n")
 PY
 build || { cat "$TMP/out"; fail "a build with every source as it should be"; }
 n=$(wc -l < "$TMP/pushes")
-dataset 176455 "https://example.invalid/the-new-file"
-build && fail "a dataset that lists another file should end non-zero"
-[ "$(wc -l < "$TMP/pushes")" = $(( n + 1 )) ] || fail "expected one push for the moved file"
-tail -n 1 "$TMP/pushes" | grep -q 'tw165:moved' || fail "the push does not name the moved list: $(tail -n 1 "$TMP/pushes")"
-grep -q 'tw165: data.gov.tw lists another file' "$TMP/out" || fail "the log does not say what to do"
-dataset 176455 "$(src_of tw165)"
-build || fail "the file listed again"
+src=$(src_of tw165)
+dataset 176455 CSV "${src%/*/*}/NEW/next-month.csv"
+build || { cat "$TMP/out"; fail "a dataset that lists a new file on the same host is no problem"; }
+grep -q 'next-month.example' "$R/zones/tw165.zone" || fail "the file the dataset lists now was not used"
+grep -q 'tw165: data.gov.tw lists another file for dataset 176455 now, using it' "$TMP/out" || fail "the new file is not logged"
+[ "$(wc -l < "$TMP/pushes")" = "$n" ] || fail "a new file on the same host pushed"
+
+# a dataset page that cannot be read: the file it listed last, not the older SRC, and no alert
 echo 176455 > "$TMP/fail"
 build || { cat "$TMP/out"; fail "a dataset page that cannot be read is no problem"; }
 grep -q 'tw165: the data.gov.tw page of dataset 176455 could not be read' "$TMP/out" || fail "an unread dataset page is not logged"
+grep -q 'tw165: using the file it listed last' "$TMP/out" || fail "the file listed last was not used"
+grep -q 'next-month.example' "$R/zones/raw/tw165.zone" || fail "the list went back to an older file"
+[ "$(wc -l < "$TMP/pushes")" = "$n" ] || fail "an unread dataset page pushed"
 rm "$TMP/fail"
+
+# a dataset that lists its file on another host is not followed: the file listed last stays, and it alerts once
+dataset 176455 CSV "https://example.invalid/the-new-file"
+build && fail "a dataset that lists a file elsewhere should end non-zero"
+grep -q 'next-month.example' "$R/zones/raw/tw165.zone" || fail "the list went back to an older file"
+[ "$(wc -l < "$TMP/pushes")" = $(( n + 1 )) ] || fail "expected one push for the moved file"
+tail -n 1 "$TMP/pushes" | grep -q 'tw165:moved' || fail "the push does not name the moved list: $(tail -n 1 "$TMP/pushes")"
+grep -q 'tw165: data.gov.tw lists no single CSV file on the host of SRC' "$TMP/out" || fail "the log does not say what happened"
+if grep -q 'example.invalid' "$R/.source-tw165"; then fail "a file on another host was kept as the last one"; fi
+
+# a kept address that is not on SRC's host, or not a plain URL, is not used
+printf 'https://example.invalid/x\n' > "$R/.source-tw165"
+echo 176455 > "$TMP/fail"
+build || true
+grep -q 'tw165: using SRC' "$TMP/out" || fail "a kept address on another host was used"
+if grep -q 'next-month.example' "$R/zones/raw/tw165.zone"; then fail "SRC was not used"; fi
+rm "$TMP/fail"
+dataset 176455 CSV "$(src_of tw165)"
+build || { cat "$TMP/out"; fail "the file listed again"; }
+[ "$(cat "$R/.source-tw165")" = "$(src_of tw165)" ] || fail "the file listed now was not kept"
 
 echo "build-zones: all checks passed"

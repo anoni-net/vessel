@@ -24,9 +24,9 @@ MAX_BYTES=$((64 * 1024 * 1024))
 # shellcheck disable=SC2034  # read by build-zones.sh
 declare -A SRC=(
   [malware]=https://raw.githubusercontent.com/hagezi/dns-blocklists/main/rpz/tif.mini.txt
-  # data.gov.tw lists the current file of dataset 176455; when the police publish a new one the old address keeps
-  # answering with the old data, so a list that stops growing is checked against the dataset page
-  [tw165]=https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/29E8E643-88ED-4952-B21E-BD42A3B7108C/resource/40DB6A77-C556-41D6-AFCC-B22ACC1ECA5B/download
+  # the file data.gov.tw listed for dataset 176455 last; build-zones.sh downloads the one the dataset lists now
+  # (DATASET below), and this one only until the dataset page has answered once
+  [tw165]=https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/29E8E643-88ED-4952-B21E-BD42A3B7108C/resource/248D890C-9D6F-4806-A5ED-A91AA5027F70/download
   [twmoda]=https://www-api.moda.gov.tw/OpenData/Files/16352
   [stalkerware]=https://raw.githubusercontent.com/AssoEchap/stalkerware-indicators/master/generated/hosts
   [cti]=https://raw.githubusercontent.com/DNSBunker/CTI/refs/heads/main/domains.txt
@@ -38,25 +38,44 @@ declare -A SRC=(
 PUBLIC_SUFFIXES=https://raw.githubusercontent.com/publicsuffix/list/main/public_suffix_list.dat
 # shellcheck disable=SC2034  # read by build-zones.sh
 MIN_PLATFORMS=1000
-# The data.gov.tw dataset each government list is published in. The platform can replace a dataset's file with a new
-# one and leave the old address answering with the old data (165 in November 2026: a month with no update while the
-# dataset had October's), so build-zones.sh checks that SRC is still a file its dataset lists.
+# The data.gov.tw dataset each government list is published in, and the format of the file used. The platform can
+# replace a dataset's file with a new one and leave the old address answering with the old data (165 in November 2026,
+# and again in December: each month's file had a new address), so build-zones.sh downloads the file the dataset lists
+# now; while the dataset page cannot be read, the one it listed last, and SRC before there is one.
 # shellcheck disable=SC2034  # read by build-zones.sh
 declare -A DATASET=([tw165]=176455 [twmoda]=165027)
+declare -A DATASET_FORMAT=([tw165]=CSV [twmoda]=JSON)
 DATASET_API=https://data.gov.tw/api/v2/rest/dataset
 
-# Is SRC[zone] one of the files its dataset lists now? 0 yes, 1 no, 2 the dataset page could not be read.
-source_listed() { # zone
+# Is this address an https file on the host SRC[zone] is on, with nothing in it but the characters of a plain URL?
+same_host() { # zone url
+  local host plain='^https://[A-Za-z0-9._~/?=&%-]+$'
+  host=$(grep -oE '^https://[^/]+/' <<< "${SRC[$1]}")
+  [ -n "$host" ] && [[ $2 == "$host"* && $2 =~ $plain ]]
+}
+
+# The address of the file of its format the dataset of a zone lists now. Only a file on the host SRC[zone] is on is
+# taken, so a dataset page that names some other site does not choose what is downloaded. 0 and the address; 1 the
+# dataset lists no such file, or more than one; 2 the dataset page could not be read.
+dataset_source() { # zone
   local meta rc
   meta=$(mktemp)
   fetch "$DATASET_API/${DATASET[$1]}" "$meta" || { rm -f "$meta"; return 2; }
-  python3 -I - "$meta" "${SRC[$1]}" <<'PY'
-import json, sys
+  python3 -I - "$meta" "${SRC[$1]}" "${DATASET_FORMAT[$1]}" <<'PY'
+import json, re, sys
+meta, src, fmt = sys.argv[1:4]
 try:
-    files = {f.get("resourceDownloadUrl") for f in json.load(open(sys.argv[1], encoding="utf-8"))["result"]["distribution"]}
+    files = json.load(open(meta, encoding="utf-8"))["result"]["distribution"]
+    urls = {f.get("resourceDownloadUrl") for f in files if str(f.get("resourceFormat") or "").upper() == fmt}
 except (ValueError, KeyError, TypeError, AttributeError):
     sys.exit(2)
-sys.exit(0 if sys.argv[2] in files else 1 if files else 2)
+if not files:
+    sys.exit(2)
+host = re.match(r"https://[^/]+/", src).group(0)
+found = [u for u in urls if isinstance(u, str) and u.startswith(host) and re.fullmatch(r"https://[A-Za-z0-9._~/?=&%-]+", u)]
+if len(found) != 1:
+    sys.exit(1)
+print(found[0])
 PY
   rc=$?
   rm -f "$meta"
