@@ -35,9 +35,10 @@ router = APIRouter(prefix="/api")
 # alone
 SOURCES = {
     "malware": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/rpz/tif.mini.txt",
-    # 165反詐騙諮詢專線_遭停止解析涉詐網站 (data.gov.tw dataset 176455), a CSV
+    # 165反詐騙諮詢專線_遭停止解析涉詐網站 (data.gov.tw dataset 176455), a CSV; the file the dataset listed last,
+    # see DATASETS
     "tw165": "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/29E8E643-88ED-4952-B21E-BD42A3B7108C"
-    "/resource/40DB6A77-C556-41D6-AFCC-B22ACC1ECA5B/download",
+    "/resource/248D890C-9D6F-4806-A5ED-A91AA5027F70/download",
     # 數位發展部數位產業署聲請詐騙網域名稱停止解析網址清單 (data.gov.tw dataset 165027), JSON
     "twmoda": "https://www-api.moda.gov.tw/OpenData/Files/16352",
     # Echap's stalkerware indicators, a name a line (CC BY 4.0)
@@ -47,6 +48,13 @@ SOURCES = {
     "cti": "https://raw.githubusercontent.com/DNSBunker/CTI/refs/heads/main/domains.txt",
     "ads": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/rpz/pro.txt",
 }
+# The data.gov.tw dataset of each government list, and the format of the file used, as on the nodes (deploy/rpz/lists.sh,
+# dataset_source). A new file has a new address and the old one keeps answering with the old data, so the file the
+# dataset lists now is downloaded, only from the host in SOURCES; while the dataset page cannot be read, the file it
+# listed last, and SOURCES before there is one.
+DATASETS = {"tw165": ("176455", "CSV"), "twmoda": ("165027", "JSON")}
+DATASET_API = "https://data.gov.tw/api/v2/rest/dataset/"
+PLAIN_URL = re.compile(r"https://[A-Za-z0-9._~/?=&%-]+")
 # every name in this list is one that many sites share, which CTI never lists as a whole; its private section is the
 # hosting platforms, which the CTI list is cut down to (deploy/rpz/lists.sh)
 PUBLIC_SUFFIXES = "https://raw.githubusercontent.com/publicsuffix/list/main/public_suffix_list.dat"
@@ -75,6 +83,7 @@ def excluded_names(text: str) -> frozenset[str]:
 # a copy of node/exclude.txt, which the nodes leave out of every list; only the name itself, a name under it stays listed
 EXCLUDED = excluded_names(Path(__file__).with_name("blocklist_exclude.txt").read_text(encoding="utf-8"))
 
+_listed: dict[str, str] = {}
 _platforms: frozenset[str] = frozenset()
 _suffixes: frozenset[str] = frozenset()
 _lists: dict[str, frozenset[str]] = {}
@@ -232,6 +241,28 @@ def _read(url: str, name: str) -> str:
         return r.read().decode("utf-8", "replace")
 
 
+def listed_file(text: str, src: str, fmt: str) -> str | None:
+    """The one file of this format on the host of src that a data.gov.tw dataset page lists, or None."""
+    host = src[:src.index("/", len("https://")) + 1]
+    found = {f.get("resourceDownloadUrl") for f in json.loads(text)["result"]["distribution"]
+             if str(f.get("resourceFormat") or "").upper() == fmt}
+    found = [url for url in found if isinstance(url, str) and url.startswith(host) and PLAIN_URL.fullmatch(url)]
+    return found[0] if len(found) == 1 else None
+
+
+def source(name: str) -> str:
+    """Where a list is downloaded from: the file its dataset lists now, the one it listed last, or SOURCES."""
+    if name in DATASETS:
+        dataset, fmt = DATASETS[name]
+        try:
+            url = listed_file(_read(DATASET_API + dataset, "dataset"), SOURCES[name], fmt)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            url = None
+        if url:
+            return url
+    return _listed.get(name, SOURCES[name])
+
+
 def _download() -> None:
     global _platforms, _suffixes
     try:
@@ -243,7 +274,8 @@ def _download() -> None:
     if len(platforms) >= MIN_PLATFORMS:
         _platforms, _suffixes = platforms, suffixes
     fresh = {}
-    for name, url in SOURCES.items():
+    for name in SOURCES:
+        url = source(name)
         try:
             names = PARSERS.get(name, parse)(_read(url, name)) - EXCLUDED
             if name == "cti":
@@ -253,6 +285,8 @@ def _download() -> None:
         # one failed list keeps its previous copy instead of emptying it
         enough = len(names) >= MIN_ENTRIES_BY_LIST.get(name, MIN_ENTRIES)
         fresh[name] = names if enough else _lists.get(name, frozenset())
+        if enough and name in DATASETS:
+            _listed[name] = url
     if any(fresh.values()):
         set_lists(fresh)
 

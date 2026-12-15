@@ -303,6 +303,62 @@ def test_the_summary_counts_what_each_list_adds(api):
     assert "as_of" in body
 
 
+SRC_165 = "https://gov.example/dataset/X/resource/OLD/download"
+CSV_165 = "網域\n" + "".join(f"scam{i}.example\n" for i in range(blocklists.MIN_ENTRIES))
+
+
+def dataset_page(*files: tuple[str, str]) -> str:
+    return json.dumps({"success": True, "result": {"distribution": [
+        {"resourceFormat": fmt, "resourceDownloadUrl": url} for fmt, url in files]}})
+
+
+def test_the_file_a_dataset_lists_is_the_one_of_its_format_on_the_same_host():
+    new = "https://gov.example/dataset/X/resource/NEW/download"
+    assert blocklists.listed_file(dataset_page(("XML", new + ".xml"), ("CSV", new)), SRC_165, "CSV") == new
+    assert blocklists.listed_file(dataset_page(("CSV", "https://elsewhere.example/x.csv")), SRC_165, "CSV") is None
+    assert blocklists.listed_file(dataset_page(("CSV", new), ("CSV", new + "2")), SRC_165, "CSV") is None
+    assert blocklists.listed_file(dataset_page(("CSV", new + " x")), SRC_165, "CSV") is None
+
+
+def test_a_government_list_comes_from_the_file_its_dataset_lists_now(monkeypatch):
+    new = "https://gov.example/dataset/X/resource/NEW/download"
+    page = blocklists.DATASET_API + "176455"
+    monkeypatch.setattr(blocklists, "SOURCES", {"tw165": SRC_165})
+    monkeypatch.setattr(blocklists, "_listed", {})
+    files = {page: dataset_page(("CSV", new)), SRC_165: CSV_165, new: CSV_165 + "next-month.example\n"}
+    _serve(monkeypatch, files)
+    try:
+        blocklists._download()
+        assert blocklists.blocked_by("next-month.example") == {"tw165": True}
+        # the dataset page cannot be read: the file it listed last, not the older one in SOURCES
+        del files[page]
+        blocklists._download()
+        assert blocklists.blocked_by("next-month.example") == {"tw165": True}
+        # a page that lists a file on another host is not followed either
+        files[page] = dataset_page(("CSV", "https://elsewhere.example/x.csv"))
+        blocklists._download()
+        assert blocklists.blocked_by("next-month.example") == {"tw165": True}
+    finally:
+        blocklists.set_lists({}, at=None)
+        blocklists._loaded_at = None
+
+
+def test_before_a_dataset_page_has_answered_the_list_comes_from_sources(monkeypatch):
+    monkeypatch.setattr(blocklists, "SOURCES", {"tw165": SRC_165})
+    monkeypatch.setattr(blocklists, "_listed", {})
+    _serve(monkeypatch, {SRC_165: CSV_165})
+    try:
+        blocklists._download()
+        assert blocklists.blocked_by("scam1.example") == {"tw165": True}
+    finally:
+        blocklists.set_lists({}, at=None)
+        blocklists._loaded_at = None
+
+
+def test_every_government_list_has_its_dataset():
+    assert set(blocklists.DATASETS) == set(blocklists.PARSERS) - {"stalkerware", "cti"}
+
+
 def test_the_summary_before_the_lists_arrive(api):
     blocklists._loaded_at = None
     assert api.get("/api/blocklist/lists").status_code == 503
