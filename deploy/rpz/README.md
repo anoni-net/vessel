@@ -30,7 +30,7 @@ docker run -d --name vessel-rpz-nsd --restart unless-stopped --network host --us
 
 映像在建置時執行 `apk upgrade`，取得 Alpine 補的安全修正。建置一定要加 `--no-cache`，否則會沿用第一次建置的套件。要更新時，在 `/srv/vessel-rpz` 用同樣的指令重新建置，`docker rm -f vessel-rpz-nsd` 之後再執行上面的 `docker run`。映像的標籤跟著 `Dockerfile` 的 Alpine 版本，Dependabot 升級 Alpine 之後，建置與執行時都換成新的標籤。重建期間節點繼續用手上的名單，只是暫時無法取得更新。
 
-防火牆只放行節點的 Tailscale 位址，每個節點一條 `ufw allow in on tailscale0 from <節點> to <本機> port 5300`。節點在 UTC 04:37、10:37、16:37、22:37 取得更新，cron 在 7 分鐘前產生名單（下面的時間是台灣時間）：
+`nsd` 只聽 tailnet 的位址。ufw 管不到 tailnet 進來的連線（Tailscale 自己的規則在 ufw 之前就放行），節點能連到這台主機的哪些埠由 `deploy/tailnet-guard` 限制，見那裡的 README。節點在 UTC 04:37、10:37、16:37、22:37 取得更新，cron 在 7 分鐘前產生名單（下面的時間是台灣時間）：
 
 ```cron
 30 0,6,12,18 * * * VESSEL_NTFY=http://<ntfy 主機>/<topic> /srv/vessel-rpz/build-zones.sh >> /srv/vessel-rpz/build.log 2>&1

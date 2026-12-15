@@ -103,9 +103,9 @@ jobs:
         with:
           persist-credentials: false
       - name: shell syntax
-        run: for f in node/*.sh node/host/vessel-inspect-stream.sh node/host/vessel-inspect-confirm.sh node/awgctl node/test/*.sh deploy/rpz/*.sh deploy/rpz/test/*.sh deploy/test/*.sh tools/host-sbom/*.sh; do bash -n "$f"; done
+        run: for f in node/*.sh node/host/vessel-inspect-stream.sh node/host/vessel-inspect-confirm.sh node/awgctl node/test/*.sh deploy/rpz/*.sh deploy/rpz/test/*.sh deploy/test/*.sh deploy/tailnet-guard/*.sh deploy/tailnet-guard/test/*.sh tools/host-sbom/*.sh; do bash -n "$f"; done
       - name: shellcheck
-        run: shellcheck -S warning -x node/*.sh node/host/vessel-inspect-stream.sh node/host/vessel-inspect-confirm.sh node/awgctl node/test/*.sh deploy/rpz/*.sh deploy/rpz/test/*.sh deploy/test/*.sh tools/host-sbom/*.sh
+        run: shellcheck -S warning -x node/*.sh node/host/vessel-inspect-stream.sh node/host/vessel-inspect-confirm.sh node/awgctl node/test/*.sh deploy/rpz/*.sh deploy/rpz/test/*.sh deploy/test/*.sh deploy/tailnet-guard/*.sh deploy/tailnet-guard/test/*.sh tools/host-sbom/*.sh
       # block entries only, no shared names
       - name: blocklists
         run: bash deploy/rpz/test/lists-test.sh
@@ -126,6 +126,9 @@ jobs:
         run: |
           command -v nginx >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q nginx-light; }
           bash deploy/test/nginx-test.sh
+      # the nodes and the analysis host reach only what they need on the portal's host, and the host still reaches them
+      - name: tailnet guard
+        run: sudo bash deploy/tailnet-guard/test/netns-test.sh
       # only the lists that changed are transferred
       - name: pull-lists
         run: bash node/test/pull-lists-test.sh
