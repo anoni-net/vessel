@@ -1,0 +1,14 @@
+[Unit]
+Description=Vessel: limit what the nodes and the analysis host can open to this host over the tailnet
+Before=tailscaled.service docker.service
+Wants=network-pre.target
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/vessel-tailnet-guard start
+ExecStop=/usr/local/sbin/vessel-tailnet-guard stop
+
+[Install]
+WantedBy=multi-user.target
