@@ -12,7 +12,7 @@ updates:
       codeql-action:
         patterns: ["github/codeql-action*"]
   - package-ecosystem: docker
-    directories: [/api, /node, /deploy/rpz, /deploy/postgres]
+    directories: [/api, /node, /deploy/rpz, /deploy/postgres, /tools/dpi-check]
     schedule: { interval: weekly }
     # A new PostgreSQL major version is a maintenance of its own, not a bump: the image keeps its data under
     # /var/lib/postgresql/<major>/docker, so the next major starts on an empty database, and the data has to be moved
@@ -27,3 +27,18 @@ updates:
   - package-ecosystem: docker-compose
     directory: /deploy
     schedule: { interval: weekly }
+  # The portal's frontend makes the device keys in the visitor's browser (web/src/keys.ts) and vite runs on the portal's
+  # host at every deploy; the backend's packages run with the SSH key for the nodes. The weekly scan (sbom.yml) lists
+  # known vulnerabilities; these propose the update. One PR per ecosystem a week, so the versions move together
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly }
+    groups:
+      web:
+        patterns: ["*"]
+  - package-ecosystem: uv
+    directory: /api
+    schedule: { interval: weekly }
+    groups:
+      api:
+        patterns: ["*"]
