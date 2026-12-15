@@ -462,6 +462,64 @@ def run(*argv):
     return out.getvalue(), err.getvalue()
 
 
+class WhereItWrites(unittest.TestCase):
+    """A key, an opened folder and a sealed report stay out of a git repository, and are the maintainer's alone."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.addCleanup(os.umask, os.umask(0o022))
+        self.outside = Path(d.name) / "outside"
+        self.repo = Path(d.name) / "repo"
+        (self.repo / ".git").mkdir(parents=True)
+        (self.repo / "sub").mkdir()
+        self.outside.mkdir()
+
+    def run_main(self, *argv):
+        with mock.patch.object(sys, "argv", ["research.py", *argv]), redirect_stderr(io.StringIO()):
+            research.main()
+
+    def test_nothing_is_written_inside_a_repository(self):
+        report = self.outside / "report.json"
+        report.write_text(json.dumps(REPORT))
+        _, public = keypair()
+        # a worktree's .git is a file, and a path is inside from any depth
+        (self.outside / "worktree").mkdir()
+        (self.outside / "worktree" / ".git").write_text("gitdir: elsewhere\n")
+        for inside in (self.repo, self.repo / "sub", self.outside / "worktree"):
+            for argv in (("keygen", "--out", str(inside / "key")),
+                         ("open", "--key", "-", "--in", str(self.outside), "--out", str(inside / "opened")),
+                         ("seal", "--to", public, "--in", str(report), "--out", str(inside / "sealed.json"))):
+                with self.subTest(argv=argv), self.assertRaises(SystemExit) as stopped:
+                    self.run_main(*argv)
+                self.assertIn("inside the git repository", str(stopped.exception))
+            self.assertEqual([p.name for p in inside.iterdir() if p.name not in (".git", "sub")], [])
+
+    def test_outside_one_the_files_are_the_owners_alone(self):
+        report = self.outside / "report.json"
+        report.write_text(json.dumps(REPORT))
+        _, public = keypair()
+        self.run_main("seal", "--to", public, "--in", str(report), "--out", str(self.outside / "sealed.json"))
+        self.assertEqual((self.outside / "sealed.json").stat().st_mode & 0o777, 0o600)
+
+    def test_open_writes_into_a_new_folder_or_one_it_opened_before(self):
+        private, _ = keypair()
+        source = self.outside / "sealed"
+        source.mkdir()
+        mine = self.outside / "notes"
+        mine.mkdir()
+        (mine / "notes.txt").write_text("mine\n")
+        with self.assertRaises(SystemExit) as stopped, redirect_stderr(io.StringIO()):
+            research.open_dir(private, source, mine)
+        self.assertIn("not a folder research.py open wrote", str(stopped.exception))
+        self.assertEqual([p.name for p in mine.iterdir()], ["notes.txt"])
+        out = self.outside / "opened"
+        for _ in range(2):  # a second key into the same folder
+            with redirect_stderr(io.StringIO()):
+                research.open_dir(private, source, out)
+        self.assertTrue((out / research.OPENED_MARK).is_file())
+
+
 class ResearchReportTool(unittest.TestCase):
     """A research report as the maintainers write it: checked to have the page's shape, sealed to the person's key, and
     what `open` wrote deleted after."""

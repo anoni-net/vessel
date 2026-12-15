@@ -44,7 +44,11 @@ docker compose exec api python -m app.admin settings redeem_paused true    # 正
 docker compose exec api python -m app.admin settings account_cap 230
 ```
 
-nginx 的設定照 `nginx/vessel.anoni.net.conf`，`proxy_pass` 的埠要跟 `deploy/.env` 的 `VESSEL_API_PORT` 一致。來源要限定只接受 Cloudflare 的 IP，後端用 `CF-Connecting-IP` 做頻率限制，繞過 Cloudflare 直接連的話，這個標頭可以被偽造。
+nginx 的設定照 `nginx/vessel.anoni.net.conf`，`proxy_pass` 的埠要跟 `deploy/.env` 的 `VESSEL_API_PORT` 一致。來源要限定只接受 Cloudflare 的 IP，後端用 `CF-Connecting-IP` 做頻率限制，繞過 Cloudflare 直接連的話，這個標頭可以被偽造。範本把沒有經過 Cloudflare 的連線（tailnet 與區域網路）統一成 `direct`，共用一份額度，允許清單（`cloudflare-allow.conf`）新增 Cloudflare 以外的網段時，範本的 `geo` 要一起加。
+
+登入、兌換與確認帳號號碼有兩層頻率限制。後端依來源限制每分鐘 10 次（`app/auth.py`）。nginx 在前面再限制一次，同一個來源每分鐘 20 次，全部來源合計每秒 5 次，超過時回應跟後端相同的 429，其他路徑不受影響。Cloudflare 上沒有設定頻率限制的規則。
+
+nginx 的錯誤紀錄只留 `crit` 以上。後端回應太慢或請求被頻率限制擋下時，預設的等級會寫下請求的路徑與連線的位址，跟不記存取紀錄的做法不一致。改了範本之後執行 `deploy/test/nginx-test.sh`，它用真的 nginx 載入範本，確認後端收到的來源與頻率限制。
 
 前端在 Node 22 的容器裡建置，主機不必安裝 Node.js。
 
@@ -205,7 +209,8 @@ sudo docker compose exec api python -m app.admin probe-controls          # 讀�
 - 主機名稱經 Cloudflare 代理
 - 對這個主機名稱關掉自動注入的 Web Analytics 與 JS Detections，頁面的 CSP 也會擋下它們
 - 不快取
-- `/api/login` 與 `/api/redeem` 依 IP 做速率限制
+- 連到主機時驗證主機的憑證（SSL 模式 Full (strict)），用 Configuration Rule 只對 Vessel 的主機名稱設定
+- 頻率限制不在 Cloudflare 上，由 nginx 與後端負責，見「第一次安裝」
 - `/dns/` 的即時檢測另外用到四個主機名稱 `vessel-dns-0` 到 `vessel-dns-3.anoni.net`，都是經代理、CNAME 到同一台主機的紀錄，nginx 的設定照 `nginx/vessel-dns.anoni.net.conf`。只回應 `/check`，只允許 `https://vessel.anoni.net` 讀取，不記存取紀錄。入口網站 CSP 的 `connect-src` 要列出這四個主機名稱
 
 ## 裝置檢測
