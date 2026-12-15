@@ -17,7 +17,7 @@
 # 升級, and image.sh push.
 FROM amneziavpn/amneziawg-go:3.1.20261116@sha256:e6ac67745f024e3e41a4897b8e72f090cd15c375e42c7e3e6f9c981e057edafd AS upstream
 
-FROM golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS build
 ARG AWG_VERSION=v3.1.20261116
 RUN apk add --no-cache build-base
 COPY amneziawg-deps/go.mod /deps/go.mod
