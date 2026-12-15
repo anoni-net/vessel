@@ -723,6 +723,18 @@ def report(conn: psycopg.Connection, days: int) -> None:
         (policy.personal_quota(conn),),
     )
     print(f"accounts at the monthly quota: {full}")
+    # whether the filters do anything: the devices in use by their filter, and the lookups blocked each month
+    # (account_usage, kept a year), malware and scam lists / ad list
+    print("devices with traffic this month by filter: " + counts(
+        conn,
+        "SELECT d.dns_filter, count(*) FROM devices d JOIN device_usage u ON u.device_id = d.id "
+        f"WHERE u.period = {MONTH} AND u.rx_bytes + u.tx_bytes > 0 GROUP BY 1 ORDER BY 1",
+    ))
+    months = conn.execute(
+        "SELECT period, sum(blocked), sum(blocked_ads) FROM account_usage GROUP BY 1 ORDER BY 1"
+    ).fetchall()
+    print("blocked lookups by month (malware and scams / ads): "
+          + (", ".join(f"{p:%Y-%m} {b} / {a}" for p, b, a in months) or "-"))
     # BitTorrent on each open node since its container started (node/start.sh, node_totals): packets that look like it,
     # and the bytes of the connections they were in; whole-node totals and lower bounds, since encryption hides some
     bt = {}
@@ -738,14 +750,17 @@ def report(conn: psycopg.Connection, days: int) -> None:
                if "bt-up-bytes" in c and "bt-down-bytes" in c else "")
             for region, c in bt.items()))
     print(f"daily, UTC, last {days} days (active: devices with a handshake that day; failing: the most devices at once"
-          " whose handshakes reached the node without a connection being made):")
-    print(f"  {'day':10}  {'region':6}  {'active':>6}  {'traffic':>9}  {'expired':>7}  {'failing':>7}")
-    for day, region, active, rx, tx, expired, stuck in conn.execute(
-        "SELECT day, region_id, active_devices, rx_bytes, tx_bytes, expired_devices, failing_devices FROM daily_stats "
-        "WHERE day > current_date - %s ORDER BY day, region_id",
+          " whose handshakes reached the node without a connection being made; blocked: lookups the malware and scam"
+          " lists blocked; ads: lookups the ad list blocked):")
+    print(f"  {'day':10}  {'region':6}  {'active':>6}  {'traffic':>9}  {'expired':>7}  {'failing':>7}  {'blocked':>7}"
+          f"  {'ads':>7}")
+    for day, region, active, rx, tx, expired, stuck, blocked, ads in conn.execute(
+        "SELECT day, region_id, active_devices, rx_bytes, tx_bytes, expired_devices, failing_devices, blocked, "
+        "blocked_ads FROM daily_stats WHERE day > current_date - %s ORDER BY day, region_id",
         (days,),
     ):
-        print(f"  {day.isoformat():10}  {region:6}  {active:6}  {size(rx + tx):>9}  {expired:7}  {stuck:7}")
+        print(f"  {day.isoformat():10}  {region:6}  {active:6}  {size(rx + tx):>9}  {expired:7}  {stuck:7}  {blocked:7}"
+              f"  {ads:7}")
 
 
 def probes(conn: psycopg.Connection, days: int, csv: bool) -> None:
