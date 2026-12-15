@@ -26,6 +26,10 @@ same --out: destinations.csv is made from everything opened there.
 
 The private key never goes to a host, nor to a file here: age reads it from stdin.
 
+What this writes is for the maintainer alone: files are made readable by their owner only, and a key, an opened folder
+or a sealed report is not written inside a git repository, where one `git add` would publish it. `open` writes into a
+new folder, or one it opened into before.
+
 A research report is sealed as the analysis host seals an inspection's report (inspect/analyze.py, `sealed_output`),
 with its own kind, so that one cannot pass for the other: the portal stores only what this prints. `done` deletes a
 folder only where `open` left its mark in it."""
@@ -62,6 +66,14 @@ def raw_public(private):
 
 def fingerprint(raw):
     return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def outside_repo(path, what):
+    """Stop before writing a key or what a key opened into a git work tree: this repository is public."""
+    here = Path(path).resolve()
+    for folder in (here, *here.parents):
+        if (folder / ".git").exists():
+            raise SystemExit(f"research: {path} is inside the git repository at {folder}: keep {what} outside any repository")
 
 
 def command(name):
@@ -238,6 +250,9 @@ def open_dir(key, source, out):
     """Open what is sealed to the key: .age files with an age identity, .sealed ones with an X25519 key."""
     pq = isinstance(key, str)
     mine = None if pq else fingerprint(raw_public(key))
+    # a new folder, or one `open` wrote before (the other key's half): never among files that are something else's
+    if out.exists() and not (out / OPENED_MARK).is_file() and (not out.is_dir() or any(out.iterdir())):
+        raise SystemExit(f"research: {out} is there already and is not a folder research.py open wrote: name a new one")
     out.mkdir(parents=True, exist_ok=True, mode=0o700)
     (out / OPENED_MARK).write_text(f"opened from {source.resolve()} by research.py open; research.py done deletes it\n")
     opened, skipped = 0, 0
@@ -421,7 +436,10 @@ def main():
     dn.add_argument("--dir", required=True, type=Path)
     dn.add_argument("--also", nargs="*", default=[], type=Path)
     args = parser.parse_args()
+    os.umask(0o077)
     if args.cmd == "keygen":
+        if args.out != "-":
+            outside_repo(args.out, "the key")
         keygen(args.out)
     elif args.cmd == "check":
         report = read_report(args.source)
@@ -430,6 +448,7 @@ def main():
     elif args.cmd == "seal":
         sealed = json.dumps(seal_report(read_report(args.source), args.to))
         if args.out:
+            outside_repo(args.out, "the report")
             args.out.write_text(sealed + "\n")
         else:
             print(sealed)
@@ -438,6 +457,7 @@ def main():
     elif args.cmd == "table":
         print(f"destinations {len(write_table(args.dir))}", file=sys.stderr)
     else:
+        outside_repo(args.out, "what the key opens")
         open_dir(read_key(args.key), args.source, args.out)
 
 

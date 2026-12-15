@@ -131,12 +131,15 @@ python3 -I /opt/vessel-inspect-app/analyze.py research delete --id <ID>  # 停�
 維護者的鑰匙與解密用 `tools/research/research.py`，在維護者自己的電腦上執行，需要 age 1.4.0（`age` 與 `age-keygen`），解開舊的 `.sealed` 另外需要 `cryptography`：
 
 ```bash
-python3 tools/research/research.py keygen --out - | gpg -e -r <自己的 PGP 鑰匙> > research-key.gpg   # 公鑰印在 stderr
-scp -r <分析主機>:/var/lib/vessel-inspect/research/<ID> ./<ID>
-gpg -d research-key.gpg | python3 tools/research/research.py open --key - --in ./<ID> --out ./<ID>-open
+R=~/vessel-research && mkdir -p -m 700 $R && umask 077          # repo 以外、只有自己能讀取的資料夾
+python3 tools/research/research.py keygen --out - | gpg -e -r <自己的 PGP 鑰匙> > $R/research-key.gpg   # 公鑰印在 stderr
+scp -r <分析主機>:/var/lib/vessel-inspect/research/<ID> $R/<ID>
+gpg -d $R/research-key.gpg | python3 tools/research/research.py open --key - --in $R/<ID> --out $R/<ID>-open
 ```
 
-`keygen` 呼叫 `age-keygen -pq` 產生後量子金鑰，確認公鑰是 `age1pq1` 開頭，`--out` 指定檔案時權限是 600，已經有同名的檔案就停止，不會覆寫。直接用 `age-keygen | gpg -e -r <自己的 PGP 鑰匙> > research-key.gpg` 也可以，age 1.4.0 預設就是後量子金鑰，公鑰同樣印在 stderr。
+鑰匙、解開的資料夾與報告的草稿都放在 repo 以外。這個 repo 是公開的，檔案放在工作目錄裡，一次 `git add` 就會公開。`research.py` 寫出的檔案只有自己能讀取，`keygen`、`open` 與 `seal` 的 `--out` 指到 git 的工作目錄裡時會停止。`open` 只寫進新的資料夾，或它之前解開過的資料夾。
+
+`keygen` 呼叫 `age-keygen -pq` 產生後量子金鑰，確認公鑰是 `age1pq1` 開頭，`--out` 指定檔案時權限是 600，已經有同名的檔案就停止，不會覆寫。直接用 `age-keygen | gpg -e -r <自己的 PGP 鑰匙> > $R/research-key.gpg` 也可以，age 1.4.0 預設就是後量子金鑰，公鑰同樣印在 stderr。
 
 `open` 依鑰匙的種類解開對應的檔案。age 的身分（`AGE-SECRET-KEY-PQ-1` 開頭）解開 `.age`，私鑰經 stdin 交給 `age --decrypt -i -`，不寫成暫存檔。舊的 X25519 私鑰解開 `.sealed`。換鑰匙前後寫入的資料夾兩種都有，各用各的鑰匙執行一次，`--out` 指定同一個資料夾，不屬於這把鑰匙的檔案計入最後一行的 `not sealed to this key`。
 
@@ -147,12 +150,12 @@ gpg -d research-key.gpg | python3 tools/research/research.py open --key - --in .
 研究報告照 `tools/research/REPORT.md` 寫成 JSON，在維護者的電腦上用那次檢測的公鑰加密，入口網站只收到密文，使用者在檢測頁用自己的報告鑰匙打開（規劃見 toomore/anoni-net-ws#559）：
 
 ```bash
-python3 tools/research/research.py check --in report.json            # 檢測頁畫得出來
+python3 tools/research/research.py check --in $R/report.json            # 檢測頁畫得出來
 ssh <入口主機> 'cd ~/app/vessel/deploy && sudo docker compose exec -T api python -m app.admin research list'
 KEY=$(ssh <入口主機> 'cd ~/app/vessel/deploy && sudo docker compose exec -T api python -m app.admin research key <ID>')
-python3 tools/research/research.py seal --to "$KEY" --in report.json --out sealed.json
-ssh <入口主機> 'cd ~/app/vessel/deploy && sudo docker compose exec -T api python -m app.admin research deliver <ID>' < sealed.json
-python3 tools/research/research.py done --dir ./<ID>-open --also report.json sealed.json
+python3 tools/research/research.py seal --to "$KEY" --in $R/report.json --out $R/sealed.json
+ssh <入口主機> 'cd ~/app/vessel/deploy && sudo docker compose exec -T api python -m app.admin research deliver <ID>' < $R/sealed.json
+python3 tools/research/research.py done --dir $R/<ID>-open --also $R/report.json $R/sealed.json
 ```
 
 `research list` 列出已經結束、資料還在保存期間的研究檢測，以及哪些已經有研究報告。`key` 印出使用者的瀏覽器產生的公鑰，公鑰本來就是公開的值。`seal` 先做 `check` 的檢查，再用跟分析主機相同的方式加密（`analyze.py` 的 `sealed_output`，種類是 `research`），後量子的公鑰需要 age 1.4.0。`deliver` 只收 `seal` 的輸出，確認跟那次檢測的鑰匙種類相符，再次執行會取代前一份。研究報告跟著那筆檢測保存與刪除，使用者的站內信箱出現「研究報告可以看了」的通知。

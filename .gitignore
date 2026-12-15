@@ -16,3 +16,10 @@ dist-onion-ssr/
 
 # the sitemap dates of the last build (web/scripts/prerender.mjs)
 web/.lastmod-*.json
+
+# a maintainer's research key, what it opened and the report drafts (tools/research/research.py) belong outside the
+# repository; these names are the ones inspect/README.md used before
+research-key*
+*-open/
+report.json
+sealed.json
