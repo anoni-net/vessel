@@ -121,6 +121,11 @@ jobs:
       # the values that stay clear of two open upstream defects
       - name: AmneziaWG parameters
         run: bash node/test/awg-params-test.sh
+      # the portal's nginx file loads, tells the API who is asking, and limits sign-ins
+      - name: portal nginx
+        run: |
+          command -v nginx >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q nginx-light; }
+          bash deploy/test/nginx-test.sh
       # only the lists that changed are transferred
       - name: pull-lists
         run: bash node/test/pull-lists-test.sh
