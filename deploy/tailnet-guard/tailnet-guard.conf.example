@@ -1,4 +1,11 @@
-# the tailnet addresses (IPv4 and IPv6) of the nodes and of the analysis host, separated by spaces; `tailscale ip` on each
-# host prints them. Installed as /etc/vessel/tailnet-guard.conf, mode 600: the addresses stay on the host
+# Installed as /etc/vessel/tailnet-guard.conf, mode 600: the addresses stay on the host. `tailscale ip` on each host
+# prints its tailnet addresses; list both the IPv4 and the IPv6 one, separated by spaces. Leave this host itself out.
+#
+# on the portal's host: the nodes reach DNS and the zones, the analysis host DNS (the defaults)
 NODES=""
 INSPECT=""
+# on a node: the other nodes and the analysis host open nothing here
+#NODE_PORTS=""
+#INSPECT_PORTS=""
+# on the analysis host: the nodes reach only the port the captures are sent to (VESSEL_INSPECT_LISTEN); INSPECT stays empty
+#NODE_PORTS="9400"

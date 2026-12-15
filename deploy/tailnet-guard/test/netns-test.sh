@@ -33,7 +33,7 @@ while True:
     for key, _ in sel.select():
         key.fileobj.accept()[0].close()
 PY
-ip netns exec "$H" python3 "$T/listen.py" $HOST 53 5300 5432 8090 & pids+=($!)
+ip netns exec "$H" python3 "$T/listen.py" $HOST 53 5300 5432 8090 9400 & pids+=($!)
 ip netns exec "$P" python3 "$T/listen.py" $NODE 45876 & pids+=($!)
 # $1: the namespace, $2: from, $3: to, $4: the port
 reach() { ip netns exec "$1" python3 -c 'import socket,sys; socket.create_connection((sys.argv[2], int(sys.argv[3])), 2, (sys.argv[1], 0))' "$2" "$3" "$4" 2>/dev/null; }
@@ -59,6 +59,24 @@ reach "$H" $HOST $NODE 45876 || fail "the host no longer reaches the node"
 # again: the same rules, not twice
 n=$(rules); guard start; [ "$(rules)" = "$n" ] || fail "a second start left $(rules) rules, not $n"
 no $NODE 5432 "after a second start the node reaches the database's port"
+# as on the analysis host: the nodes reach the port the captures go to, and nothing else
+printf 'NODES="%s"\nNODE_PORTS="9400"\n' $NODE > "$T/conf"
+guard start
+yes $NODE 9400 "on the analysis host, the node does not reach the captures' port"
+no $NODE 53 "on the analysis host, the node reaches the resolver's port"
+no $NODE 5300 "on the analysis host, the node reaches another port"
+yes $INSPECT 5432 "a host the configuration no longer names is still held back"
+# as on a node: the other nodes and the analysis host open nothing
+printf 'NODES="%s"\nINSPECT="%s"\nNODE_PORTS=""\nINSPECT_PORTS=""\n' $NODE $INSPECT > "$T/conf"
+guard start
+for port in 53 5300 5432 9400; do
+  no $NODE $port "on a node, another node reaches $port"
+  no $INSPECT $port "on a node, the analysis host reaches $port"
+done
+yes $OTHER 5432 "on a node, a device that is neither is held back"
+reach "$H" $HOST $NODE 45876 || fail "on a node, what the host opens is held back"
+# the chain of the first version is cleared with the rest
+ip netns exec "$H" iptables -t mangle -N VESSEL-TS-PEER
 guard stop
 [ "$(rules)" = 0 ] || fail "stop left rules"
 yes $NODE 5432 "after stop the node does not reach the host"
