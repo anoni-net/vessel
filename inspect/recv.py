@@ -158,7 +158,9 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         header = await reader.readexactly(24)
         # One connection a node. A node that connects again has given up its old connection, which may not have been
         # closed on this side yet: the old one ends here, its file is cut, and the new one goes on.
-        if (old := live.get(node)) is not None:
+        # Looked at again after each wait: another new connection may have taken the place meanwhile. Nothing is
+        # awaited between the last look and taking the place.
+        while (old := live.get(node)) is not None:
             old.cancel()
             await asyncio.wait({old})
         live[node] = asyncio.current_task()

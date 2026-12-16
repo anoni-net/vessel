@@ -1563,6 +1563,27 @@ class Recv(Base):
 
         asyncio.run(go())
 
+    def test_connections_that_come_at_once_leave_one(self):
+        async def go():
+            _, _, first = self.connection()
+            await asyncio.sleep(0.01)
+            # both find the first one there, and wait for it to end at the same time
+            later = [self.connection() for _ in range(3)]
+            await asyncio.sleep(0.05)
+            going = [task for _, _, task in later if not task.done()]
+            self.assertTrue(first.done())
+            self.assertEqual(len(going), 1)
+            self.assertEqual(recv.live, {"node-1": going[0]})
+            self.assertEqual([s.dir.name for s in recv.spools], ["node-1"])
+            self.assertEqual(sorted(f.suffix for f in (analyze.HOME / "spool" / "node-1").iterdir()).count(".part"), 1)
+            for reader, _, _ in later:
+                reader.feed_eof()
+            await asyncio.gather(*going)
+            self.assertEqual((recv.live, recv.spools), ({}, set()))
+            self.assertEqual(list((analyze.HOME / "spool" / "node-1").glob("*.part")), [])
+
+        asyncio.run(go())
+
     def test_a_connection_that_never_says_who_it_is_does_not_end_the_nodes_own(self):
         async def go():
             reader, _, mine = self.connection()
