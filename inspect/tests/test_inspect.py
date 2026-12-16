@@ -893,7 +893,29 @@ class Addresses(Base):
     def test_someone_elses_connection_is_not_this_devices(self):
         row = {**self.conn("10.8.1.3"), "id.orig_h": "203.0.113.7"}
         analyze.merge("n1", {}, logs(conn=[row]), self.lists)
-        self.assertTrue(analyze.report("n1", "203.0.113.7").get("empty"))
+        self.assertEqual(list(analyze.HOME.rglob("203.0.113.7*")), [])
+        with self.assertRaises(ValueError):
+            analyze.report("n1", "203.0.113.7")
+
+    def test_what_is_not_a_devices_address_names_no_file(self):
+        outside = analyze.HOME.parent / "vessel-test-outside"
+        self.addCleanup(lambda: [p.unlink() for p in outside.parent.glob("vessel-test-outside*")])
+        odd = ["10.8.1.3/../../../../vessel-test-outside", "10.8.1./x", "10.8.1.03", "10.8.1.256", "10.8.1.3 ", "10.8.1", "",
+               None, 7, ["10.8.1.3"]]
+        for address in odd:
+            self.assertFalse(analyze.is_device(address), address)
+            with self.assertRaises(ValueError):
+                analyze.state_path("n1", address)
+        for node in ("../n1", "", "n1/x", ".n1"):
+            with self.assertRaises(ValueError):
+                analyze.state_path(node, "10.8.1.3")
+        # rows with such addresses among a device's own: the device's are counted, nothing is written for the rest
+        rows = [{**self.conn("10.8.1.3"), "id.orig_h": a} for a in odd if isinstance(a, str)] + [self.conn("10.8.1.3")]
+        totals = {("10.8.1.3", analyze.hour_of(T0)): [10, 20], ("10.8.1.3/../../../../vessel-test-outside", analyze.hour_of(T0)): [1, 1]}
+        analyze.merge("n1", totals, logs(conn=rows, dns=[{**dns("tracker.example"), "id.orig_h": "10.8.1./x"}]), self.lists)
+        self.assertEqual([p.name for p in (analyze.HOME / "state").rglob("*") if p.is_file()], ["10.8.1.3.json"])
+        self.assertEqual(list(outside.parent.glob("vessel-test-outside*")), [])
+        self.assertEqual(analyze.report("n1", "10.8.1.3")["hours"][0]["up"], 10)
 
     def test_without_the_table_no_address_is_compared(self):
         (analyze.HOME / "lists" / "stalkerware-apps.csv").unlink()
@@ -1709,6 +1731,29 @@ class Leftovers(Base):
         with mock.patch.object(analyze.subprocess, "run", fake), redirect_stderr(io.StringIO()):
             self.assertEqual(set(ZEEK_LOGS(capture)), {"conn", "dns", "ssl", "quic", "http"})
 
+    def test_a_log_of_zeeks_is_read_only_as_a_file_of_its_own_and_of_a_size(self):
+        work = analyze.HOME / "w"
+        work.mkdir()
+        self.assertEqual(analyze.zeek_log(work / "conn.log"), [])
+        (work / "conn.log").write_text('#fields\n{"uid": "C1"}\n{"uid": "C2"}\n')
+        self.assertEqual(analyze.zeek_log(work / "conn.log"), [{"uid": "C1"}, {"uid": "C2"}])
+        # a link to a file of the host's, in the place of a log
+        secret = analyze.HOME / "secret"
+        secret.write_text('{"uid": "from elsewhere"}\n')
+        (work / "dns.log").symlink_to(secret)
+        with self.assertRaises(OSError):
+            analyze.zeek_log(work / "dns.log")
+        (work / "ssl.log").mkdir()
+        os.mkfifo(work / "quic.log")
+        for name in ("ssl.log", "quic.log"):
+            with self.assertRaises((OSError, ValueError)):
+                analyze.zeek_log(work / name)
+        (work / "http.log").write_text('{"uid": "C1"}\n[1, 2]\n')
+        with mock.patch.object(analyze, "ZEEK_LOG_BYTES", 8), self.assertRaises(ValueError):
+            analyze.zeek_log(work / "conn.log")
+        # a line that is not an object is not a row
+        self.assertEqual(analyze.zeek_log(work / "http.log"), [{"uid": "C1"}])
+
     def test_a_batch_first_stops_the_zeek_an_earlier_one_left(self):
         analyze.batch()
         self.stopped.assert_called_once()
@@ -1785,6 +1830,12 @@ class Leftovers(Base):
         self.assertNotIn("purge", batch)
         self.assertIn("analyze.py purge --days 8", (units / "vessel-inspect-purge.service").read_text())
         self.assertIn("OnUnitActiveSec=1h", (units / "vessel-inspect-purge.timer").read_text())
+        # both write under the inspection's directory and nowhere else on the host
+        for name in ("vessel-inspect-batch.service", "vessel-inspect-purge.service"):
+            unit = (units / name).read_text().splitlines()
+            for line in ("ProtectSystem=strict", "ReadWritePaths=/var/lib/vessel-inspect", "PrivateTmp=yes", "NoNewPrivileges=yes"):
+                self.assertIn(line, unit, name)
+            self.assertTrue(any(line.startswith("MemoryMax=") for line in unit), name)
 
     def test_a_capture_that_breaks_the_analysis_does_not_hold_back_the_ones_after_it(self):
         spool = analyze.HOME / "spool" / "n"

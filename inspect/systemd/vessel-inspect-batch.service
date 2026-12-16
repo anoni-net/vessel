@@ -9,3 +9,20 @@ ExecStart=/usr/bin/python3 -I /opt/vessel-inspect-app/analyze.py batch
 # A run takes seconds. One still going after this long is stopped, and the next one starts five minutes later: it
 # stops the Zeek this one left and goes on with the captures that are waiting.
 TimeoutStartSec=45min
+# It reads the captures, runs Zeek through Docker and writes under its own directory, nothing else: the rest of the
+# system is read-only to it. The directory is VESSEL_INSPECT_HOME in /etc/vessel-inspect.env; change both together.
+# Zeek's memory is the container's own (analyze.py, ZEEK_RUN); this bounds the analysis around it.
+ReadWritePaths=/var/lib/vessel-inspect
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+MemoryMax=2G

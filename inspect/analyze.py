@@ -41,6 +41,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -57,6 +58,10 @@ EXCLUDE = Path(os.environ.get("VESSEL_INSPECT_EXCLUDE", Path(__file__).resolve()
 # Zeek, change the digest in the Dockerfile, build, and run the tests against it.
 ZEEK_IMAGE = "localhost/vessel-zeek"
 SUBNET = "10.8.1."
+NODE_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}")
+# One of Zeek's logs for a capture of five minutes is kilobytes. Zeek's user writes them, and may have been made to
+# write anything: a log is read only as a file of its own, of at most this size.
+ZEEK_LOG_BYTES = 256 * 1024 * 1024
 RESOLVERS = {"10.8.1.1", "10.8.1.253", "10.8.1.254"}
 AD_BLOCK_TARGET = "blocked.vessel"
 AD_BLOCK_WIRE = b"\x07blocked\x06vessel\x00"  # the name as it appears in an answer
@@ -540,6 +545,24 @@ def tries(path):
         return 0
 
 
+def zeek_log(path):
+    """The rows of one of Zeek's logs, or none where Zeek wrote no such log. A link in its place, anything that is
+    not a file, or one beyond ZEEK_LOG_BYTES fails the capture's analysis."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return []
+    with os.fdopen(fd, "rb") as log:
+        found = os.fstat(log.fileno())
+        if not stat.S_ISREG(found.st_mode) or found.st_size > ZEEK_LOG_BYTES:
+            raise ValueError(f"{path.name}: not a log of Zeek's")
+        rows = [json.loads(line) for line in log.read(ZEEK_LOG_BYTES + 1).splitlines() if line.startswith(b"{")]
+    # a row is an object: what reads the rows asks them for fields
+    if not all(isinstance(row, dict) for row in rows):
+        raise ValueError(f"{path.name}: not a log of Zeek's")
+    return rows
+
+
 def zeek_logs(path):
     (HOME / "work").mkdir(mode=0o700, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=HOME / "work") as work:
@@ -554,8 +577,7 @@ def zeek_logs(path):
                 )
             logs = {}
             for name in LOGS:
-                log = Path(work) / f"{name}.log"
-                logs[name] = [json.loads(line) for line in log.open() if line.startswith("{")] if log.exists() else []
+                logs[name] = zeek_log(Path(work) / f"{name}.log")
             return logs
         except subprocess.TimeoutExpired:
             # with Docker itself not answering, any capture would have run out of time: that one is not counted
@@ -572,20 +594,35 @@ def zeek_logs(path):
                 print(f"clearing Zeek's logs: {e}", file=sys.stderr)
 
 
+def is_device(address):
+    """Whether this is an address of the tunnel's subnet, written the one way there is. The addresses in Zeek's rows
+    become file names: Zeek wrote those rows from packets anyone can shape."""
+    try:
+        return isinstance(address, str) and address.startswith(SUBNET) and str(ipaddress.IPv4Address(address)) == address
+    except ValueError:
+        return False
+
+
 def state_path(node, address):
+    if not NODE_NAME.fullmatch(node) or not is_device(address):
+        raise ValueError("not a node and a device's address")
     return HOME / "state" / node / f"{address}.json"
+
+
+def new_state(node, address):
+    return {"node": node, "address": address, "hours": {}, "marks": {}, "dns": {"total": 0, "nx": 0, "ads": 0},
+            "hits": {}, "bypass": 0, "bypass_hours": [], "bypass_last": None, "bypass_filled": True, "plain": 0, "old_tls": 0, "ads_bytes": 0,
+            "odd_ports": 0, "local": 0, "tcp": [0, 0],
+            "random_nx": 0, "carry": 0, "dyndns": 0, "hoster": 0,
+            # the key the destinations are hashed with, and their last connection times
+            "key": secrets.token_hex(32), "timers": {}, "timers_full": False,
+            "first": None, "last": None}
 
 
 def load_state(node, address):
     path = state_path(node, address)
     if not path.exists():
-        return {"node": node, "address": address, "hours": {}, "marks": {}, "dns": {"total": 0, "nx": 0, "ads": 0},
-                "hits": {}, "bypass": 0, "bypass_hours": [], "bypass_last": None, "bypass_filled": True, "plain": 0, "old_tls": 0, "ads_bytes": 0,
-                "odd_ports": 0, "local": 0, "tcp": [0, 0],
-                "random_nx": 0, "carry": 0, "dyndns": 0, "hoster": 0,
-                # the key the destinations are hashed with, and their last connection times
-                "key": secrets.token_hex(32), "timers": {}, "timers_full": False,
-                "first": None, "last": None}
+        return new_state(node, address)
     state = json.loads(path.read_text())
     # an older state kept the names that did not exist; they go with the next write
     state.pop("nx_names", None)
@@ -694,7 +731,12 @@ def merge(node, totals, logs, lists):
     """Fold one capture into each device's counts."""
     states = {}
 
+    strays = {}
+
     def get(address):
+        # a row of Zeek's with something else for an address is counted nowhere: nothing is read or written for it
+        if not is_device(address):
+            return strays.setdefault(str(address), new_state(node, str(address)))
         if address not in states:
             states[address] = load_state(node, address)
         return states[address]
@@ -1201,7 +1243,8 @@ def research_meta(rid):
     except (OSError, ValueError):
         return None
     if not (isinstance(meta, dict) and isinstance(meta.get("node"), str) and isinstance(meta.get("address"), str)
-            and all(isinstance(meta.get(k), int) for k in ("until", "delete_at"))):
+            and all(isinstance(meta.get(k), int) for k in ("until", "delete_at"))
+            and NODE_NAME.fullmatch(meta["node"]) and is_device(meta["address"])):
         return None
     return meta
 

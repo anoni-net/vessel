@@ -182,7 +182,7 @@ command="/opt/vessel-inspect-app/inspect-remote",restrict,from="<入口主機的
 
 分析主機需要 Docker、Python 3、`python3-cryptography`（舊的 X25519 公鑰）、age 1.4.0（後量子公鑰）與 Tailscale，節點需要 `tcpdump`，以及 `node/README.md` 的「裝置檢測」。
 
-Zeek 讀取的封包內容可能被任何人操控，所以容器以 `nobody`（UID 65534）執行，不連網路、拿掉所有特權、檔案系統唯讀，記憶體與行程數有上限（`analyze.py` 的 `ZEEK_RUN`）。封包從標準輸入讀取，容器裡只掛載這一次的紀錄目錄。
+Zeek 讀取的封包內容可能被任何人操控，所以容器以 `nobody`（UID 65534）執行，不連網路、拿掉所有特權、檔案系統唯讀，記憶體與行程數有上限（`analyze.py` 的 `ZEEK_RUN`）。封包從標準輸入讀取，容器裡只掛載這一次的紀錄目錄。Zeek 寫出的紀錄只當成一般檔案讀取，連結與超過 256 MB 的檔案會讓那一份封包的分析失敗。紀錄裡的位址要是通道子網路的位址才會累計，其他的不讀也不寫任何檔案。分析與清除的服務（`vessel-inspect-batch.service`、`vessel-inspect-purge.service`）只能寫入 `/var/lib/vessel-inspect`，系統其他部分唯讀，記憶體有上限。
 
 映像在分析主機上從 `inspect/zeek/Dockerfile` 建置，名稱是 `localhost/vessel-zeek`。官方映像的 Debian 套件停在它建置的那一天，這一層把套件升級到當下的版本，Zeek 本身不變。每個月，或 Security 分頁列出這個映像的漏洞時重新建置一次，`--no-cache` 才會取得新的套件：
 

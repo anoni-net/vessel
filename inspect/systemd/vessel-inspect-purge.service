@@ -6,3 +6,19 @@ Type=oneshot
 EnvironmentFile=/etc/vessel-inspect.env
 ExecStart=/usr/bin/python3 -I /opt/vessel-inspect-app/analyze.py purge --days 8
 TimeoutStartSec=10min
+# It deletes under the inspection's directory, nothing else: the rest of the system is read-only to it. The directory
+# is VESSEL_INSPECT_HOME in /etc/vessel-inspect.env; change both together.
+ReadWritePaths=/var/lib/vessel-inspect
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+MemoryMax=512M
