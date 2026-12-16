@@ -51,9 +51,11 @@ from pathlib import Path
 
 HOME = Path(os.environ.get("VESSEL_INSPECT_HOME", "/var/lib/vessel-inspect"))
 EXCLUDE = Path(os.environ.get("VESSEL_INSPECT_EXCLUDE", Path(__file__).resolve().parent.parent / "node" / "exclude.txt"))
-# Zeek 9.0.2, what the lts tag was on 2026-12-15. Zeek reads every captured packet: the digest keeps a moved tag from
-# changing what runs here. To upgrade, pull the new image, run the tests against it, then change this.
-ZEEK_IMAGE = "zeek/zeek@sha256:3e411089767bdcb3c5e6c07c1326d8bbad95a7a5515c7fc345ca48373ca66366"
+# Zeek reads every captured packet. The image is built on this host from inspect/zeek/Dockerfile: the official one,
+# fixed by digest there, with its Debian packages upgraded. The name is under localhost/, which Docker takes for a
+# registry on this host: an image that was never built is an error, not something fetched from elsewhere. To upgrade
+# Zeek, change the digest in the Dockerfile, build, and run the tests against it.
+ZEEK_IMAGE = "localhost/vessel-zeek"
 SUBNET = "10.8.1."
 RESOLVERS = {"10.8.1.1", "10.8.1.253", "10.8.1.254"}
 AD_BLOCK_TARGET = "blocked.vessel"

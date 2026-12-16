@@ -10,6 +10,7 @@
 |---|---|
 | `recv.py` | 接收節點的串流，切成 spool 檔案，寫完才改成正式檔名 |
 | `analyze.py` | 用 Zeek 分析封包、累計到每台裝置，封包隨即刪除，也負責更新名單、輸出結果與清除資料 |
+| `zeek/` | Zeek 的映像：官方映像（以 digest 固定）加一層 Debian 套件升級，在分析主機上建置 |
 | `systemd/` | 接收服務、每 5 分鐘分析一次的計時器、每小時清除一次的計時器，以及每 6 小時更新名單的計時器 |
 
 節點端的 `node/host/vessel-inspect-stream.sh` 在容器的網路空間讀 NFLOG，由主機上的 `vessel-inspect-send.py` 開連線送出，走主機本來就有的 Tailscale。分析主機關閉連線、當機或斷網時，一分鐘內服務會結束並重新連線。節點的 `node.env` 沒有設定 `INSPECT_SINK` 時，服務不會做任何事。
@@ -183,6 +184,15 @@ command="/opt/vessel-inspect-app/inspect-remote",restrict,from="<入口主機的
 
 Zeek 讀取的封包內容可能被任何人操控，所以容器以 `nobody`（UID 65534）執行，不連網路、拿掉所有特權、檔案系統唯讀，記憶體與行程數有上限（`analyze.py` 的 `ZEEK_RUN`）。封包從標準輸入讀取，容器裡只掛載這一次的紀錄目錄。
 
+映像在分析主機上從 `inspect/zeek/Dockerfile` 建置，名稱是 `localhost/vessel-zeek`。官方映像的 Debian 套件停在它建置的那一天，這一層把套件升級到當下的版本，Zeek 本身不變。每個月，或 Security 分頁列出這個映像的漏洞時重新建置一次，`--no-cache` 才會取得新的套件：
+
+```bash
+install -d /opt/vessel-inspect-app/zeek && cp inspect/zeek/Dockerfile /opt/vessel-inspect-app/zeek/
+docker build --pull --no-cache -t localhost/vessel-zeek /opt/vessel-inspect-app/zeek
+```
+
+映像還沒有建置時分析會失敗，封包留到下一次，所以已經在運作的分析主機先建置映像，再換上新的 `analyze.py`。升級 Zeek 時改 Dockerfile 的 digest，在本機建置並執行 `inspect/tests`，合併之後在分析主機重新建置。
+
 age 用官方 GitHub release 的 1.4.0，下載之後比對 SHA-256 再安裝。Debian 與 Ubuntu 的 apt 套件版本較舊，不支援後量子金鑰。下方的 SHA-256 是 release 頁面記錄的值，x86_64 的主機用 `linux-amd64`，ARM 的主機用 `linux-arm64`：
 
 | 檔案 | SHA-256 |
@@ -198,6 +208,8 @@ tar -xzf /tmp/age.tar.gz -C /tmp age/age && install -m 755 /tmp/age/age /usr/loc
 
 # 分析主機
 install -d /opt/vessel-inspect-app; cp inspect/recv.py inspect/analyze.py inspect/inspect-remote node/exclude.txt /opt/vessel-inspect-app/
+install -d /opt/vessel-inspect-app/zeek && cp inspect/zeek/Dockerfile /opt/vessel-inspect-app/zeek/
+docker build --pull --no-cache -t localhost/vessel-zeek /opt/vessel-inspect-app/zeek
 printf 'VESSEL_INSPECT_LISTEN=<tailnet IP>:9400\nVESSEL_INSPECT_NODES=sg=<sg 節點的 tailnet IP> jp=<jp 節點的 tailnet IP>\nVESSEL_INSPECT_HOME=/var/lib/vessel-inspect\nVESSEL_INSPECT_EXCLUDE=/opt/vessel-inspect-app/exclude.txt\nVESSEL_INSPECT_AGE=/usr/local/bin/age\n' > /etc/vessel-inspect.env
 install -d -m 700 /var/lib/vessel-inspect
 python3 -I /opt/vessel-inspect-app/analyze.py update-lists
