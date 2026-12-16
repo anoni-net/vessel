@@ -435,6 +435,24 @@ def connection_bytes(row, flows, counted):
     return {row.get("id.orig_h"): row.get("orig_ip_bytes") or 0, row.get("id.resp_h"): row.get("resp_ip_bytes") or 0}
 
 
+LOGS = ("conn", "dns", "ssl", "quic", "http")
+
+
+def borne_out(logs, flows):
+    """Zeek's rows that the capture bears out: those of a TCP or UDP connection whose originator sent a packet of it.
+
+    Zeek does not name the originator by who sent first alone: a packet from a server's port turns the two ends
+    around, and the packets inside a tunnel (VXLAN, Geneve, GRE, IP in IP) become connections of their own, between
+    the addresses written inside. Either way a row can name a device that sent nothing, and a device's report is made
+    of the rows that name it. So a row counts only where the capture has a packet of that connection from that
+    address (flow_bytes, from the IP headers the node saw), and never from inside a tunnel. A row is found by Zeek's
+    id for its connection, the same in each of its logs. A reply whose question went into the capture before is left
+    out with them: the question was counted there."""
+    sent = {row.get("uid") for row in logs["conn"]
+            if row.get("uid") and not row.get("tunnel_parents") and flows.get(row_flow(row), {}).get(row.get("id.orig_h"))}
+    return {**logs, **{name: [row for row in logs[name] if row.get("uid") in sent] for name in LOGS}}
+
+
 def question_name(dns):
     """The name asked about in a DNS message, or None if the packet was cut before its end."""
     labels, at = [], 12
@@ -494,7 +512,7 @@ def zeek_logs(path):
                 stdin=capture, check=True, capture_output=True,
             )
         logs = {}
-        for name in ("conn", "dns", "ssl", "quic", "http"):
+        for name in LOGS:
             log = Path(work) / f"{name}.log"
             logs[name] = [json.loads(line) for line in log.open() if line.startswith("{")] if log.exists() else []
         # what Zeek wrote is its user's; that user deletes it, then the directory goes
@@ -817,8 +835,9 @@ def batch():
     for path in sorted((HOME / "spool").glob("*/*.pcap")):
         node = path.parent.name
         try:
-            logs = zeek_logs(path)
-            merge(node, traffic(path), {**logs, "blocked": blocked_answers(path), "flows": flow_bytes(path)}, lists)
+            flows = flow_bytes(path)
+            logs = borne_out(zeek_logs(path), flows)
+            merge(node, traffic(path), {**logs, "blocked": blocked_answers(path), "flows": flows}, lists)
         except Exception as e:  # noqa: BLE001 - whatever one capture does wrong, the ones after it are still analysed
             # left in place for the next run; purge deletes what never succeeds
             print(f"{path.name}: {e}", file=sys.stderr)

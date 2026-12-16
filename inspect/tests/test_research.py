@@ -41,17 +41,19 @@ class ResearchCase(Base):
         self.good = analyze.zeek_logs
         self.addCleanup(setattr, analyze, "zeek_logs", self.good)
         analyze.zeek_logs = lambda path: logs(
-            conn=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "1.1.1.1", "id.resp_p": 443, "proto": "tcp",
-                   "orig_ip_bytes": 100, "resp_ip_bytes": 900},
-                  {"ts": T0, "uid": "C2", "id.orig_h": "10.8.1.4", "id.resp_h": "2.2.2.2", "id.resp_p": 443, "proto": "tcp"}],
+            conn=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.orig_p": 50000, "id.resp_h": "1.1.1.1", "id.resp_p": 443,
+                   "proto": "tcp", "orig_ip_bytes": 100, "resp_ip_bytes": 900},
+                  {"ts": T0, "uid": "C2", "id.orig_h": "10.8.1.4", "id.orig_p": 50001, "id.resp_h": "2.2.2.2", "id.resp_p": 443,
+                   "proto": "tcp"}],
             ssl=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "server_name": SECRET},
                  {"ts": T0, "uid": "C2", "id.orig_h": "10.8.1.4", "server_name": "other-device.example"}])
 
     def capture(self, name="a.pcap"):
         spool = analyze.HOME / "spool" / "n1"
         spool.mkdir(parents=True, exist_ok=True)
-        (spool / name).write_bytes(pcap(101, [(T0, ip("10.8.1.3", "1.1.1.1", 100)), (T0, ip("1.1.1.1", "10.8.1.3", 900)),
-                                              (T0, ip("10.8.1.4", "2.2.2.2", 300))]))
+        (spool / name).write_bytes(pcap(101, [(T0, segment("10.8.1.3", 50000, "1.1.1.1", 443, 100)),
+                                              (T0, segment("1.1.1.1", 443, "10.8.1.3", 50000, 900)),
+                                              (T0, segment("10.8.1.4", 50001, "2.2.2.2", 443, 300))]))
 
     def start(self, address="10.8.1.3"):
         with redirect_stderr(io.StringIO()):

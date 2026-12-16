@@ -521,6 +521,73 @@ def sni(name, ts=T0, who="10.8.1.3"):
     return {"ts": ts, "id.orig_h": who, "server_name": name}
 
 
+class BorneOut(Base):
+    """A row counts for a device only where the capture has a packet of that connection from the device."""
+
+    def rows(self, records, conn, **kw):
+        path = analyze.HOME / "f.pcap"
+        path.write_bytes(pcap(101, [(T0, r) for r in records]))
+        return analyze.borne_out(logs(conn=conn, **kw), analyze.flow_bytes(path))
+
+    def conn(self, uid, orig, orig_p, resp, resp_p, proto="udp", **more):
+        return {"ts": T0, "uid": uid, "id.orig_h": orig, "id.orig_p": orig_p, "id.resp_h": resp, "id.resp_p": resp_p,
+                "proto": proto, **more}
+
+    def test_a_devices_own_connection_is_kept_in_every_log(self):
+        got = self.rows([segment("10.8.1.3", 40001, "10.8.1.1", 53, 65, proto=17), segment("10.8.1.3", 50000, "1.1.1.1", 443, 100)],
+                        [self.conn("C1", "10.8.1.3", 40001, "10.8.1.1", 53), self.conn("C2", "10.8.1.3", 50000, "1.1.1.1", 443, "tcp")],
+                        dns=[{**dns("tracker.example"), "uid": "C1"}], ssl=[{**sni("tracker.example"), "uid": "C2"}])
+        self.assertEqual([r["uid"] for r in got["conn"]], ["C1", "C2"])
+        self.assertEqual((len(got["dns"]), len(got["ssl"])), (1, 1))
+
+    def test_a_packet_from_a_servers_port_is_not_the_other_ends_lookup(self):
+        # 10.8.1.4 sends from port 53 to 10.8.1.3, and Zeek turns the two ends around: the row says 10.8.1.3 asked
+        records = [segment("10.8.1.4", 53, "10.8.1.3", 40000, 100, proto=17)]
+        conn = [self.conn("C1", "10.8.1.3", 40000, "10.8.1.4", 53, history="^d", orig_ip_bytes=0, resp_ip_bytes=100)]
+        got = self.rows(records, conn, dns=[{**dns("tracker.example"), "uid": "C1"}])
+        self.assertEqual((got["conn"], got["dns"]), ([], []))
+        analyze.merge("n1", {}, got, self.lists)
+        self.assertTrue(analyze.report("n1", "10.8.1.3").get("empty"))
+
+    def test_a_connection_inside_a_tunnel_is_not_the_inner_addresss(self):
+        # 10.8.1.4 sends VXLAN; inside, a lookup and a request written as 10.8.1.3's
+        records = [segment("10.8.1.4", 40003, "198.51.100.7", 4789, 115, proto=17)]
+        conn = [self.conn("C1", "10.8.1.4", 40003, "198.51.100.7", 4789),
+                self.conn("C2", "10.8.1.3", 40002, "9.9.9.9", 53, tunnel_parents=["C1"]),
+                self.conn("C3", "10.8.1.3", 40005, "203.0.113.9", 80, "tcp", tunnel_parents=["C1"])]
+        got = self.rows(records, conn, dns=[{**dns("tracker.example"), "uid": "C2"}],
+                        http=[{"ts": T0, "uid": "C3", "id.orig_h": "10.8.1.3", "host": "tracker.example"}])
+        self.assertEqual(([r["uid"] for r in got["conn"]], got["dns"], got["http"]), (["C1"], [], []))
+
+    def test_a_tunnels_row_is_left_out_even_where_the_ports_match_a_real_connection(self):
+        records = [segment("10.8.1.3", 40002, "9.9.9.9", 53, 65, proto=17)]
+        conn = [self.conn("C1", "10.8.1.3", 40002, "9.9.9.9", 53), self.conn("C2", "10.8.1.3", 40002, "9.9.9.9", 53, tunnel_parents=["C9"])]
+        self.assertEqual([r["uid"] for r in self.rows(records, conn)["conn"]], ["C1"])
+
+    def test_a_row_without_ports_or_an_id_is_left_out_and_what_is_not_a_log_is_kept(self):
+        records = [segment("10.8.1.3", 40002, "9.9.9.9", 53, 65, proto=17)]
+        conn = [{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "9.9.9.9", "proto": "icmp"},
+                {**self.conn("", "10.8.1.3", 40002, "9.9.9.9", 53), "uid": None}]
+        path = analyze.HOME / "f.pcap"
+        path.write_bytes(pcap(101, [(T0, r) for r in records]))
+        got = analyze.borne_out({**logs(conn=conn, dns=[dns("tracker.example")]), "blocked": {"x"}}, analyze.flow_bytes(path))
+        self.assertEqual((got["conn"], got["dns"], got["blocked"]), ([], [], {"x"}))
+
+    def test_the_batch_counts_only_what_the_capture_bears_out(self):
+        spool = analyze.HOME / "spool" / "n1"
+        spool.mkdir(parents=True)
+        (spool / "a.pcap").write_bytes(pcap(101, [(T0, segment("10.8.1.4", 53, "10.8.1.3", 40000, 100, proto=17)),
+                                                  (T0, segment("10.8.1.4", 40001, "10.8.1.1", 53, 65, proto=17))]))
+        zeek = analyze.zeek_logs
+        self.addCleanup(setattr, analyze, "zeek_logs", zeek)
+        analyze.zeek_logs = lambda path: logs(
+            conn=[self.conn("C1", "10.8.1.3", 40000, "10.8.1.4", 53), self.conn("C2", "10.8.1.4", 40001, "10.8.1.1", 53)],
+            dns=[{**dns("tracker.example"), "uid": "C1"}, {**dns("tracker.example", who="10.8.1.4"), "uid": "C2"}])
+        analyze.batch()
+        self.assertTrue(analyze.report("n1", "10.8.1.3").get("empty"))
+        self.assertEqual([f["name"] for f in analyze.report("n1", "10.8.1.4")["findings"]], ["tracker.example"])
+
+
 class Visits(Base):
     def merge_one(self, **kw):
         analyze.merge("n1", {}, logs(**kw), self.lists)
