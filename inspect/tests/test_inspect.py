@@ -1873,6 +1873,107 @@ class Recv(Base):
 
         asyncio.run(go())
 
+    def connection(self, data=b"", peer="100.64.0.1", name=b"node-1"):
+        """A connection that stays open: its reader, and the task handling it."""
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"vessel-inspect " + name + b"\n" + pcap(239, [(T0, nflog(ip("10.8.1.3", "1.1.1.1", 100)))]) + data)
+
+        class W:
+            closed = False
+
+            def close(self):
+                self.closed = True
+
+            def get_extra_info(self, name):
+                return (peer, 40000)
+
+        writer = W()
+        return reader, writer, asyncio.create_task(recv.handle(reader, writer))
+
+    def test_a_node_has_one_connection_and_the_newer_one_stays(self):
+        async def go():
+            _, first_writer, first = self.connection()
+            await asyncio.sleep(0.01)
+            other_reader, _, other = self.connection(peer="100.64.0.2", name=b"n")
+            await asyncio.sleep(0.01)
+            self.assertEqual(len(recv.spools), 2)
+            # the node connects again while its old connection never closed on this side
+            second_reader, _, second = self.connection()
+            await asyncio.sleep(0.01)
+            self.assertTrue(first.done() and first_writer.closed)
+            self.assertFalse(second.done() or other.done())
+            self.assertEqual(sorted(s.dir.name for s in recv.spools), ["n", "node-1"])
+            self.assertEqual(recv.live, {"node-1": second, "n": other})
+            # what the old connection had received is a whole file, and the new one writes its own
+            self.assertEqual(sorted(f.suffix for f in (analyze.HOME / "spool" / "node-1").iterdir()), [".part", ".pcap"])
+            self.assertEqual(analyze.status()["connected"], ["n", "node-1"])
+            for reader in (second_reader, other_reader):
+                reader.feed_eof()
+            await asyncio.gather(second, other)
+            self.assertEqual((recv.live, recv.spools), ({}, set()))
+
+        asyncio.run(go())
+
+    def test_connections_that_come_at_once_leave_one(self):
+        async def go():
+            _, _, first = self.connection()
+            await asyncio.sleep(0.01)
+            # both find the first one there, and wait for it to end at the same time
+            later = [self.connection() for _ in range(3)]
+            await asyncio.sleep(0.05)
+            going = [task for _, _, task in later if not task.done()]
+            self.assertTrue(first.done())
+            self.assertEqual(len(going), 1)
+            self.assertEqual(recv.live, {"node-1": going[0]})
+            self.assertEqual([s.dir.name for s in recv.spools], ["node-1"])
+            self.assertEqual(sorted(f.suffix for f in (analyze.HOME / "spool" / "node-1").iterdir()).count(".part"), 1)
+            for reader, _, _ in later:
+                reader.feed_eof()
+            await asyncio.gather(*going)
+            self.assertEqual((recv.live, recv.spools), ({}, set()))
+            self.assertEqual(list((analyze.HOME / "spool" / "node-1").glob("*.part")), [])
+
+        asyncio.run(go())
+
+    def test_a_connection_that_never_says_who_it_is_does_not_end_the_nodes_own(self):
+        async def go():
+            reader, _, mine = self.connection()
+            await asyncio.sleep(0.01)
+            silent = asyncio.StreamReader()
+            silent.feed_data(b"vessel-inspect n\n")  # the node's address, another's name
+            silent.feed_eof()
+
+            class W:
+                def close(self):
+                    pass
+
+                def get_extra_info(self, name):
+                    return ("100.64.0.1", 40001)
+
+            await recv.handle(silent, W())
+            self.assertFalse(mine.done())
+            self.assertEqual(recv.live, {"node-1": mine})
+            reader.feed_eof()
+            await mine
+
+        asyncio.run(go())
+
+    def test_a_node_with_its_share_waiting_is_hung_up_on_and_the_others_are_not(self):
+        spool = analyze.HOME / "spool" / "node-1"
+        spool.mkdir(parents=True)
+        (spool / "old.pcap").write_bytes(b"x" * 100)
+        with mock.patch.object(recv, "NODE_BYTES", 100):
+            files = self.stream(b"vessel-inspect node-1\n" + pcap(239, [(T0, nflog(ip("10.8.1.3", "1.1.1.1", 100)))]))
+            self.assertEqual([f.name for f in files], ["old.pcap"])
+            files = self.stream(b"vessel-inspect n\n" + pcap(239, [(T0, nflog(ip("10.8.1.4", "1.1.1.1", 100)))]), peer="100.64.0.2")
+            self.assertEqual(sorted(f.parent.name for f in files), ["n", "node-1"])
+        # once the analysis has taken what was waiting, the node is listened to again
+        (spool / "old.pcap").unlink()
+        with mock.patch.object(recv, "NODE_BYTES", 100):
+            self.stream(b"vessel-inspect node-1\n" + pcap(239, [(T0, nflog(ip("10.8.1.3", "1.1.1.1", 100)))]))
+        self.assertEqual(len(list(spool.glob("*.pcap"))), 1)
+        self.assertEqual((recv.live, recv.spools), ({}, set()))
+
     def test_a_quiet_stream_is_cut_by_the_clock_without_another_packet(self):
         def check():
             spool = next(iter(recv.spools))
