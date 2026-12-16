@@ -35,6 +35,8 @@ VESSEL_DNSBL_STATE。節點不記錄連線的目的地，有裝置寄垃圾信�
 環境變數：
     VESSEL_NTFY            ntfy 的 topic 網址，必填
     VESSEL_HEALTH_URL      預設 http://127.0.0.1:8090/internal/health，埠要跟 deploy/.env 的 VESSEL_API_PORT 一致
+    VESSEL_HEALTH_TOKEN_FILE  放著 /internal/health 密鑰的檔案（一行，跟後端 api.env 的 VESSEL_HEALTH_TOKEN 相同），
+                           後端有設定密鑰時必填。用檔案，密鑰不會出現在 crontab 與行程列表
     VESSEL_HEALTH_STATE    預設 ~/.cache/vessel-health.state
     VESSEL_REACH_STATE     預設 ~/.cache/vessel-reach.state
     VESSEL_DNSBL           查詢的黑名單，空白分隔，預設見下方的 DNSBL，設成空值就不查
@@ -57,6 +59,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 
 URL = os.environ.get("VESSEL_HEALTH_URL", "http://127.0.0.1:8090/internal/health")
+TOKEN_FILE = os.environ.get("VESSEL_HEALTH_TOKEN_FILE", "")
 NTFY = os.environ.get("VESSEL_NTFY", "")
 STATE = Path(os.environ.get("VESSEL_HEALTH_STATE", Path.home() / ".cache" / "vessel-health.state"))
 REACH_STATE = Path(os.environ.get("VESSEL_REACH_STATE", Path.home() / ".cache" / "vessel-reach.state"))
@@ -162,7 +165,10 @@ def evaluate(data: dict) -> tuple[str, list[str]]:
 def fetch() -> dict | str:
     """The health data, or why there is none."""
     try:
-        with urllib.request.urlopen(URL, timeout=30) as resp:
+        req = urllib.request.Request(URL)
+        if TOKEN_FILE:
+            req.add_header("Authorization", "Bearer " + Path(TOKEN_FILE).read_text().strip())
+        with urllib.request.urlopen(req, timeout=30) as resp:
             return json.load(resp)
     except Exception as err:  # 連不上、5xx、逾時都算後端沒有回應
         return f"{URL} 沒有回應：{err}\n\n先看 sudo docker compose ps 與 api 的 log。"

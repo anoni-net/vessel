@@ -42,7 +42,9 @@ def require_app_header(x_vessel_request: Annotated[str | None, Header()] = None)
 
 
 def client_key(request: Request) -> str:
-    return request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "-")
+    # nginx sets the header on every request it forwards (deploy/nginx). One without it came some other way: those
+    # share one count, whatever address they came from
+    return request.headers.get("cf-connecting-ip") or "-"
 
 
 def limit(request: Request) -> None:
