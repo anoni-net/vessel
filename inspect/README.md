@@ -10,7 +10,7 @@
 |---|---|
 | `recv.py` | 接收節點的串流，切成 spool 檔案，寫完才改成正式檔名 |
 | `analyze.py` | 用 Zeek 分析封包、累計到每台裝置，封包隨即刪除，也負責更新名單、輸出結果與清除資料 |
-| `systemd/` | 接收服務、每 5 分鐘分析一次的計時器，以及每 6 小時更新名單的計時器 |
+| `systemd/` | 接收服務、每 5 分鐘分析一次的計時器、每小時清除一次的計時器，以及每 6 小時更新名單的計時器 |
 
 節點端的 `node/host/vessel-inspect-stream.sh` 在容器的網路空間讀 NFLOG，由主機上的 `vessel-inspect-send.py` 開連線送出，走主機本來就有的 Tailscale。分析主機關閉連線、當機或斷網時，一分鐘內服務會結束並重新連線。節點的 `node.env` 沒有設定 `INSPECT_SINK` 時，服務不會做任何事。
 
@@ -200,7 +200,7 @@ printf 'VESSEL_INSPECT_LISTEN=<tailnet IP>:9400\nVESSEL_INSPECT_NODES=sg=<sg 節
 install -d -m 700 /var/lib/vessel-inspect
 python3 -I /opt/vessel-inspect-app/analyze.py update-lists
 cp inspect/systemd/* /etc/systemd/system/ && systemctl daemon-reload
-systemctl enable --now vessel-inspect-recv.service vessel-inspect-batch.timer vessel-inspect-lists.timer
+systemctl enable --now vessel-inspect-recv.service vessel-inspect-batch.timer vessel-inspect-purge.timer vessel-inspect-lists.timer
 
 # 節點：node.env 加上 INSPECT_SINK=<分析主機的 tailnet IP>:9400
 cp node/host/vessel-inspect-stream.service /etc/systemd/system/
@@ -210,6 +210,10 @@ systemctl daemon-reload && systemctl enable --now vessel-inspect-stream.service
 `VESSEL_INSPECT_AGE` 讓計時器與 `inspect-remote` 用同一個 age，不受 SSH 與 systemd 各自的 `PATH` 影響。已經在運作的分析主機改用後量子公鑰時，照上方安裝 age，在 `/etc/vessel-inspect.env` 加上 `VESSEL_INSPECT_AGE=/usr/local/bin/age`，再把 `analyze.py` 與 `inspect-remote` 複製到 `/opt/vessel-inspect-app/`。`inspect-remote` 接受 `age1pq1` 開頭、1959 字元、只有小寫 bech32 字元的公鑰，以及原本的 X25519 公鑰。
 
 ## 名單的更新
+
+`vessel-inspect-batch.timer` 每 5 分鐘執行一次 `analyze.py batch`，一份封包是一個節點 5 分鐘的流量，Zeek 幾秒就分析完。Zeek 限制用一個 CPU，10 分鐘（`ZEEK_SECONDS`）沒有完成就停止它的容器，封包留到下一次，接著分析後面的封包。同一份封包逾時 3 次（`CAPTURE_TRIES`）之後不再分析，放滿一天由 `purge` 刪除，`analyze.py status` 的 `given_up` 是這種封包的數量。逾時當下 Docker 也沒有回應時不計次數，其他的失敗也一樣，每次都重試。整次執行超過 45 分鐘時 systemd 會結束它，下一次執行先停掉留下的 Zeek 容器、清掉 `work/`，再從等待中的封包繼續。
+
+`vessel-inspect-purge.timer` 每小時執行一次 `analyze.py purge --days 8`，刪除到期的狀態檔、放滿一天的封包與到期的研究資料。它有自己的計時器，分析受阻或失敗時，到期的資料照樣刪除。已經在運作的分析主機更新時，複製 `inspect/systemd/` 的單元之後執行 `systemctl daemon-reload` 與 `systemctl enable --now vessel-inspect-purge.timer`。
 
 `vessel-inspect-lists.timer` 每 6 小時執行一次 `analyze.py update-lists`（UTC 05:40、11:40、17:40、23:40，各延後最多 10 分鐘），主機當時關機的話開機後補做。四份名單之外也下載跟蹤軟體的 App 名稱表（`lists/stalkerware-apps.csv`），加密 DNS 伺服器的名稱與位址（`lists/doh.txt`、`lists/doh-ips.txt`），動態 DNS 與常被濫用的代管服務（`lists/dyndns.txt`、`lists/hoster.txt`），以及間諜軟體的指標（`lists/spyware.csv`）。某一份下載失敗時保留上一份，其他照常更新，指令以失敗結束，`systemctl status vessel-inspect-lists.service` 看得到是哪一份。沒有 App 名稱表時照常分析，只是報告不寫 App 名稱。沒有加密 DNS 伺服器的名單時，只算 53 與 853 埠。沒有間諜軟體的指標時，那一項不比對。
 
