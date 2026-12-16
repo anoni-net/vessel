@@ -1749,10 +1749,35 @@ class Leftovers(Base):
             with self.assertRaises((OSError, ValueError)):
                 analyze.zeek_log(work / name)
         (work / "http.log").write_text('{"uid": "C1"}\n[1, 2]\n')
-        with mock.patch.object(analyze, "ZEEK_LOG_BYTES", 8), self.assertRaises(ValueError):
+        with mock.patch.object(analyze, "ZEEK_LOG_BYTES", 8), self.assertRaises(analyze.ZeekTooMuch):
             analyze.zeek_log(work / "conn.log")
+        with self.assertRaises(analyze.ZeekTooMuch):
+            analyze.zeek_log(work / "conn.log", 8)
         # a line that is not an object is not a row
         self.assertEqual(analyze.zeek_log(work / "http.log"), [{"uid": "C1"}])
+
+    def test_the_logs_of_one_capture_have_one_size_between_them_and_more_counts_as_a_try(self):
+        spool = self.spooled("a.pcap", "b.pcap")
+        row = b'{"uid": "C1", "ts": 1}\n'
+
+        def fake(cmd, **kw):
+            if "zeek" in cmd:
+                work = Path(next(a for a in cmd if a.endswith(":/logs")).split(":")[0])
+                big = kw["stdin"].name.endswith("a.pcap")
+                for name in ("conn", "dns", "ssl"):
+                    (work / f"{name}.log").write_bytes(row * (40 if big else 1))
+            return analyze.subprocess.CompletedProcess(cmd, 0)
+
+        # each log fits on its own; together a.pcap's do not
+        with mock.patch.object(analyze.subprocess, "run", fake), mock.patch.object(analyze, "ZEEK_LOG_BYTES", len(row) * 100), \
+                mock.patch.object(analyze, "merge"), redirect_stderr(io.StringIO()):
+            self.assertEqual(len(ZEEK_LOGS(spool / "b.pcap")["conn"]), 1)
+            with self.assertRaises(analyze.ZeekTooMuch):
+                ZEEK_LOGS(spool / "a.pcap")
+            with mock.patch.object(analyze, "zeek_logs", ZEEK_LOGS):
+                analyze.batch()
+        self.assertEqual(sorted(p.name for p in spool.iterdir()), ["a.pcap", "a.tries"])
+        self.assertEqual(analyze.tries(spool / "a.pcap"), 1)
 
     def test_a_batch_first_stops_the_zeek_an_earlier_one_left(self):
         analyze.batch()

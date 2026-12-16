@@ -59,9 +59,11 @@ EXCLUDE = Path(os.environ.get("VESSEL_INSPECT_EXCLUDE", Path(__file__).resolve()
 ZEEK_IMAGE = "localhost/vessel-zeek"
 SUBNET = "10.8.1."
 NODE_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}")
-# One of Zeek's logs for a capture of five minutes is kilobytes. Zeek's user writes them, and may have been made to
-# write anything: a log is read only as a file of its own, of at most this size.
-ZEEK_LOG_BYTES = 256 * 1024 * 1024
+# Zeek's logs for a capture of five minutes are kilobytes. Zeek's user writes them, and may have been made to write
+# anything: a log is read only as a file of its own, and the logs of one capture together are at most this size, as
+# large as a capture gets (ROTATE_BYTES in recv.py). Read into rows that is a few hundred megabytes, well under the
+# unit's MemoryMax: a capture with more fails like one Zeek did not finish, it does not end the whole run.
+ZEEK_LOG_BYTES = 64 * 1024 * 1024
 RESOLVERS = {"10.8.1.1", "10.8.1.253", "10.8.1.254"}
 AD_BLOCK_TARGET = "blocked.vessel"
 AD_BLOCK_WIRE = b"\x07blocked\x06vessel\x00"  # the name as it appears in an answer
@@ -545,18 +547,29 @@ def tries(path):
         return 0
 
 
-def zeek_log(path):
-    """The rows of one of Zeek's logs, or none where Zeek wrote no such log. A link in its place, anything that is
-    not a file, or one beyond ZEEK_LOG_BYTES fails the capture's analysis."""
+class ZeekTooMuch(ZeekTimeout):
+    """Zeek's logs for a capture are beyond ZEEK_LOG_BYTES. Counted like a capture Zeek did not finish: the same
+    capture gives the same logs the next time."""
+
+
+def zeek_log(path, room=None):
+    """The rows of one of Zeek's logs, or none where Zeek wrote no such log. A link in its place or anything that is
+    not a file fails the capture's analysis, and so does one beyond `room` bytes (ZEEK_LOG_BYTES when not given)."""
+    room = ZEEK_LOG_BYTES if room is None else room
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         return []
     with os.fdopen(fd, "rb") as log:
         found = os.fstat(log.fileno())
-        if not stat.S_ISREG(found.st_mode) or found.st_size > ZEEK_LOG_BYTES:
+        if not stat.S_ISREG(found.st_mode):
             raise ValueError(f"{path.name}: not a log of Zeek's")
-        rows = [json.loads(line) for line in log.read(ZEEK_LOG_BYTES + 1).splitlines() if line.startswith(b"{")]
+        if found.st_size > room:
+            raise ZeekTooMuch(f"Zeek's logs are more than {ZEEK_LOG_BYTES} bytes")
+        text = log.read(room + 1)
+        if len(text) > room:  # grew since it was measured
+            raise ZeekTooMuch(f"Zeek's logs are more than {ZEEK_LOG_BYTES} bytes")
+        rows = [json.loads(line) for line in text.splitlines() if line.startswith(b"{")]
     # a row is an object: what reads the rows asks them for fields
     if not all(isinstance(row, dict) for row in rows):
         raise ValueError(f"{path.name}: not a log of Zeek's")
@@ -575,9 +588,11 @@ def zeek_logs(path):
                      ZEEK_IMAGE, "zeek", "-C", "-r", "-", "local", "LogAscii::use_json=T"],
                     stdin=capture, check=True, capture_output=True, timeout=ZEEK_SECONDS,
                 )
-            logs = {}
+            logs, room = {}, ZEEK_LOG_BYTES
             for name in LOGS:
-                logs[name] = zeek_log(Path(work) / f"{name}.log")
+                log = Path(work) / f"{name}.log"
+                logs[name] = zeek_log(log, room)
+                room -= log.stat().st_size if logs[name] else 0
             return logs
         except subprocess.TimeoutExpired:
             # with Docker itself not answering, any capture would have run out of time: that one is not counted
