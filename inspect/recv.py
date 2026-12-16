@@ -25,13 +25,32 @@ ROTATE_SECONDS = int(os.environ.get("VESSEL_INSPECT_ROTATE", "900"))
 ROTATE_BYTES = 64 * 10**6
 MAX_PACKET = 262144
 DISK_LIMIT = 0.9
+# What one node may have waiting for the analysis. A node that sends more than is analysed, by a fault or because it
+# is no longer ours, fills its own share and is hung up on; the other nodes' captures still come in.
+NODE_BYTES = int(os.environ.get("VESSEL_INSPECT_NODE_BYTES", str(2 * 10**9)))
 NAME = re.compile(rb"^vessel-inspect ([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})\n$")
 CHECK_EVERY = 10
 NODE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$")
 serial = 0
 spools = set()
+# node -> the task of its one connection
+live: dict[str, asyncio.Task] = {}
 # address -> name, from VESSEL_INSPECT_NODES
 NODES: dict[str, str] = {}
+
+
+class Full(Exception):
+    """The node has NODE_BYTES waiting already."""
+
+
+def waiting(folder: Path) -> int:
+    total = 0
+    for path in folder.iterdir():
+        try:
+            total += path.stat().st_size
+        except OSError:  # analysed and deleted meanwhile
+            continue
+    return total
 
 
 class Spool:
@@ -43,6 +62,9 @@ class Spool:
 
     def open(self):
         global serial
+        # counted at each new file: one is at most ROTATE_BYTES, so a node goes that far past its share and no further
+        if waiting(self.dir) >= NODE_BYTES:
+            raise Full
         serial += 1
         stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%d%H%M%S")
         self.path = self.dir / f"{stamp}-{serial}.pcap"
@@ -124,7 +146,7 @@ def sender(writer: asyncio.StreamWriter) -> str | None:
 
 
 async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
-    spool = None
+    spool = node = None
     try:
         node = sender(writer)
         if node is None:
@@ -133,7 +155,14 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         # the name a node gives is its own, and nobody else's
         if match is None or match[1].decode() != node:
             return
-        spool = Spool(match[1].decode(), await reader.readexactly(24))
+        header = await reader.readexactly(24)
+        # One connection a node. A node that connects again has given up its old connection, which may not have been
+        # closed on this side yet: the old one ends here, its file is cut, and the new one goes on.
+        if (old := live.get(node)) is not None:
+            old.cancel()
+            await asyncio.wait({old})
+        live[node] = asyncio.current_task()
+        spool = Spool(node, header)
         spools.add(spool)
         note_connected()
         while True:
@@ -142,9 +171,11 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
             if length > MAX_PACKET or disk_full():
                 return
             spool.write(head + await reader.readexactly(length))
-    except (asyncio.IncompleteReadError, TimeoutError, ConnectionError):
+    except (asyncio.IncompleteReadError, TimeoutError, ConnectionError, Full):
         pass
     finally:
+        if node is not None and live.get(node) is asyncio.current_task():
+            del live[node]
         if spool is not None:
             spools.discard(spool)
             spool.close()
