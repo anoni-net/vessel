@@ -43,6 +43,7 @@ class Node(Protocol):
 class Analysis(Protocol):
     def report(self, node: str, address: str, public_key: str) -> dict: ...
     def summary(self, node: str, address: str, public_key: str) -> dict: ...
+    def start(self, node: str, address: str, report_key: str, summary_keys: list[str]) -> None: ...
     def clear(self, node: str, address: str) -> None: ...
     def status(self) -> dict: ...
     def flush(self) -> None: ...
@@ -166,6 +167,10 @@ class SSHNode:
         self._run(host, "inspect", "ack", code)
 
 
+# how many leaders' keys the analysis host takes at the start of an inspection (SUMMARY_KEYS in inspect/analyze.py)
+SUMMARY_KEYS = 16
+
+
 class SSHAnalysis:
     """The analysis host: the key is pinned to inspect/inspect-remote there."""
 
@@ -183,6 +188,17 @@ class SSHAnalysis:
 
     def summary(self, node, address, public_key):
         return self._json("summary", node, address, public_key)
+
+    def start(self, node, address, report_key, summary_keys):
+        """An inspection begins: the analysis host clears what it counted at the address and keeps the keys, and
+        seals the report and the summaries to those and no other (inspect/analyze.py). One that does not know
+        `start` yet clears as before; this goes once every analysis host has it."""
+        try:
+            self.ssh._run(self.host, "start", node, address, report_key, *summary_keys[:SUMMARY_KEYS])
+        except NodeError as e:
+            if "command not allowed" not in str(e):
+                raise
+            self.clear(node, address)
 
     def clear(self, node, address):
         self.ssh._run(self.host, "clear", node, address)

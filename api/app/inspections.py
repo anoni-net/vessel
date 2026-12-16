@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from app import crypto, jobs, policy
 from app.auth import Account, Conn, error, require_app_header, setting
 from app.config import load
-from app.nodes import NodeError, get_analysis, get_node
+from app.nodes import SUMMARY_KEYS, NodeError, get_analysis, get_node
 
 router = APIRouter(prefix="/api")
 
@@ -310,7 +310,7 @@ def poll_confirms(conn, analysis) -> None:
                 # is not acknowledged either: the node drops it within the hour (node/awgctl, inspect_confirms).
                 continue
             row = conn.execute(
-                "SELECT i.device_id, d.tunnel_address, i.research, i.research_id FROM device_inspections i "
+                "SELECT i.device_id, d.tunnel_address, i.research, i.research_id, i.public_key FROM device_inspections i "
                 "JOIN devices d ON d.id = i.device_id WHERE i.code_hmac = %s AND i.status = 'confirming' AND d.region_id = %s",
                 (code_hash(code), region),
             ).fetchone()
@@ -318,8 +318,9 @@ def poll_confirms(conn, analysis) -> None:
                 # opened from another device, or an old code: it confirms nothing
                 if row is not None and str(row[1]) == address:
                     until = dt.datetime.now(dt.UTC) + dt.timedelta(days=policy.INSPECT_DAYS)
-                    # the address may have been someone else's: start from nothing
-                    analysis.clear(region, address)
+                    # the address may have been someone else's: start from nothing. The keys go with it: the
+                    # analysis host seals this inspection's report and summaries to them and to no other
+                    analysis.start(region, address, row[4], leader_keys(conn, row[0]))
                     if row[2]:
                         mark(conn, analysis, row[0], row[3], region, address, until)
                     node.inspect_on(host, row[0], int(until.timestamp()), code)
@@ -397,11 +398,21 @@ def finish(conn, analysis) -> None:
             continue
 
 
+def leader_summaries(conn, device_id: str) -> list[tuple]:
+    """The leaders a summary is made for, with the key each had when the member agreed. The analysis host takes
+    SUMMARY_KEYS of them at the start, so the same ones are asked for afterwards."""
+    return conn.execute("SELECT account_id, public_key FROM leader_summaries WHERE device_id = %s "
+                        "ORDER BY account_id LIMIT %s", (device_id, SUMMARY_KEYS)).fetchall()
+
+
+def leader_keys(conn, device_id: str) -> list[str]:
+    return [key for _, key in leader_summaries(conn, device_id)]
+
+
 def summarize(conn, analysis, device_id: str, region: str, address: str) -> None:
     """Each leader's summary, sealed to the key they had when the member agreed. None for an inspection without a
     leader's request."""
-    for leader, key in conn.execute("SELECT account_id, public_key FROM leader_summaries WHERE device_id = %s",
-                                    (device_id,)).fetchall():
+    for leader, key in leader_summaries(conn, device_id):
         conn.execute("UPDATE leader_summaries SET summary = %s WHERE device_id = %s AND account_id = %s",
                      (Jsonb(analysis.summary(region, address, key)), device_id, leader))
 
