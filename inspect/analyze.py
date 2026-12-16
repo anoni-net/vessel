@@ -27,6 +27,7 @@ portal clears when an inspection starts and ends, so that a reused address never
 import argparse
 import gzip
 import ipaddress
+import fcntl
 import hashlib
 import hmac
 import math
@@ -496,9 +497,45 @@ def clear_work():
 # no capabilities, read-only files but its log directory, bounded memory and processes. The capture comes in on stdin,
 # so no host directory but the logs' is in the container.
 ZEEK_UID = 65534
+ZEEK_LABEL = "vessel-inspect=zeek"
 ZEEK_RUN = ["docker", "run", "--rm", "-i", "--network", "none", "--user", f"{ZEEK_UID}:{ZEEK_UID}", "--read-only",
             "--tmpfs", "/tmp:size=64m,noexec,nosuid,nodev", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-            "--memory", "1536m", "--memory-swap", "1536m", "--pids-limit", "64"]
+            "--memory", "1536m", "--memory-swap", "1536m", "--pids-limit", "64", "--cpus", "1", "--label", ZEEK_LABEL]
+# A capture is five minutes of a node's inspected devices and takes Zeek seconds. One it has not finished in this long
+# is given up for this run, so the captures after it, every node's, are still analysed and deleted. After
+# CAPTURE_TRIES such runs it is left alone until purge deletes it: tried forever, it would take this long of every run.
+ZEEK_SECONDS = 600
+CAPTURE_TRIES = 3
+
+
+class ZeekTimeout(Exception):
+    """Zeek did not finish a capture in ZEEK_SECONDS, with Docker answering: the capture is what took the time."""
+
+
+def stop_zeek():
+    """Stop the Zeek containers that are running. One batch runs at a time, so any there is belongs to an analysis
+    that was given up or killed: ending `docker run` does not end its container. True when Docker answered."""
+    try:
+        found = subprocess.run(["docker", "ps", "-q", "--filter", f"label={ZEEK_LABEL}"],
+                               capture_output=True, text=True, timeout=60, check=True).stdout.split()
+        if found:
+            subprocess.run(["docker", "kill", *found], capture_output=True, timeout=60, check=False)
+        return True
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"stopping Zeek: {e}", file=sys.stderr)
+        return False
+
+
+def tries_path(path):
+    return path.with_suffix(".tries")
+
+
+def tries(path):
+    """How many times a capture's analysis ran out of time."""
+    try:
+        return int(tries_path(path).read_text())
+    except (OSError, ValueError):
+        return 0
 
 
 def zeek_logs(path):
@@ -506,20 +543,31 @@ def zeek_logs(path):
     with tempfile.TemporaryDirectory(dir=HOME / "work") as work:
         # writable for Zeek's user; work/ itself stays the host user's alone, so nobody else on the host reaches it
         os.chmod(work, 0o777)
-        with path.open("rb") as capture:
-            subprocess.run(
-                [*ZEEK_RUN, "-v", f"{work}:/logs", "-w", "/logs",
-                 ZEEK_IMAGE, "zeek", "-C", "-r", "-", "local", "LogAscii::use_json=T"],
-                stdin=capture, check=True, capture_output=True,
-            )
-        logs = {}
-        for name in LOGS:
-            log = Path(work) / f"{name}.log"
-            logs[name] = [json.loads(line) for line in log.open() if line.startswith("{")] if log.exists() else []
-        # what Zeek wrote is its user's; that user deletes it, then the directory goes
-        subprocess.run([*ZEEK_RUN, "-v", f"{work}:/logs", ZEEK_IMAGE, "sh", "-c", "rm -rf /logs/* /logs/.[!.]*"],
-                       stdin=subprocess.DEVNULL, check=False)
-        return logs
+        try:
+            with path.open("rb") as capture:
+                subprocess.run(
+                    [*ZEEK_RUN, "-v", f"{work}:/logs", "-w", "/logs",
+                     ZEEK_IMAGE, "zeek", "-C", "-r", "-", "local", "LogAscii::use_json=T"],
+                    stdin=capture, check=True, capture_output=True, timeout=ZEEK_SECONDS,
+                )
+            logs = {}
+            for name in LOGS:
+                log = Path(work) / f"{name}.log"
+                logs[name] = [json.loads(line) for line in log.open() if line.startswith("{")] if log.exists() else []
+            return logs
+        except subprocess.TimeoutExpired:
+            # with Docker itself not answering, any capture would have run out of time: that one is not counted
+            if stop_zeek():
+                raise ZeekTimeout(f"Zeek did not finish in {ZEEK_SECONDS} seconds") from None
+            raise
+        finally:
+            # what Zeek wrote is its user's; that user deletes it, then the directory goes. What this leaves, the next
+            # batch clears: it does not change what the analysis gave
+            try:
+                subprocess.run([*ZEEK_RUN, "-v", f"{work}:/logs", ZEEK_IMAGE, "sh", "-c", "rm -rf /logs/* /logs/.[!.]*"],
+                               stdin=subprocess.DEVNULL, check=False, timeout=120)
+            except (OSError, subprocess.SubprocessError) as e:
+                print(f"clearing Zeek's logs: {e}", file=sys.stderr)
 
 
 def state_path(node, address):
@@ -885,16 +933,45 @@ def merge(node, totals, logs, lists):
         save_state(state)
 
 
+def batch_lock():
+    """Held by the batch while it runs. purge has its own timer: it clears work/ only when it can take this."""
+    HOME.mkdir(parents=True, exist_ok=True)
+    lock = (HOME / "batch.lock").open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        return None
+    return lock
+
+
 def batch():
-    # one batch at a time (the systemd unit), so whatever is in work/ now was left by one that did not finish
+    lock = batch_lock()
+    if lock is None:
+        print("another batch is running", file=sys.stderr)
+        return
+    with lock:
+        run_batch()
+
+
+def run_batch():
+    # one batch at a time (the lock, and the systemd unit), so whatever is in work/ now, and any Zeek still running,
+    # was left by one that did not finish
+    stop_zeek()
     clear_work()
     lists = load_lists()
     for path in sorted((HOME / "spool").glob("*/*.pcap")):
         node = path.parent.name
+        if tries(path) >= CAPTURE_TRIES:
+            continue
         try:
             flows = flow_bytes(path)
             logs = borne_out(zeek_logs(path), flows)
             merge(node, traffic(path), {**logs, "blocked": blocked_answers(path), "flows": flows}, lists)
+        except ZeekTimeout as e:
+            tries_path(path).write_text(str(tries(path) + 1))
+            print(f"{path.name}: {e} (time {tries(path)} of {CAPTURE_TRIES})", file=sys.stderr)
+            continue
         except Exception as e:  # noqa: BLE001 - whatever one capture does wrong, the ones after it are still analysed
             # left in place for the next run; purge deletes what never succeeds
             print(f"{path.name}: {e}", file=sys.stderr)
@@ -903,7 +980,9 @@ def batch():
             research_keep(node, path, logs)
         except Exception as e:  # noqa: BLE001 - research never holds back the inspection, nor keeps the capture
             print(f"{path.name}: research: {e}", file=sys.stderr)
-        path.unlink()
+        # purge has its own timer, and deletes a capture that is a day old
+        path.unlink(missing_ok=True)
+        tries_path(path).unlink(missing_ok=True)
     (HOME / "last-batch").touch()
 
 
@@ -1282,6 +1361,8 @@ def status():
     connected = HOME / "connected"
     return {"last_batch": stamp.stat().st_mtime if stamp.exists() else None, "disk_used": usage.used / usage.total,
             "waiting": sum(1 for _ in (HOME / "spool").glob("*/*.pcap")),
+            # captures whose analysis ran out of time CAPTURE_TRIES times: not tried again, deleted by purge
+            "given_up": sum(1 for p in (HOME / "spool").glob("*/*.pcap") if tries(p) >= CAPTURE_TRIES),
             "connected": connected.read_text().split() if connected.exists() else [],
             "lists_at": lists_at(), "research": research_ready()}
 
@@ -1350,7 +1431,10 @@ def update_lists():
 
 
 def purge(days):
-    clear_work()
+    # not under a batch that is running: its logs are in work/
+    if lock := batch_lock():
+        with lock:
+            clear_work()
     limit = time.time() - days * 86400
     for path in (HOME / "state").glob("*/*.json"):
         if path.stat().st_mtime < limit:

@@ -1,0 +1,10 @@
+[Unit]
+Description=Vessel inspection: delete what is past its time, every hour
+
+# Its own timer, not a step after the analysis: what is past its time is deleted when the analysis is stuck or fails.
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=timers.target
