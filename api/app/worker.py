@@ -17,22 +17,49 @@ from app.db import KEEPALIVE
 USAGE_EVERY = 300  # seconds
 
 
-def tick(conn: psycopg.Connection, usage: bool = True) -> None:
-    jobs.expire_devices(conn)
-    jobs.close_groups(conn)
+# The steps whose last run failed. Some run only every USAGE_EVERY, so a name stays until that step next runs and
+# succeeds: the rounds in between do not make the worker look well again.
+failed: set[str] = set()
+
+
+def step(conn: psycopg.Connection, name: str, run, *args) -> None:
+    """Run one step of a round. One that fails is printed and noted, and what it left open on the connection is
+    rolled back, so the steps after it run as they would have. A lost connection fails every step alike: that goes
+    up to main, which opens a new one."""
+    try:
+        run(conn, *args)
+        failed.discard(name)
+    except Exception as e:
+        failed.add(name)
+        if conn.closed or conn.broken:
+            raise psycopg.OperationalError("the connection was lost") from e
+        traceback.print_exc()
+        conn.rollback()
+
+
+def tick(conn: psycopg.Connection, usage: bool = True) -> bool:
+    """One round. False when a step failed, now or on its last run, or a node's answer could not be read: the
+    worker's heartbeat is then left as it was, and deploy/health_warn.py says so once that has lasted."""
+    jobs.unreadable.clear()
+    step(conn, "expire_devices", jobs.expire_devices)
+    step(conn, "close_groups", jobs.close_groups)
     if usage:
-        jobs.poll_usage(conn)
-        jobs.enforce_quota(conn, policy.personal_quota(conn))
-        jobs.poll_reach(conn)
-        jobs.poll_probe(conn)
-        jobs.reconcile_peers(conn)
-    inspections.tick(conn, usage)
-    jobs.run_due_jobs(conn)
-    jobs.clear_stale_results(conn)
-    jobs.forget_finished_jobs(conn)
-    jobs.forget_expired_invites(conn)
-    jobs.forget_expired_messages(conn)
+        step(conn, "poll_usage", jobs.poll_usage)
+        step(conn, "enforce_quota", lambda c: jobs.enforce_quota(c, policy.personal_quota(c)))
+        step(conn, "poll_reach", jobs.poll_reach)
+        step(conn, "poll_probe", jobs.poll_probe)
+        step(conn, "reconcile_peers", jobs.reconcile_peers)
+    # the longer round does more in it, and is its own step: a shorter round that went well says nothing about it
+    step(conn, "inspections:usage" if usage else "inspections", inspections.tick, usage)
+    step(conn, "run_due_jobs", jobs.run_due_jobs)
+    step(conn, "clear_stale_results", jobs.clear_stale_results)
+    step(conn, "forget_finished_jobs", jobs.forget_finished_jobs)
+    step(conn, "forget_expired_invites", jobs.forget_expired_invites)
+    step(conn, "forget_expired_messages", jobs.forget_expired_messages)
+    if failed or jobs.unreadable:
+        return False
     jobs.beat(conn, "worker")
+    return True
 
 
 def connect() -> psycopg.Connection:
@@ -49,9 +76,11 @@ def main(argv: list[str]) -> None:
             # a lost connection stays lost, so open a new one instead of retrying it every tick
             if conn is None or conn.closed or conn.broken:
                 conn = connect()
-            tick(conn, usage=due)
+            well = tick(conn, usage=due)
             if due:
                 last_usage = now
+            if "--once" in argv and not well:
+                sys.exit(1)
         except psycopg.Error:
             # a database hiccup (or a deploy that has not migrated yet) should not kill the worker
             traceback.print_exc()

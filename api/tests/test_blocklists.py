@@ -83,9 +83,67 @@ def test_lookup_names_the_cti_list(api):
     ("localhost", None),
     ("-bad-.example", None),
     ("", None),
+    # what the URL parser refuses: brackets that are not an address, and characters that turn into a delimiter
+    ("[x", None),
+    ("x]", None),
+    ("[zz]", None),
+    ("http://[::1", None),
+    ("user@[example.com", None),
+    ("a\u2100b.example", None),
+    ("example\uff0fcom", None),
+    ("ex\uff1aample.com", None),
+    ("a\uff20b.example", None),
+    ("a\uff1fb.example", None),
+    ("http://ex\uff03ample.com", None),
+    # other odd parts of an address
+    ("a:b", None),
+    ("example.com:port", "example.com"),
+    ("http://[::1]/", None),
+    ("a" * 64 + ".example", None),
+    ("a." * 130 + "example", None),
+    ("a..example", None),
+    ("\ud800.example", None),
+    ("\x00.example", None),
 ])
 def test_normalize(raw, host):
     assert blocklists.normalize(raw) == host
+
+
+@pytest.mark.parametrize("domain", ["[x", "x]", "http://[::1", "a\u2100b.example", "example\uff0fcom", "a:b"])
+def test_lookup_refuses_what_cannot_be_read_like_any_other_bad_domain(api, domain):
+    r = ask(api, domain)
+    assert r.status_code == 400 and r.json() == {"error": "invalid_domain"}
+
+
+@pytest.mark.parametrize("body", [
+    b'{"domain": "\\ud800.example"}',
+    b'{"domain": "\xed\xa0\x80.example"}',
+    b'{"domain": NaN}',
+    b'{"domain": 1e999}',
+])
+def test_lookup_refuses_a_body_that_could_not_be_repeated_in_the_answer(api, body):
+    r = api.post("/api/blocklist", content=body,
+                 headers=HEADERS | {"CF-Connecting-IP": "203.0.113.5", "Content-Type": "application/json"})
+    assert r.status_code == 422 and r.json() == {"detail": "invalid_request"}
+
+
+def test_a_row_that_cannot_be_read_is_skipped_and_the_rest_of_the_list_kept():
+    assert blocklists.parse_hosts("spy.example\n[x\na\u2100b.example\nsync.spy.example\n") == frozenset(
+        {"spy.example", "sync.spy.example"})
+    csv_text = ("民國年月,網域,網站性質\n"
+                "11509,scam.example,金融保險\n"
+                "11509,[x,電子商務\n"
+                "11509,https://shop\uff0fexample/login,電子商務\n"
+                "11509,www.fake.example,電子商務\n")
+    assert blocklists.parse_165(csv_text) == frozenset({"scam.example", "www.fake.example"})
+    moda = json.dumps([
+        {"網域名稱": "shop.example", "偽冒網址": "https://shop.example/"},
+        {"網域名稱": "[x", "偽冒網址": "https://url.example/p"},
+        {"網域名稱": "field.example", "偽冒網址": "https://[field.example/p"},
+        {"網域名稱": "a\u2100b.example", "偽冒網址": "x]"},
+        {"網域名稱": "last.example", "偽冒網址": "https://last.example/"},
+    ], ensure_ascii=False)
+    assert blocklists.parse_moda(moda) == frozenset({"shop.example", "url.example", "field.example", "last.example"})
 
 
 def test_parse_moda_prefers_the_scam_urls_host_when_the_domain_field_disagrees():

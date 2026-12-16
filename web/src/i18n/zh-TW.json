@@ -375,6 +375,7 @@
   "errors.network": "無法連上伺服器，請確認網路之後再試。",
   "errors.missing_header": "請重新整理頁面之後再試。",
   "errors.unknown": "發生錯誤，請稍後再試。",
+  "errors.unavailable": "伺服器目前忙碌，請稍後再試。",
   "errors.verify_required": "需要先確認是你本人，請再試一次。",
   "errors.verify_cancelled": "沒有完成確認，所以沒有變更。",
   "errors.invalid_passkey": "這個 passkey 不屬於任何帳號，或已經被刪除。",

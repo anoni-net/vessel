@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout
 
 from app import (
     auth,
@@ -55,10 +57,23 @@ def http_error(_, exc: HTTPException) -> JSONResponse:
     return JSONResponse(detail, status_code=exc.status_code, headers={"Cache-Control": "no-store"})
 
 
+@app.exception_handler(RequestValidationError)
+def invalid_request(_, exc: RequestValidationError) -> JSONResponse:
+    # the default answer repeats what was sent, and cannot be written at all when that holds half of a surrogate
+    # pair: the request then failed with an unhandled error instead of a 422
+    return JSONResponse({"detail": "invalid_request"}, status_code=422, headers={"Cache-Control": "no-store"})
+
+
 @app.exception_handler(crypto.Busy)
 def busy(_, exc: crypto.Busy) -> JSONResponse:
     # too many sign-ins at once (app/crypto.py): the same answer as too many from one address, try again in a minute
     return JSONResponse({"error": "too_many_attempts"}, status_code=429, headers={"Cache-Control": "no-store"})
+
+
+@app.exception_handler(PoolTimeout)
+def no_connection(_, exc: PoolTimeout) -> JSONResponse:
+    # every database connection stayed in use for POOL_TIMEOUT_SECONDS (app/db.py): busy, try again later
+    return JSONResponse({"error": "unavailable"}, status_code=503, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/health")

@@ -157,6 +157,7 @@ SUMMARY_INFO = b"vessel-inspection-summary"  # the HKDF info a leader's summary 
 # and a research report, sealed on the maintainer's computer (tools/research/research.py, `seal`)
 RESEARCH_REPORT_INFO = b"vessel-research-report"
 RESEARCH_INFO = b"vessel-inspection-research"  # and the one a research inspection's data is sealed with
+RESEARCH_UNTIL_DAYS = 8  # the furthest date a research inspection may be marked until, counted from today's
 RESEARCH_DAYS = 30  # how long a research inspection's data is kept after its end
 # A post-quantum age recipient (ML-KEM-768 + X25519, age 1.3.0 and later): what the browsers and the maintainers make
 # now, in place of a bare X25519 key, so that what is sealed today cannot be opened by whoever records it and has a
@@ -436,6 +437,24 @@ def connection_bytes(row, flows, counted):
     return {row.get("id.orig_h"): row.get("orig_ip_bytes") or 0, row.get("id.resp_h"): row.get("resp_ip_bytes") or 0}
 
 
+LOGS = ("conn", "dns", "ssl", "quic", "http")
+
+
+def borne_out(logs, flows):
+    """Zeek's rows that the capture bears out: those of a TCP or UDP connection whose originator sent a packet of it.
+
+    Zeek does not name the originator by who sent first alone: a packet from a server's port turns the two ends
+    around, and the packets inside a tunnel (VXLAN, Geneve, GRE, IP in IP) become connections of their own, between
+    the addresses written inside. Either way a row can name a device that sent nothing, and a device's report is made
+    of the rows that name it. So a row counts only where the capture has a packet of that connection from that
+    address (flow_bytes, from the IP headers the node saw), and never from inside a tunnel. A row is found by Zeek's
+    id for its connection, the same in each of its logs. A reply whose question went into the capture before is left
+    out with them: the question was counted there."""
+    sent = {row.get("uid") for row in logs["conn"]
+            if row.get("uid") and not row.get("tunnel_parents") and flows.get(row_flow(row), {}).get(row.get("id.orig_h"))}
+    return {**logs, **{name: [row for row in logs[name] if row.get("uid") in sent] for name in LOGS}}
+
+
 def question_name(dns):
     """The name asked about in a DNS message, or None if the packet was cut before its end."""
     labels, at = [], 12
@@ -532,7 +551,7 @@ def zeek_logs(path):
                     stdin=capture, check=True, capture_output=True, timeout=ZEEK_SECONDS,
                 )
             logs = {}
-            for name in ("conn", "dns", "ssl", "quic", "http"):
+            for name in LOGS:
                 log = Path(work) / f"{name}.log"
                 logs[name] = [json.loads(line) for line in log.open() if line.startswith("{")] if log.exists() else []
             return logs
@@ -603,6 +622,62 @@ def load_state(node, address):
             state["bypass_hours"] = sorted(set(state["bypass_hours"]) | marked)
         state["bypass_filled"] = True
     return state
+
+
+# The public keys an inspection's results are sealed to are given once, when it starts, in the step that clears what
+# was counted at that address before. `report` and `summary` then seal to those keys and to no other, so the key that
+# may run inspect-remote cannot have a running inspection's results sealed to a key of its own choosing. They are in
+# a file of their own: a batch reads a state, adds to it and writes all of it back.
+X25519_KEY = re.compile(r"[A-Za-z0-9+/]{43}=")
+SUMMARY_KEYS = 16
+
+
+def keys_path(node, address):
+    return HOME / "state" / node / f"{address}.keys"
+
+
+def registered(node, address):
+    """The keys given at the start, or None for an inspection that began before keys were given at the start: its
+    results are sealed to the key that is asked for, as they were then (may_seal)."""
+    try:
+        keys = json.loads(keys_path(node, address).read_text())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        keys = None
+    if not (isinstance(keys, dict) and isinstance(keys.get("report"), str) and isinstance(keys.get("summary"), list)):
+        # there, but not readable: nothing is sealed to any key until the next start
+        return {"report": None, "summary": []}
+    return keys
+
+
+def clear(node, address):
+    state_path(node, address).unlink(missing_ok=True)
+    keys_path(node, address).unlink(missing_ok=True)
+
+
+def start(node, address, report_key, summary_keys=()):
+    """An inspection begins at an address: what was counted there before goes, it may have been someone else's, and
+    the keys its results will be sealed to are kept. Nothing changes the keys but another start, which clears again."""
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", node) or not re.fullmatch(r"10\.8\.1\.[0-9]{1,3}", address):
+        raise SystemExit("start: not a node and an address")
+    if len(summary_keys) > SUMMARY_KEYS or not all(
+            PQ_KEY.fullmatch(key) or X25519_KEY.fullmatch(key) for key in (report_key, *summary_keys)):
+        raise SystemExit("start: not public keys")
+    clear(node, address)
+    path = keys_path(node, address)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    write_atomic(path, json.dumps({"report": report_key, "summary": list(summary_keys)}))
+
+
+def may_seal(kind, node, address, public_key):
+    """Whether results at this address may be sealed to this key. Without keys given at a start, only while
+    VESSEL_INSPECT_REQUIRE_KEYS is not 1: set it once every inspection running was started with its keys, eight days
+    after the portal began giving them. Until then `clear` followed by more traffic leaves results without keys."""
+    keys = registered(node, address)
+    if keys is None:
+        return os.environ.get("VESSEL_INSPECT_REQUIRE_KEYS") != "1"
+    return public_key == keys["report"] if kind == "report" else public_key in keys["summary"]
 
 
 def save_state(state):
@@ -890,8 +965,9 @@ def run_batch():
         if tries(path) >= CAPTURE_TRIES:
             continue
         try:
-            logs = zeek_logs(path)
-            merge(node, traffic(path), {**logs, "blocked": blocked_answers(path), "flows": flow_bytes(path)}, lists)
+            flows = flow_bytes(path)
+            logs = borne_out(zeek_logs(path), flows)
+            merge(node, traffic(path), {**logs, "blocked": blocked_answers(path), "flows": flows}, lists)
         except ZeekTimeout as e:
             tries_path(path).write_text(str(tries(path) + 1))
             print(f"{path.name}: {e} (time {tries(path)} of {CAPTURE_TRIES})", file=sys.stderr)
@@ -1159,6 +1235,9 @@ def research_start(node, address, until):
     end = dt.datetime.combine(dt.date.fromisoformat(until), dt.time(), dt.UTC) + dt.timedelta(days=1)
     if end.timestamp() <= time.time():
         raise SystemExit("research: --until is past")
+    # an inspection runs for 7 days (INSPECT_DAYS in the portal's policy.py), so its last date is 7 days from today's
+    if end.timestamp() > time.time() + (RESEARCH_UNTIL_DAYS + 1) * 86400:
+        raise SystemExit(f"research: --until is more than {RESEARCH_UNTIL_DAYS} days away")
     state = load_state(node, address)
     if state.get("research"):
         raise SystemExit(f"research: already {state['research']}")
@@ -1183,6 +1262,9 @@ def research_stop(rid, delete=False):
             save_state(state)
     if delete:
         shutil.rmtree(research_dir(rid), ignore_errors=True)
+        # the portal forgets the id once this has succeeded: it must not while anything is left
+        if research_dir(rid).exists():
+            raise SystemExit(f"research: {rid} could not be deleted")
     elif meta is not None:
         # it ends now, and is deleted its days after that rather than after the end it was meant to have
         meta["until"] = min(meta["until"], int(time.time()))
@@ -1357,6 +1439,10 @@ def purge(days):
     for path in (HOME / "state").glob("*/*.json"):
         if path.stat().st_mtime < limit:
             path.unlink()
+    # the keys go when they are that old and nothing is counted for them any more
+    for path in (HOME / "state").glob("*/*.keys"):
+        if path.stat().st_mtime < limit and not path.with_suffix(".json").exists():
+            path.unlink()
     # a capture that could not be analysed does not stay around for long
     for path in (HOME / "spool").glob("*/*"):
         if path.stat().st_mtime < time.time() - 86400:
@@ -1379,13 +1465,18 @@ def main():
         p.add_argument("--address", required=True)
         if name != "clear":
             p.add_argument("--seal")
+    begin = sub.add_parser("start")
+    begin.add_argument("--node", required=True)
+    begin.add_argument("--address", required=True)
+    begin.add_argument("--report-key", required=True)
+    begin.add_argument("--summary-key", action="append", default=[])
     sub.add_parser("status")
     sub.add_parser("purge").add_argument("--days", type=int, required=True)
     research = sub.add_parser("research").add_subparsers(dest="action", required=True)
-    start = research.add_parser("start")
-    start.add_argument("--node", required=True)
-    start.add_argument("--address", required=True)
-    start.add_argument("--until", required=True)
+    mark = research.add_parser("start")
+    mark.add_argument("--node", required=True)
+    mark.add_argument("--address", required=True)
+    mark.add_argument("--until", required=True)
     for name in ("stop", "delete"):
         research.add_parser(name).add_argument("--id", required=True)
     research.add_parser("list")
@@ -1396,6 +1487,8 @@ def main():
     elif args.cmd == "batch":
         batch()
     elif args.cmd in ("report", "summary"):
+        if args.seal and not may_seal(args.cmd, args.node, args.address, args.seal):
+            raise SystemExit(f"{args.cmd}: not the key given when the inspection started")
         data = (report if args.cmd == "report" else summary)(args.node, args.address)
         if not args.seal:
             print(json.dumps(data, ensure_ascii=False))
@@ -1407,7 +1500,9 @@ def main():
     elif args.cmd == "status":
         print(json.dumps(status()))
     elif args.cmd == "clear":
-        state_path(args.node, args.address).unlink(missing_ok=True)
+        clear(args.node, args.address)
+    elif args.cmd == "start":
+        start(args.node, args.address, args.report_key, args.summary_key)
     elif args.cmd == "purge":
         purge(args.days)
     elif args.cmd == "research":

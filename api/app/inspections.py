@@ -56,8 +56,17 @@ def code_hash(code: str) -> bytes:
     return crypto.keyed_hash(load().hmac_key, code)
 
 
+CODE_LENGTH = 16
+
+
 def new_code() -> str:
-    return "".join(secrets.choice(ALPHABET) for _ in range(16))
+    return "".join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH))
+
+
+def is_code(code: object) -> bool:
+    """Whether this could be a code from new_code. What a node says a device confirmed is checked with it before it
+    is looked up or sent back to the node."""
+    return isinstance(code, str) and len(code) == CODE_LENGTH and all(c in ALPHABET for c in code)
 
 
 def link(code: str) -> dict:
@@ -288,8 +297,18 @@ def poll_confirms(conn, analysis) -> None:
             confirms = node.inspect_confirms(host)
         except NodeError:
             continue
+        if not isinstance(confirms, list) or not all(
+            isinstance(c, dict) and isinstance(c.get("code"), str) and isinstance(c.get("address"), str)
+            for c in confirms
+        ):
+            jobs.unread(f"confirmations of {region}", TypeError())
+            continue
         for item in confirms:
             code, address = item["code"], item["address"]
+            if not is_code(code):
+                # The node takes any 16 letters and digits from a device, so this is nothing wrong with the node. It
+                # is not acknowledged either: the node drops it within the hour (node/awgctl, inspect_confirms).
+                continue
             row = conn.execute(
                 "SELECT i.device_id, d.tunnel_address, i.research, i.research_id FROM device_inspections i "
                 "JOIN devices d ON d.id = i.device_id WHERE i.code_hmac = %s AND i.status = 'confirming' AND d.region_id = %s",
@@ -372,6 +391,10 @@ def finish(conn, analysis) -> None:
         except NodeError:
             # the node's own end time has stopped it either way; the next tick tries this step again
             continue
+        except (KeyError, TypeError, ValueError) as e:
+            # an answer that could not be read is tried again the same way; the other inspections go on
+            jobs.unread(f"end of an inspection on {region}", e)
+            continue
 
 
 def summarize(conn, analysis, device_id: str, region: str, address: str) -> None:
@@ -453,6 +476,19 @@ def tick(conn, usage: bool) -> None:
         status = analysis.status()
     except NodeError:
         return
+    try:
+        if not isinstance(status, dict):
+            raise TypeError("not an object")
+        lists_at, connected = status.get("lists_at"), status.get("connected", [])
+        if lists_at is not None and (isinstance(lists_at, bool) or not isinstance(lists_at, (int, float))
+                                     or not 0 <= lists_at < 2**40):
+            raise ValueError("lists_at")
+        if not isinstance(connected, list):
+            raise TypeError("connected")
+    except (TypeError, ValueError) as e:
+        # before the heartbeat: an answer that cannot be read is no sign that the analysis host is well
+        jobs.unread("status of the analysis host", e)
+        return
     jobs.beat(conn, "analysis")
     # when the oldest of the lists the captures are compared with was downloaded (inspect/analyze.py, lists_at): a
     # capture is deleted once analysed, so a list that stopped updating is not made up for later. A missing list
@@ -461,7 +497,7 @@ def tick(conn, usage: bool) -> None:
         conn.execute(
             "INSERT INTO heartbeats (name, at) VALUES ('inspect-lists', to_timestamp(%s)) "
             "ON CONFLICT (name) DO UPDATE SET at = EXCLUDED.at",
-            (status["lists_at"] or 0,),
+            (lists_at or 0,),
         )
     # how full its disk is: deploy/health_warn.py warns before research data fills it
     if isinstance(status.get("disk_used"), (int, float)):
@@ -472,7 +508,7 @@ def tick(conn, usage: bool) -> None:
         )
     # deploy/health_warn.py warns when a node with a device under inspection has stopped sending
     for region in regions:
-        if region in status.get("connected", ()):
+        if region in connected:
             jobs.beat(conn, f"stream:{region}")
     due = conn.execute("SELECT NOT EXISTS (SELECT 1 FROM heartbeats WHERE name = 'inspect-refresh' AND at > now() - make_interval(mins => %s))",
                        (REFRESH_MINUTES,)).fetchone()[0]
