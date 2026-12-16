@@ -40,6 +40,11 @@ def unread(what: str, error: Exception) -> None:
     print(f"{what}: the answer could not be read ({type(error).__name__}), left out", file=sys.stderr)
 
 
+def plain(value: object) -> bool:
+    """Whether a node's text can be kept as it is: a string of 1 to 64 printable ASCII characters."""
+    return isinstance(value, str) and 0 < len(value) <= 64 and value.isascii() and value.isprintable()
+
+
 def count(value: object) -> int:
     """A counter as a node reports it: a whole number from 0 up that fits a bigint column. True and false are not
     numbers here. A counter lower than it was last time is fine: counters start over (poll_usage)."""
@@ -55,11 +60,12 @@ def usage_reply(data: object) -> tuple[str, dict[str, int] | None, list[dict]]:
     if not isinstance(data, dict):
         raise TypeError("not an object")
     started, totals, peers = data["interface_started"], data.get("totals"), data["peers"]
-    if not isinstance(started, str) or not 0 < len(started) <= 64:
+    # these two are kept as text: short, and nothing the database would refuse
+    if not plain(started):
         raise ValueError("interface_started")
     if not isinstance(totals, dict):
         totals = None  # older nodes send none
-    elif any(not isinstance(name, str) or len(name) > 64 for name in totals):
+    elif not all(plain(name) for name in totals):
         raise ValueError("totals")
     else:
         totals = {name: count(value) for name, value in totals.items()}
@@ -76,7 +82,9 @@ def usage_reply(data: object) -> tuple[str, dict[str, int] | None, list[dict]]:
             "blocked": count(peer.get("blocked", 0)), "blocked_ads": count(peer.get("blocked_ads", 0)),
             "throttled": peer.get("throttled"),
         })
-    return started, totals, checked
+    # a peer made by hand on the node has another kind of name, and is no device's: only the names a device can have
+    # are looked up
+    return started, totals, [peer for peer in checked if DEVICE_ID.fullmatch(peer["name"])]
 
 
 def failing(handshake: int, received: int, previous_read: float | None) -> bool:
@@ -116,54 +124,57 @@ def run_job(conn: psycopg.Connection, job_id: int) -> str:
                              "WHERE id = %s", (job_id,))
                 return "done"
         try:
-            if action == "add":
-                try:
-                    result = node.add_pubkey(host, device_id, payload["public_key"], payload["psk"], payload["dns_filter"])
-                except NodeError as e:
-                    if "already exists" not in str(e):
-                        raise
-                    # an earlier try reached the node but its answer was lost; start the peer over
-                    node.remove(host, device_id)
-                    result = node.add_pubkey(host, device_id, payload["public_key"], payload["psk"], payload["dns_filter"])
-                clientconfig.check(result)
-                conn.execute(
-                    "UPDATE devices SET status = 'active', tunnel_address = %s, ipv6 = %s WHERE id = %s AND status = 'pending'",
-                    # "10.8.1.7/32, fd60:f74e:973c::7/128": the IPv4 address first, then the private IPv6 one
-                    (result["interface"]["Address"].split("/")[0], ":" in result["interface"]["Address"], device_id),
-                )
-                conn.execute(
-                    "UPDATE jobs SET status = 'done', payload = NULL, result = %s, done_at = now(), updated_at = now() "
-                    "WHERE id = %s",
-                    (Jsonb(result), job_id),
-                )
-            elif action == "suspend":
-                node.suspend(host, device_id)
-                conn.execute("UPDATE jobs SET status = 'done', done_at = now(), updated_at = now() WHERE id = %s", (job_id,))
-            elif action in ("throttle", "unthrottle"):
-                if action == "throttle":
-                    node.throttle_on(host, device_id)
+            # a transaction of its own: when the database refuses what the node answered, only this is undone, and
+            # the try is still counted below
+            with conn.transaction():
+                if action == "add":
+                    try:
+                        result = node.add_pubkey(host, device_id, payload["public_key"], payload["psk"], payload["dns_filter"])
+                    except NodeError as e:
+                        if "already exists" not in str(e):
+                            raise
+                        # an earlier try reached the node but its answer was lost; start the peer over
+                        node.remove(host, device_id)
+                        result = node.add_pubkey(host, device_id, payload["public_key"], payload["psk"], payload["dns_filter"])
+                    clientconfig.check(result)
+                    conn.execute(
+                        "UPDATE devices SET status = 'active', tunnel_address = %s, ipv6 = %s WHERE id = %s AND status = 'pending'",
+                        # "10.8.1.7/32, fd60:f74e:973c::7/128": the IPv4 address first, then the private IPv6 one
+                        (result["interface"]["Address"].split("/")[0], ":" in result["interface"]["Address"], device_id),
+                    )
+                    conn.execute(
+                        "UPDATE jobs SET status = 'done', payload = NULL, result = %s, done_at = now(), updated_at = now() "
+                        "WHERE id = %s",
+                        (Jsonb(result), job_id),
+                    )
+                elif action == "suspend":
+                    node.suspend(host, device_id)
+                    conn.execute("UPDATE jobs SET status = 'done', done_at = now(), updated_at = now() WHERE id = %s", (job_id,))
+                elif action in ("throttle", "unthrottle"):
+                    if action == "throttle":
+                        node.throttle_on(host, device_id)
+                    else:
+                        node.throttle_off(host, device_id)
+                    conn.execute("UPDATE jobs SET status = 'done', done_at = now(), updated_at = now() WHERE id = %s", (job_id,))
+                elif action == "resume":
+                    node.resume(host, device_id)
+                    conn.execute("UPDATE devices SET status = 'active' WHERE id = %s AND status = 'suspended'", (device_id,))
+                    conn.execute("UPDATE jobs SET status = 'done', done_at = now(), updated_at = now() WHERE id = %s", (job_id,))
                 else:
-                    node.throttle_off(host, device_id)
-                conn.execute("UPDATE jobs SET status = 'done', done_at = now(), updated_at = now() WHERE id = %s", (job_id,))
-            elif action == "resume":
-                node.resume(host, device_id)
-                conn.execute("UPDATE devices SET status = 'active' WHERE id = %s AND status = 'suspended'", (device_id,))
-                conn.execute("UPDATE jobs SET status = 'done', done_at = now(), updated_at = now() WHERE id = %s", (job_id,))
-            else:
-                node.remove(host, device_id)
-                conn.execute("DELETE FROM devices WHERE id = %s", (device_id,))
-                conn.execute(
-                    "UPDATE jobs SET status = 'done', done_at = now(), updated_at = now() WHERE id = %s", (job_id,)
-                )
+                    node.remove(host, device_id)
+                    conn.execute("DELETE FROM devices WHERE id = %s", (device_id,))
+                    conn.execute(
+                        "UPDATE jobs SET status = 'done', done_at = now(), updated_at = now() WHERE id = %s", (job_id,)
+                    )
             return "done"
-        except (NodeError, KeyError, TypeError, ValueError) as e:
+        except (NodeError, KeyError, TypeError, ValueError, psycopg.DataError) as e:
             failed = attempts + 1 >= MAX_ATTEMPTS and action not in UNTIL_DONE
             conn.execute(
                 "UPDATE jobs SET attempts = attempts + 1, last_error = %s, updated_at = now(), "
                 "status = CASE WHEN %s THEN 'failed' ELSE 'queued' END, "
                 "payload = CASE WHEN %s THEN NULL ELSE payload END, "
                 "next_try_at = now() + make_interval(secs => least(600, 15 * power(2, attempts))) WHERE id = %s",
-                (str(e)[:500], failed, failed, job_id),
+                (str(e)[:500].replace("\0", ""), failed, failed, job_id),
             )
             return "failed" if failed else "queued"
 
@@ -191,9 +202,12 @@ def reconcile_peers(conn: psycopg.Connection) -> int:
     for region_id, host in due:
         try:
             names = [p["name"] for p in node.list_peers(host)]
-        except (NodeError, KeyError, TypeError, ValueError):
+        except NodeError:
             continue
-        ids = [n for n in names if isinstance(n, str) and DEVICE_ID.match(n)]
+        except (KeyError, TypeError, ValueError) as e:
+            unread(f"peers of {region_id}", e)
+            continue
+        ids = [n for n in names if isinstance(n, str) and DEVICE_ID.fullmatch(n)]
         known = {r[0] for r in conn.execute("SELECT id FROM devices WHERE id = ANY(%s)", (ids,))}
         removing = {r[0] for r in conn.execute(
             "SELECT device_id FROM jobs WHERE device_id = ANY(%s) AND action = 'remove' AND status = 'queued'", (ids,)

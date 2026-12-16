@@ -104,9 +104,10 @@ def test_usage_that_cannot_be_read_is_refused_as_a_whole(answer):
 
 
 def test_usage_from_an_older_node_is_read():
-    started, totals, peers = jobs.usage_reply({"interface_started": STARTED, "peers": [{"name": "x", "rx": 0, "tx": 7}]})
+    started, totals, peers = jobs.usage_reply({"interface_started": STARTED, "peers": [{"name": "d-aaaaaaaaaaaa", "rx": 0, "tx": 7},
+                                                    {"name": "by-hand", "rx": 1, "tx": 1}]})
     assert (started, totals) == (STARTED, None)
-    assert peers == [{"name": "x", "rx": 0, "tx": 7, "latest_handshake": 0, "blocked": 0, "blocked_ads": 0,
+    assert peers == [{"name": "d-aaaaaaaaaaaa", "rx": 0, "tx": 7, "latest_handshake": 0, "blocked": 0, "blocked_ads": 0,
                       "throttled": None}]
 
 
@@ -281,3 +282,84 @@ def test_what_is_not_a_code(code):
 
 def test_a_new_code_is_a_code():
     assert inspections.is_code(inspections.new_code())
+
+
+@needs_db
+@pytest.mark.parametrize("bad", ["sg", "jp"])
+@pytest.mark.parametrize("change", [
+    {"interface_started": "x\x00"}, {"interface_started": "\ud800"}, {"totals": {"bt\x00": 1}}, "a name the database refuses",
+], ids=["a start with a zero byte", "a start that is not text", "a total's name with a zero byte", "a name with a zero byte"])
+def test_text_the_database_would_refuse_leaves_only_that_node_out(signed_in, node, db, bad, change):
+    db.execute("UPDATE regions SET is_open = true")
+    here = {region: create(signed_in, name=region, region=region).json()["id"] for region in ("sg", "jp")}
+    for device_id in here.values():
+        node.counters[device_id] = (GB, GB)
+    original = node.usage(f"node-{bad}")
+    if isinstance(change, dict):
+        answers(node, f"node-{bad}", original | change)
+        counted = 2 * GB
+    else:
+        # no device has such a name: the peer is nobody's, like one made by hand on the node
+        answers(node, f"node-{bad}", original | {"peers": [*original["peers"], peer("d-\x00aaaaaaaaaaa"), peer("d-aaaaaaaaaaaa\n")]})
+        counted = 4 * GB
+    worker.tick(db)
+    assert worker.failed == set()
+    assert used(signed_in) == counted
+    good = "jp" if bad == "sg" else "sg"
+    assert health(signed_in)["usage_age"][good] == 0
+    assert (health(signed_in)["usage_age"][bad] is None) == isinstance(change, dict)
+
+
+@needs_db
+@pytest.mark.parametrize("change", [
+    {"interface": {"Address": "x"}}, {"name": "a\x00"}, {"interface": {"Address": "10.8.1.9/32", "DNS": "\ud800"}},
+    {"interface": {}}, {"interface": {"Address": 5}},
+], ids=["an address that is none", "a zero byte", "not text", "no address", "an address that is a number"])
+def test_an_answer_to_adding_a_device_that_cannot_be_kept_does_not_hold_up_the_jobs_behind_it(signed_in, node, db, change):
+    other = create(signed_in, name="other").json()["id"]
+    node.down = True
+    device_id = create(signed_in).json()["id"]
+    signed_in.delete(f"/api/devices/{other}", headers=HEADERS)
+    node.down = False
+    db.execute("UPDATE jobs SET next_try_at = now()")
+    original = node.add_pubkey
+    node.add_pubkey = lambda *args: original(*args) | change
+    worker.tick(db)
+    assert worker.failed == set()
+    # the removal queued behind it ran, and the add counts as a try that failed
+    assert other not in node.peers
+    assert db.execute("SELECT status, attempts > 1, last_error IS NOT NULL FROM jobs WHERE device_id = %s AND action = 'add'",
+                      (device_id,)).fetchone() == ("queued", True, True)
+    assert db.execute("SELECT status FROM devices WHERE id = %s", (device_id,)).fetchone()[0] == "pending"
+
+
+@needs_db
+def test_an_error_from_a_node_that_cannot_be_kept_as_it_is_still_counts_as_a_try(signed_in, node, db):
+    device_id = create(signed_in).json()["id"]
+    other = create(signed_in, name="other").json()["id"]
+    signed_in.delete(f"/api/devices/{device_id}", headers=HEADERS)
+    signed_in.delete(f"/api/devices/{other}", headers=HEADERS)
+    node.peers[device_id] = node.peers[other] = {}
+    db.execute("INSERT INTO jobs (region_id, device_id, action) VALUES ('sg', %s, 'remove'), ('sg', %s, 'remove')",
+               (device_id, other))
+    original = node.remove
+
+    def remove(host, name):
+        if name == device_id:
+            raise NodeError("awgctl: \x00 went wrong")
+        original(host, name)
+
+    node.remove = remove
+    worker.tick(db)
+    assert worker.failed == set() and other not in node.peers
+    assert db.execute("SELECT attempts, last_error FROM jobs WHERE device_id = %s AND status = 'queued'", (device_id,)).fetchone() == (
+        1, "awgctl:  went wrong")
+
+
+@needs_db
+@pytest.mark.parametrize("peers", ["peers", {"name": "x"}, [5], [{"address": "10.8.1.2"}], None])
+def test_peers_that_cannot_be_read_are_not_compared(signed_in, node, db, peers, capsys):
+    node.list_peers = lambda host: peers
+    assert worker.tick(db) is False
+    assert "peers of sg: the answer could not be read" in capsys.readouterr().err
+    assert db.execute("SELECT count(*) FROM heartbeats WHERE name LIKE 'reconcile:%'").fetchone()[0] == 0
