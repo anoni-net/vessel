@@ -156,6 +156,7 @@ SUMMARY_INFO = b"vessel-inspection-summary"  # the HKDF info a leader's summary 
 # and a research report, sealed on the maintainer's computer (tools/research/research.py, `seal`)
 RESEARCH_REPORT_INFO = b"vessel-research-report"
 RESEARCH_INFO = b"vessel-inspection-research"  # and the one a research inspection's data is sealed with
+RESEARCH_UNTIL_DAYS = 8  # the furthest date a research inspection may be marked until, counted from today's
 RESEARCH_DAYS = 30  # how long a research inspection's data is kept after its end
 # A post-quantum age recipient (ML-KEM-768 + X25519, age 1.3.0 and later): what the browsers and the maintainers make
 # now, in place of a bare X25519 key, so that what is sealed today cannot be opened by whoever records it and has a
@@ -555,6 +556,57 @@ def load_state(node, address):
             state["bypass_hours"] = sorted(set(state["bypass_hours"]) | marked)
         state["bypass_filled"] = True
     return state
+
+
+# The public keys an inspection's results are sealed to are given once, when it starts, in the step that clears what
+# was counted at that address before. `report` and `summary` then seal to those keys and to no other, so the key that
+# may run inspect-remote cannot have a running inspection's results sealed to a key of its own choosing. They are in
+# a file of their own: a batch reads a state, adds to it and writes all of it back.
+X25519_KEY = re.compile(r"[A-Za-z0-9+/]{43}=")
+SUMMARY_KEYS = 16
+
+
+def keys_path(node, address):
+    return HOME / "state" / node / f"{address}.keys"
+
+
+def registered(node, address):
+    """The keys given at the start, or None for an inspection that began before keys were given at the start: its
+    results are sealed to the key that is asked for, as they were then."""
+    try:
+        keys = json.loads(keys_path(node, address).read_text())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        keys = None
+    if not (isinstance(keys, dict) and isinstance(keys.get("report"), str) and isinstance(keys.get("summary"), list)):
+        # there, but not readable: nothing is sealed to any key until the next start
+        return {"report": None, "summary": []}
+    return keys
+
+
+def clear(node, address):
+    state_path(node, address).unlink(missing_ok=True)
+    keys_path(node, address).unlink(missing_ok=True)
+
+
+def start(node, address, report_key, summary_keys=()):
+    """An inspection begins at an address: what was counted there before goes, it may have been someone else's, and
+    the keys its results will be sealed to are kept. Nothing changes the keys but another start, which clears again."""
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", node) or not re.fullmatch(r"10\.8\.1\.[0-9]{1,3}", address):
+        raise SystemExit("start: not a node and an address")
+    if len(summary_keys) > SUMMARY_KEYS or not all(
+            PQ_KEY.fullmatch(key) or X25519_KEY.fullmatch(key) for key in (report_key, *summary_keys)):
+        raise SystemExit("start: not public keys")
+    clear(node, address)
+    path = keys_path(node, address)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    write_atomic(path, json.dumps({"report": report_key, "summary": list(summary_keys)}))
+
+
+def may_seal(kind, node, address, public_key):
+    keys = registered(node, address)
+    return keys is None or (public_key == keys["report"] if kind == "report" else public_key in keys["summary"])
 
 
 def save_state(state):
@@ -1080,6 +1132,9 @@ def research_start(node, address, until):
     end = dt.datetime.combine(dt.date.fromisoformat(until), dt.time(), dt.UTC) + dt.timedelta(days=1)
     if end.timestamp() <= time.time():
         raise SystemExit("research: --until is past")
+    # an inspection runs for 7 days (INSPECT_DAYS in the portal's policy.py), so its last date is 7 days from today's
+    if end.timestamp() > time.time() + (RESEARCH_UNTIL_DAYS + 1) * 86400:
+        raise SystemExit(f"research: --until is more than {RESEARCH_UNTIL_DAYS} days away")
     state = load_state(node, address)
     if state.get("research"):
         raise SystemExit(f"research: already {state['research']}")
@@ -1104,6 +1159,9 @@ def research_stop(rid, delete=False):
             save_state(state)
     if delete:
         shutil.rmtree(research_dir(rid), ignore_errors=True)
+        # the portal forgets the id once this has succeeded: it must not while anything is left
+        if research_dir(rid).exists():
+            raise SystemExit(f"research: {rid} could not be deleted")
     elif meta is not None:
         # it ends now, and is deleted its days after that rather than after the end it was meant to have
         meta["until"] = min(meta["until"], int(time.time()))
@@ -1273,6 +1331,10 @@ def purge(days):
     for path in (HOME / "state").glob("*/*.json"):
         if path.stat().st_mtime < limit:
             path.unlink()
+    # the keys go when they are that old and nothing is counted for them any more
+    for path in (HOME / "state").glob("*/*.keys"):
+        if path.stat().st_mtime < limit and not path.with_suffix(".json").exists():
+            path.unlink()
     # a capture that could not be analysed does not stay around for long
     for path in (HOME / "spool").glob("*/*"):
         if path.stat().st_mtime < time.time() - 86400:
@@ -1295,13 +1357,18 @@ def main():
         p.add_argument("--address", required=True)
         if name != "clear":
             p.add_argument("--seal")
+    begin = sub.add_parser("start")
+    begin.add_argument("--node", required=True)
+    begin.add_argument("--address", required=True)
+    begin.add_argument("--report-key", required=True)
+    begin.add_argument("--summary-key", action="append", default=[])
     sub.add_parser("status")
     sub.add_parser("purge").add_argument("--days", type=int, required=True)
     research = sub.add_parser("research").add_subparsers(dest="action", required=True)
-    start = research.add_parser("start")
-    start.add_argument("--node", required=True)
-    start.add_argument("--address", required=True)
-    start.add_argument("--until", required=True)
+    mark = research.add_parser("start")
+    mark.add_argument("--node", required=True)
+    mark.add_argument("--address", required=True)
+    mark.add_argument("--until", required=True)
     for name in ("stop", "delete"):
         research.add_parser(name).add_argument("--id", required=True)
     research.add_parser("list")
@@ -1312,6 +1379,8 @@ def main():
     elif args.cmd == "batch":
         batch()
     elif args.cmd in ("report", "summary"):
+        if args.seal and not may_seal(args.cmd, args.node, args.address, args.seal):
+            raise SystemExit(f"{args.cmd}: not the key given when the inspection started")
         data = (report if args.cmd == "report" else summary)(args.node, args.address)
         if not args.seal:
             print(json.dumps(data, ensure_ascii=False))
@@ -1323,7 +1392,9 @@ def main():
     elif args.cmd == "status":
         print(json.dumps(status()))
     elif args.cmd == "clear":
-        state_path(args.node, args.address).unlink(missing_ok=True)
+        clear(args.node, args.address)
+    elif args.cmd == "start":
+        start(args.node, args.address, args.report_key, args.summary_key)
     elif args.cmd == "purge":
         purge(args.days)
     elif args.cmd == "research":

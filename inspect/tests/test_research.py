@@ -2,6 +2,7 @@
 
 import base64
 import csv
+import datetime as dt
 import gzip
 import io
 import subprocess
@@ -173,6 +174,25 @@ class Research(ResearchCase):
         self.assertEqual(list((analyze.HOME / "spool" / "n1").iterdir()), [])
         self.assertEqual(analyze.report("n1", "10.8.1.3")["hours"][0]["up"], 100)
         self.assertEqual(self.plain_files(), [])
+
+    def test_a_mark_is_not_taken_past_the_days_an_inspection_runs(self):
+        day = lambda n: (dt.datetime.now(dt.UTC) + dt.timedelta(days=n)).date().isoformat()  # noqa: E731
+        for n, address in ((0, "10.8.1.3"), (7, "10.8.1.5"), (analyze.RESEARCH_UNTIL_DAYS, "10.8.1.6")):
+            self.assertTrue(analyze.research_start("n1", address, day(n)))
+        for n in (analyze.RESEARCH_UNTIL_DAYS + 1, 30, 4000):
+            with self.assertRaises(SystemExit) as stopped:
+                analyze.research_start("n1", "10.8.1.7", day(n))
+            self.assertIn("days away", str(stopped.exception.code))
+        self.assertNotIn("research", analyze.load_state("n1", "10.8.1.7"))
+        self.assertEqual(len(list((analyze.HOME / "research").iterdir())), 3)
+
+    def test_delete_fails_while_anything_of_it_is_left(self):
+        rid = self.start()
+        with mock.patch.object(analyze.shutil, "rmtree"), self.assertRaises(SystemExit) as stopped:
+            analyze.research_stop(rid, delete=True)
+        self.assertIn("could not be deleted", str(stopped.exception.code))
+        analyze.research_stop(rid, delete=True)
+        self.assertFalse(analyze.research_dir(rid).exists())
 
     def test_stop_ends_keeping_and_delete_removes_it(self):
         rid = self.start()
