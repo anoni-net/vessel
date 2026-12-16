@@ -10,6 +10,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -519,6 +520,73 @@ class Checks(Base):
 
 def sni(name, ts=T0, who="10.8.1.3"):
     return {"ts": ts, "id.orig_h": who, "server_name": name}
+
+
+class BorneOut(Base):
+    """A row counts for a device only where the capture has a packet of that connection from the device."""
+
+    def rows(self, records, conn, **kw):
+        path = analyze.HOME / "f.pcap"
+        path.write_bytes(pcap(101, [(T0, r) for r in records]))
+        return analyze.borne_out(logs(conn=conn, **kw), analyze.flow_bytes(path))
+
+    def conn(self, uid, orig, orig_p, resp, resp_p, proto="udp", **more):
+        return {"ts": T0, "uid": uid, "id.orig_h": orig, "id.orig_p": orig_p, "id.resp_h": resp, "id.resp_p": resp_p,
+                "proto": proto, **more}
+
+    def test_a_devices_own_connection_is_kept_in_every_log(self):
+        got = self.rows([segment("10.8.1.3", 40001, "10.8.1.1", 53, 65, proto=17), segment("10.8.1.3", 50000, "1.1.1.1", 443, 100)],
+                        [self.conn("C1", "10.8.1.3", 40001, "10.8.1.1", 53), self.conn("C2", "10.8.1.3", 50000, "1.1.1.1", 443, "tcp")],
+                        dns=[{**dns("tracker.example"), "uid": "C1"}], ssl=[{**sni("tracker.example"), "uid": "C2"}])
+        self.assertEqual([r["uid"] for r in got["conn"]], ["C1", "C2"])
+        self.assertEqual((len(got["dns"]), len(got["ssl"])), (1, 1))
+
+    def test_a_packet_from_a_servers_port_is_not_the_other_ends_lookup(self):
+        # 10.8.1.4 sends from port 53 to 10.8.1.3, and Zeek turns the two ends around: the row says 10.8.1.3 asked
+        records = [segment("10.8.1.4", 53, "10.8.1.3", 40000, 100, proto=17)]
+        conn = [self.conn("C1", "10.8.1.3", 40000, "10.8.1.4", 53, history="^d", orig_ip_bytes=0, resp_ip_bytes=100)]
+        got = self.rows(records, conn, dns=[{**dns("tracker.example"), "uid": "C1"}])
+        self.assertEqual((got["conn"], got["dns"]), ([], []))
+        analyze.merge("n1", {}, got, self.lists)
+        self.assertTrue(analyze.report("n1", "10.8.1.3").get("empty"))
+
+    def test_a_connection_inside_a_tunnel_is_not_the_inner_addresss(self):
+        # 10.8.1.4 sends VXLAN; inside, a lookup and a request written as 10.8.1.3's
+        records = [segment("10.8.1.4", 40003, "198.51.100.7", 4789, 115, proto=17)]
+        conn = [self.conn("C1", "10.8.1.4", 40003, "198.51.100.7", 4789),
+                self.conn("C2", "10.8.1.3", 40002, "9.9.9.9", 53, tunnel_parents=["C1"]),
+                self.conn("C3", "10.8.1.3", 40005, "203.0.113.9", 80, "tcp", tunnel_parents=["C1"])]
+        got = self.rows(records, conn, dns=[{**dns("tracker.example"), "uid": "C2"}],
+                        http=[{"ts": T0, "uid": "C3", "id.orig_h": "10.8.1.3", "host": "tracker.example"}])
+        self.assertEqual(([r["uid"] for r in got["conn"]], got["dns"], got["http"]), (["C1"], [], []))
+
+    def test_a_tunnels_row_is_left_out_even_where_the_ports_match_a_real_connection(self):
+        records = [segment("10.8.1.3", 40002, "9.9.9.9", 53, 65, proto=17)]
+        conn = [self.conn("C1", "10.8.1.3", 40002, "9.9.9.9", 53), self.conn("C2", "10.8.1.3", 40002, "9.9.9.9", 53, tunnel_parents=["C9"])]
+        self.assertEqual([r["uid"] for r in self.rows(records, conn)["conn"]], ["C1"])
+
+    def test_a_row_without_ports_or_an_id_is_left_out_and_what_is_not_a_log_is_kept(self):
+        records = [segment("10.8.1.3", 40002, "9.9.9.9", 53, 65, proto=17)]
+        conn = [{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "9.9.9.9", "proto": "icmp"},
+                {**self.conn("", "10.8.1.3", 40002, "9.9.9.9", 53), "uid": None}]
+        path = analyze.HOME / "f.pcap"
+        path.write_bytes(pcap(101, [(T0, r) for r in records]))
+        got = analyze.borne_out({**logs(conn=conn, dns=[dns("tracker.example")]), "blocked": {"x"}}, analyze.flow_bytes(path))
+        self.assertEqual((got["conn"], got["dns"], got["blocked"]), ([], [], {"x"}))
+
+    def test_the_batch_counts_only_what_the_capture_bears_out(self):
+        spool = analyze.HOME / "spool" / "n1"
+        spool.mkdir(parents=True)
+        (spool / "a.pcap").write_bytes(pcap(101, [(T0, segment("10.8.1.4", 53, "10.8.1.3", 40000, 100, proto=17)),
+                                                  (T0, segment("10.8.1.4", 40001, "10.8.1.1", 53, 65, proto=17))]))
+        zeek = analyze.zeek_logs
+        self.addCleanup(setattr, analyze, "zeek_logs", zeek)
+        analyze.zeek_logs = lambda path: logs(
+            conn=[self.conn("C1", "10.8.1.3", 40000, "10.8.1.4", 53), self.conn("C2", "10.8.1.4", 40001, "10.8.1.1", 53)],
+            dns=[{**dns("tracker.example"), "uid": "C1"}, {**dns("tracker.example", who="10.8.1.4"), "uid": "C2"}])
+        analyze.batch()
+        self.assertTrue(analyze.report("n1", "10.8.1.3").get("empty"))
+        self.assertEqual([f["name"] for f in analyze.report("n1", "10.8.1.4")["findings"]], ["tracker.example"])
 
 
 class Visits(Base):
@@ -1230,6 +1298,127 @@ class SealPQ(Base):
                 analyze.sealed_output("report", {"x": 1}, key)
 
 
+class GivenKeys(Base):
+    """The keys an inspection's results are sealed to are the ones given when it started."""
+
+    def setUp(self):
+        super().setUp()
+        self.mine, self.leader, self.other = (base64.b64encode(bytes([n]) * 32).decode() for n in (1, 2, 3))
+        self.sealed = mock.patch.object(analyze, "sealed_output", lambda kind, data, key: {"kind": kind, "to": key})
+        self.sealed.start()
+        self.addCleanup(self.sealed.stop)
+
+    def run_main(self, *argv):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["analyze.py", *argv]), redirect_stdout(out), redirect_stderr(io.StringIO()):
+            analyze.main()
+        return out.getvalue()
+
+    def ask(self, kind, key, address="10.8.1.3"):
+        return json.loads(self.run_main(kind, "--node", "n1", "--address", address, "--seal", key))
+
+    def counted(self, address="10.8.1.3"):
+        state = analyze.load_state("n1", address)
+        state["first"] = T0
+        analyze.save_state(state)
+
+    def test_report_and_summary_take_the_keys_given_at_the_start_and_no_other(self):
+        self.run_main("start", "--node", "n1", "--address", "10.8.1.3", "--report-key", self.mine, "--summary-key", self.leader)
+        self.counted()
+        self.assertEqual(self.ask("report", self.mine)["to"], self.mine)
+        self.assertEqual(self.ask("summary", self.leader)["to"], self.leader)
+        # another key, a leader's key for the report, the person's own for a summary
+        for kind, key in (("report", self.other), ("report", self.leader), ("summary", self.other), ("summary", self.mine)):
+            with self.assertRaises(SystemExit) as stopped:
+                self.ask(kind, key)
+            self.assertIn("not the key given", str(stopped.exception.code))
+        # before anything is counted too
+        self.run_main("start", "--node", "n1", "--address", "10.8.1.9", "--report-key", self.mine)
+        self.assertEqual(self.ask("report", self.mine, "10.8.1.9")["to"], self.mine)
+        with self.assertRaises(SystemExit):
+            self.ask("report", self.other, "10.8.1.9")
+        with self.assertRaises(SystemExit):
+            self.ask("summary", self.leader, "10.8.1.9")
+
+    def test_a_batch_leaves_the_keys_as_they_are(self):
+        analyze.start("n1", "10.8.1.3", self.mine, [self.leader])
+        spool = analyze.HOME / "spool" / "n1"
+        spool.mkdir(parents=True)
+        (spool / "a.pcap").write_bytes(pcap(101, [(T0, ip("10.8.1.3", "1.1.1.1", 100))]))
+        with mock.patch.object(analyze, "zeek_logs", lambda path: {name: [] for name in ("conn", "dns", "ssl", "quic", "http")}):
+            analyze.batch()
+        self.assertTrue(analyze.state_path("n1", "10.8.1.3").exists())
+        self.assertEqual(analyze.registered("n1", "10.8.1.3"), {"report": self.mine, "summary": [self.leader]})
+
+    def test_start_clears_what_was_counted_and_the_keys_of_the_inspection_before(self):
+        analyze.start("n1", "10.8.1.3", self.mine, [self.leader])
+        self.counted()
+        analyze.start("n1", "10.8.1.3", self.other)
+        self.assertFalse(analyze.state_path("n1", "10.8.1.3").exists())
+        self.assertEqual(analyze.registered("n1", "10.8.1.3"), {"report": self.other, "summary": []})
+
+    def test_clear_takes_the_keys_with_it(self):
+        analyze.start("n1", "10.8.1.3", self.mine)
+        self.counted()
+        self.run_main("clear", "--node", "n1", "--address", "10.8.1.3")
+        self.assertEqual(list((analyze.HOME / "state" / "n1").iterdir()), [])
+
+    def test_an_inspection_that_began_without_keys_is_sealed_to_the_key_asked_for(self):
+        self.counted()
+        self.assertEqual(self.ask("report", self.other)["to"], self.other)
+        self.assertEqual(self.ask("summary", self.other)["to"], self.other)
+
+    def test_once_keys_are_required_nothing_is_sealed_without_them(self):
+        analyze.start("n1", "10.8.1.3", self.mine, [self.leader])
+        self.counted()
+        self.counted("10.8.1.4")
+        with mock.patch.dict(os.environ, {"VESSEL_INSPECT_REQUIRE_KEYS": "1"}):
+            for kind in ("report", "summary"):
+                with self.assertRaises(SystemExit):
+                    self.ask(kind, self.other, "10.8.1.4")
+            # cleared, then counted again by the next capture: still no key is taken
+            self.run_main("clear", "--node", "n1", "--address", "10.8.1.3")
+            self.counted()
+            for kind, key in (("report", self.mine), ("report", self.other), ("summary", self.leader)):
+                with self.assertRaises(SystemExit):
+                    self.ask(kind, key)
+            analyze.start("n1", "10.8.1.3", self.mine, [self.leader])
+            self.assertEqual(self.ask("report", self.mine)["to"], self.mine)
+            self.assertEqual(self.ask("summary", self.leader)["to"], self.leader)
+
+    def test_keys_that_cannot_be_read_seal_to_none(self):
+        analyze.start("n1", "10.8.1.3", self.mine)
+        for text in ("", "[]", '{"report": 1, "summary": []}', '{"report": "x"}'):
+            analyze.keys_path("n1", "10.8.1.3").write_text(text)
+            for kind in ("report", "summary"):
+                with self.assertRaises(SystemExit):
+                    self.ask(kind, self.mine)
+
+    def test_start_takes_public_keys_only(self):
+        pq = "age1pq1" + ("qpzry9x8gf2tvdw0s3jn54khce6mua7l" * 61)[:1952]
+        analyze.start("n1", "10.8.1.3", pq, [self.leader, pq])
+        self.counted()
+        for args in (("n1", "10.8.1.3", "age1" + "q" * 58), ("n1", "10.8.1.3", self.mine, ["../x"]),
+                     ("n1", "10.8.1.3", self.mine, [self.leader] * (analyze.SUMMARY_KEYS + 1)),
+                     ("../n1", "10.8.1.3", self.mine), ("n1", "10.8.2.3", self.mine), ("n1", "../10.8.1.3", self.mine)):
+            with self.assertRaises(SystemExit):
+                analyze.start(*args)
+        # a start that is refused clears nothing
+        self.assertTrue(analyze.state_path("n1", "10.8.1.3").exists())
+        self.assertEqual(analyze.registered("n1", "10.8.1.3")["report"], pq)
+
+    def test_purge_deletes_the_keys_once_they_are_old_and_nothing_is_counted_for_them(self):
+        old = time.time() - 9 * 86400
+        for address in ("10.8.1.3", "10.8.1.4", "10.8.1.5"):
+            analyze.start("n1", address, self.mine)
+        self.counted("10.8.1.4")
+        for address in ("10.8.1.3", "10.8.1.4"):
+            os.utime(analyze.keys_path("n1", address), (old, old))
+        analyze.purge(8)
+        self.assertEqual(sorted(p.name for p in (analyze.HOME / "state" / "n1").iterdir()),
+                         ["10.8.1.4.json", "10.8.1.4.keys", "10.8.1.5.keys"])
+
+
 class InspectRemote(unittest.TestCase):
     """The forced command: which public keys it passes on to analyze.py."""
 
@@ -1255,6 +1444,21 @@ class InspectRemote(unittest.TestCase):
                 self.assertEqual(done.returncode == 0, allowed, (cmd, key[:12], len(key), done.stderr))
                 if allowed:
                     self.assertEqual(done.stdout.split(), ["ran", cmd, "--node", "sg", "--address", "10.8.1.3", "--seal", key])
+
+    def test_start(self):
+        x25519 = base64.b64encode(bytes(range(32))).decode()
+        pq = "age1pq1" + ("qpzry9x8gf2tvdw0s3jn54khce6mua7l" * 61)[:1952]
+        head = ["ran", "start", "--node", "sg", "--address", "10.8.1.3", "--report-key"]
+        for keys, args in (([x25519], [x25519]), ([pq], [pq]),
+                           ([pq, x25519, pq], [pq, "--summary-key", x25519, "--summary-key", pq]),
+                           ([pq] + [x25519] * 16, [pq] + ["--summary-key", x25519] * 16)):
+            done = self.run_remote("start sg 10.8.1.3 " + " ".join(keys))
+            self.assertEqual((done.returncode, done.stdout.split()), (0, head + args), done.stderr)
+        for command in ("start sg 10.8.1.3", f"start sg 10.8.2.3 {pq}", f"start ;ls 10.8.1.3 {pq}",
+                        f"start sg 10.8.1.3 {pq[:-1]}", f"start sg 10.8.1.3 {pq} {x25519[:-1]}",
+                        f"start sg 10.8.1.3 {pq} --report-key", "start sg 10.8.1.3 " + " ".join([x25519] * 18)):
+            done = self.run_remote(command)
+            self.assertEqual((done.returncode, done.stdout), (2, ""), command[:40])
 
     def test_research(self):
         rid = "0123456789abcdef"

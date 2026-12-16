@@ -32,4 +32,6 @@ RUN python -m compileall -q app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1
 USER $VESSEL_UID:$VESSEL_UID
 # no access log: the portal does not record visitors' IPs (#433)
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8090", "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# no proxy headers: nothing here reads the scheme or the peer's address, so X-Forwarded-* from whoever reaches the port
+# changes nothing
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8090", "--no-access-log", "--no-proxy-headers"]

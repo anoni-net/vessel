@@ -375,6 +375,7 @@
   "errors.network": "Cannot reach the server. Check your connection and try again.",
   "errors.missing_header": "Please reload the page and try again.",
   "errors.unknown": "Something went wrong. Please try again later.",
+  "errors.unavailable": "The server is busy right now. Please try again later.",
   "errors.verify_required": "Please confirm it is you first, then try again.",
   "errors.verify_cancelled": "Not confirmed, so nothing was changed.",
   "errors.invalid_passkey": "This passkey does not belong to an account, or it has been deleted.",
