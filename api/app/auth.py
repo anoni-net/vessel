@@ -11,7 +11,7 @@ import psycopg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from app import crypto, policy
+from app import crypto, db, policy
 from app.config import load
 from app.db import get_conn
 from app.ratelimit import Limiter
@@ -151,65 +151,81 @@ def setting(conn: psycopg.Connection, key: str) -> str:
     return row[0] if row else ""
 
 
+def open_invite(conn: psycopg.Connection, code: str, lock: bool) -> tuple:
+    """The invite this code can redeem right now, or the error that says why not. redeem asks twice: once before
+    hashing the new number, so a code that cannot be redeemed costs no hash, and again with lock=True inside the
+    transaction that uses the invite up."""
+    invite = conn.execute(
+        "SELECT id, from_account, created_by, group_code, group_role, group_label, pickup_state FROM invites "
+        "WHERE code_hmac = %s AND redeemed_at IS NULL AND expires_at > now()" + (" FOR UPDATE" if lock else ""),
+        (crypto.keyed_hash(load().hmac_key, code),),
+    ).fetchone()
+    # a pickup number (app/pickups.py) is an invite once a maintainer has approved it: until then it says so, and a
+    # declined one is like a code that does not exist
+    if invite is not None and invite[6] == "waiting":
+        raise error(400, "pickup_waiting")
+    if invite is not None and invite[6] == "declined":
+        invite = None
+    # a group's places are its own (toomore/anoni-net-ws#464): the pause and the cap are about everyone else
+    if invite is None or invite[3] is None:
+        if setting(conn, "redeem_paused") == "true":
+            raise error(503, "redeem_paused")
+        cap = int(setting(conn, "account_cap") or 0)
+        if cap > 0 and conn.execute("SELECT count(*) FROM accounts WHERE group_code IS NULL").fetchone()[0] >= cap:
+            raise error(409, "full")
+    if invite is None:
+        raise error(400, "invalid_invite")
+    # checked here, and under the lock, because a duplicate alias would look like a taken number to redeem's loop
+    if invite[3] and conn.execute(
+        "SELECT 1 FROM accounts WHERE group_code = %s AND group_label = %s", (invite[3], invite[5])
+    ).fetchone():
+        raise error(400, "invalid_invite")
+    return invite
+
+
 @router.post("/redeem", dependencies=[Depends(require_app_header), Depends(limit)])
-def redeem(body: RedeemBody, request: Request, response: Response, conn: Conn) -> dict[str, str | None]:
+def redeem(body: RedeemBody, request: Request, response: Response) -> dict[str, str | None]:
     code = crypto.normalize_invite_code(body.code)
     if code is None:
         raise error(400, "invalid_invite")
     settings = load()
-    with conn.transaction():
-        # one redemption at a time, so the account cap holds under concurrent requests
-        conn.execute("SELECT pg_advisory_xact_lock(hashtext('vessel-redeem'))")
-        invite = conn.execute(
-            "SELECT id, from_account, created_by, group_code, group_role, group_label, pickup_state FROM invites "
-            "WHERE code_hmac = %s AND redeemed_at IS NULL AND expires_at > now() FOR UPDATE",
-            (crypto.keyed_hash(settings.hmac_key, code),),
-        ).fetchone()
-        # a pickup number (app/pickups.py) is an invite once a maintainer has approved it: until then it says so, and a
-        # declined one is like a code that does not exist
-        if invite is not None and invite[6] == "waiting":
-            raise error(400, "pickup_waiting")
-        if invite is not None and invite[6] == "declined":
-            invite = None
-        # a group's places are its own (toomore/anoni-net-ws#464): the pause and the cap are about everyone else
-        if invite is None or invite[3] is None:
-            if setting(conn, "redeem_paused") == "true":
-                raise error(503, "redeem_paused")
-            cap = int(setting(conn, "account_cap") or 0)
-            if cap > 0 and conn.execute("SELECT count(*) FROM accounts WHERE group_code IS NULL").fetchone()[0] >= cap:
-                raise error(409, "full")
-        if invite is None:
-            raise error(400, "invalid_invite")
-        group_code, group_role, group_label = invite[3:6]
-        # checked here, under the lock, because a duplicate alias would look like a taken number to the loop below
-        if group_code and conn.execute(
-            "SELECT 1 FROM accounts WHERE group_code = %s AND group_label = %s", (group_code, group_label)
-        ).fetchone():
-            raise error(400, "invalid_invite")
-        while True:
-            number = crypto.new_account_number()
+    # The new number is hashed with no connection held: the hash may wait its turn (app/crypto.py), and the pool is
+    # small. A first look, without locks, turns away what cannot be redeemed before it costs a hash; the transaction
+    # below looks again under the lock, and only that look decides.
+    with db.connection() as conn:
+        open_invite(conn, code, lock=False)
+    while True:
+        number = crypto.new_account_number()
+        number_hash = crypto.hash_account_number(number, settings.account_pepper)
+        with db.connection() as conn, conn.transaction():
+            # one redemption at a time, so the account cap holds under concurrent requests
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext('vessel-redeem'))")
+            invite = open_invite(conn, code, lock=True)
+            group_code, group_role, group_label = invite[3:6]
             try:
                 with conn.transaction():
                     account_id = conn.execute(
                         "INSERT INTO accounts (number_hash, group_code, group_role, group_label) "
                         "VALUES (%s, %s, %s, %s) RETURNING id",
-                        (crypto.hash_account_number(number, settings.account_pepper), group_code, group_role, group_label),
+                        (number_hash, group_code, group_role, group_label),
                     ).fetchone()[0]
-                break
             except psycopg.errors.UniqueViolation:
+                # the number is taken: nothing was written, so let go of the lock and the connection for the next hash
                 continue
-        if invite[1]:
-            # an account's invite: count it for the account that made it (app/invites.py)
-            conn.execute("UPDATE accounts SET invites_used = invites_used + 1 WHERE id = %s", (invite[2],))
-        # Used, and nothing more: not which account made it, not which account it made. Only the day, so the order the
-        # codes were used in does not line up with the order the accounts were made (one at a time, the lock above).
-        # Whoever handed out a code and kept a note of whom it went to cannot find that person's account by it.
-        conn.execute(
-            "UPDATE invites SET redeemed_at = date_trunc('day', now()), created_by = NULL, "
-            "group_code = NULL, group_role = NULL, group_label = NULL WHERE id = %s",
-            (invite[0],),
-        )
-        start_session(conn, request, response, account_id)
+            if invite[1]:
+                # an account's invite: count it for the account that made it (app/invites.py)
+                conn.execute("UPDATE accounts SET invites_used = invites_used + 1 WHERE id = %s", (invite[2],))
+            # Used, and nothing more: not which account made it, not which account it made. Only the day, so the order
+            # the codes were used in does not line up with the order the accounts were made (one at a time, the lock
+            # above). Whoever handed out a code and kept a note of whom it went to cannot find that person's account
+            # by it.
+            conn.execute(
+                "UPDATE invites SET redeemed_at = date_trunc('day', now()), created_by = NULL, "
+                "group_code = NULL, group_role = NULL, group_label = NULL WHERE id = %s",
+                (invite[0],),
+            )
+            start_session(conn, request, response, account_id)
+        break
     return {"account_number": crypto.format_account_number(number), "group_role": group_role}
 
 
@@ -225,12 +241,13 @@ def keep_alive(conn: psycopg.Connection, account_id: int) -> None:
 
 
 @router.post("/login", dependencies=[Depends(require_app_header), Depends(limit)])
-def login(body: LoginBody, request: Request, response: Response, conn: Conn) -> dict[str, bool]:
+def login(body: LoginBody, request: Request, response: Response) -> dict[str, bool]:
     number = crypto.normalize_account_number(body.account_number)
     if number is None:
         raise error(400, "invalid_number")
+    # hashed before a connection is taken: the hash may wait its turn (app/crypto.py), and the pool is small
     number_hash = crypto.hash_account_number(number, load().account_pepper)
-    with conn.transaction():
+    with db.connection() as conn, conn.transaction():
         row = conn.execute(
             "SELECT id FROM accounts WHERE number_hash = %s AND status = 'active'", (number_hash,)
         ).fetchone()
