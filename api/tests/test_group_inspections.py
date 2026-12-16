@@ -317,3 +317,18 @@ def test_a_request_after_a_finished_one_is_answered_with_the_report_still_there(
     assert read(member, device_id)["status"] == "confirming"
     assert seen(leader, device_id)["status"] == "confirming"
     assert db.execute("SELECT count(*) FROM leader_summaries WHERE device_id = %s", (device_id,)).fetchone()[0] == 1
+
+
+def test_the_leaders_keys_go_to_the_analysis_host_with_the_members(client, db, node, capsys, analysis):
+    leader, member, device_id = setup(capsys, client, db, node)
+    leader_key = key()
+    set_key(leader, leader_key)
+    ask(leader, device_id)
+    confirmed(member, device_id, node, db)
+    (report_key, summary_keys), = analysis.keys.values()
+    assert summary_keys == [leader_key] and report_key != leader_key
+    # a key the leader makes afterwards is not one the summaries are sealed to
+    set_key(leader, key())
+    assert member.delete(f"/api/devices/{device_id}/inspection", headers=HEADERS).status_code == 200
+    finish_it(db)
+    assert set(analysis.summaries) == {leader_key} and set(analysis.report_keys) == {report_key}

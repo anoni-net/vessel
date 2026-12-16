@@ -35,10 +35,14 @@ class FakeAnalysis:
         self.deleted: list[str] = []
         self.research_down = False
         self.disk_used: float | None = 0.1  # None: an analysis host from before it said how full its disk is
+        self.keys: dict[tuple, tuple] = {}  # (node, address): the keys given at the start
 
     def report(self, node, address, public_key):
         if self.down:
             raise NodeError("timeout")
+        # as inspect/analyze.py: with keys given at the start, no other is taken
+        if (node, address) in self.keys and public_key != self.keys[node, address][0]:
+            raise NodeError("report: not the key given when the inspection started")
         self.reports += 1
         self.report_keys.append(public_key)
         return self.sealed
@@ -46,13 +50,22 @@ class FakeAnalysis:
     def summary(self, node, address, public_key):
         if self.down:
             raise NodeError("timeout")
+        if (node, address) in self.keys and public_key not in self.keys[node, address][1]:
+            raise NodeError("summary: not the key given when the inspection started")
         self.summaries.append(public_key)
         return {"sealed_to": public_key}
+
+    def start(self, node, address, report_key, summary_keys):
+        if self.down:
+            raise NodeError("timeout")
+        self.cleared.append((node, address))
+        self.keys[node, address] = (report_key, list(summary_keys))
 
     def clear(self, node, address):
         if self.down:
             raise NodeError("timeout")
         self.cleared.append((node, address))
+        self.keys.pop((node, address), None)
 
     def status(self):
         if self.down:
@@ -951,3 +964,47 @@ def test_a_status_that_cannot_be_read_is_no_sign_of_a_working_analysis_host(sign
     analysis.status = original
     assert worker.tick(db) is True
     assert health_warn.evaluate(signed_in.get("/internal/health").json())[0] == "ok"
+
+
+def test_the_keys_go_to_the_analysis_host_when_the_inspection_starts(signed_in, node, db, device, analysis):
+    mine = key()
+    code = start(signed_in, device, public_key=mine).json()["code"]
+    assert analysis.keys == {}
+    node.confirms.append({"code": code, "address": "10.8.1.2"})
+    worker.tick(db)
+    assert analysis.keys == {("sg", "10.8.1.2"): (mine, [])}
+    # the report so far and the final one are asked for with that key; the fake refuses any other, as the host does
+    assert signed_in.delete(f"/api/devices/{device}/inspection", headers=HEADERS).status_code == 200
+    finish_it(db)
+    assert read(signed_in, device)["status"] == "ended" and set(analysis.report_keys) == {mine}
+    assert analysis.keys == {}
+
+
+def test_an_analysis_host_without_start_is_cleared_as_before(monkeypatch):
+    from app.nodes import SUMMARY_KEYS, SSHAnalysis, SSHNode
+
+    ran = []
+
+    def run(self, host, *args):
+        ran.append(args)
+        if args[0] == "start" and old:
+            raise NodeError("inspect-remote: command not allowed")
+        if args[0] == "start" and down:
+            raise NodeError("timeout")
+        return ""
+
+    monkeypatch.setattr(SSHNode, "_run", run)
+    host = SSHAnalysis("analysis", SSHNode("key", "known_hosts"))
+    old, down = False, False
+    host.start("sg", "10.8.1.2", "mine", [f"leader{n}" for n in range(SUMMARY_KEYS + 3)])
+    assert ran == [("start", "sg", "10.8.1.2", "mine", *(f"leader{n}" for n in range(SUMMARY_KEYS)))]
+    ran.clear()
+    old = True
+    host.start("sg", "10.8.1.2", "mine", ["leader"])
+    assert ran == [("start", "sg", "10.8.1.2", "mine", "leader"), ("clear", "sg", "10.8.1.2")]
+    # any other failure is a failure: nothing is cleared without the keys on a host that takes them
+    ran.clear()
+    old, down = False, True
+    with pytest.raises(NodeError):
+        host.start("sg", "10.8.1.2", "mine", [])
+    assert ran == [("start", "sg", "10.8.1.2", "mine")]
