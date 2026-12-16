@@ -6,4 +6,6 @@ Requires=docker.service
 Type=oneshot
 EnvironmentFile=/etc/vessel-inspect.env
 ExecStart=/usr/bin/python3 -I /opt/vessel-inspect-app/analyze.py batch
-ExecStartPost=/usr/bin/python3 -I /opt/vessel-inspect-app/analyze.py purge --days 8
+# A run takes seconds. One still going after this long is stopped, and the next one starts five minutes later: it
+# stops the Zeek this one left and goes on with the captures that are waiting.
+TimeoutStartSec=45min

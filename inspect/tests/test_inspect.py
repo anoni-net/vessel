@@ -10,6 +10,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -109,6 +110,11 @@ class Base(unittest.TestCase):
         for name in ("dyndns.txt", "hoster.txt"):
             (analyze.HOME / "lists" / name).write_text("; nothing listed\n")
         self.lists = analyze.load_lists()
+        # a batch stops the Zeek containers that are running: not the ones of the machine the tests run on
+        self.stop_zeek = analyze.stop_zeek
+        stop = mock.patch.object(analyze, "stop_zeek")
+        self.stopped = stop.start()
+        self.addCleanup(stop.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -1434,6 +1440,148 @@ class Leftovers(Base):
         self.assertIn("--read-only", cmd)
         self.assertEqual([a for a in cmd if a.endswith(":ro") or a.startswith(str(capture.parent))], [])
         self.assertEqual(kw["stdin"].name, str(capture))
+
+    def spooled(self, *names):
+        spool = analyze.HOME / "spool" / "n"
+        spool.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            (spool / name).write_bytes(pcap(101, [(T0, ip("10.8.1.3", "1.1.1.1", 100))]))
+        return spool
+
+    def test_zeek_is_given_a_time_and_stopped_when_it_runs_out(self):
+        capture = self.spooled("a.pcap") / "a.pcap"
+        runs = []
+
+        def fake(cmd, **kw):
+            runs.append((cmd, kw))
+            if "zeek" in cmd:
+                raise analyze.subprocess.TimeoutExpired(cmd, kw["timeout"])
+            return analyze.subprocess.CompletedProcess(cmd, 0)
+
+        with mock.patch.object(analyze.subprocess, "run", fake):
+            with self.assertRaises(analyze.ZeekTimeout):
+                ZEEK_LOGS(capture)
+            # Docker not answering: the capture is not what took the time
+            self.stopped.return_value = False
+            with self.assertRaises(analyze.subprocess.TimeoutExpired), redirect_stderr(io.StringIO()):
+                ZEEK_LOGS(capture)
+            self.stopped.reset_mock()
+            self.stopped.return_value = True
+            with self.assertRaises(analyze.ZeekTimeout):
+                ZEEK_LOGS(capture)
+        self.assertEqual(runs[0][1]["timeout"], analyze.ZEEK_SECONDS)
+        self.stopped.assert_called_once()
+        # its logs are deleted all the same, and that step has a time too
+        self.assertIn("rm -rf /logs/* /logs/.[!.]*", runs[-1][0])
+        self.assertTrue(runs[-1][1]["timeout"])
+        self.assertEqual(list((analyze.HOME / "work").iterdir()), [])
+        cmd = runs[0][0]
+        for flags in (["--cpus", "1"], ["--label", analyze.ZEEK_LABEL]):
+            self.assertIn(flags, [cmd[i:i + len(flags)] for i in range(len(cmd))], flags)
+
+    def test_the_zeek_that_is_stopped_is_the_one_with_the_label(self):
+        runs = []
+
+        def fake(cmd, **kw):
+            runs.append(cmd)
+            return analyze.subprocess.CompletedProcess(cmd, 0, stdout="abc123\ndef456\n" if "ps" in cmd else "")
+
+        with mock.patch.object(analyze.subprocess, "run", fake):
+            self.assertTrue(self.stop_zeek())
+        self.assertEqual(runs, [["docker", "ps", "-q", "--filter", f"label={analyze.ZEEK_LABEL}"],
+                                ["docker", "kill", "abc123", "def456"]])
+        runs.clear()
+        with mock.patch.object(analyze.subprocess, "run", lambda cmd, **kw: (_ for _ in ()).throw(OSError("no docker"))):
+            with redirect_stderr(io.StringIO()):
+                self.assertFalse(self.stop_zeek())  # a batch goes on without it
+
+    def test_logs_that_cannot_be_cleared_do_not_change_what_the_analysis_gave(self):
+        capture = self.spooled("a.pcap") / "a.pcap"
+
+        def fake(cmd, **kw):
+            if "zeek" not in cmd:
+                raise analyze.subprocess.TimeoutExpired(cmd, kw["timeout"])
+            return analyze.subprocess.CompletedProcess(cmd, 0)
+
+        with mock.patch.object(analyze.subprocess, "run", fake), redirect_stderr(io.StringIO()):
+            self.assertEqual(set(ZEEK_LOGS(capture)), {"conn", "dns", "ssl", "quic", "http"})
+
+    def test_a_batch_first_stops_the_zeek_an_earlier_one_left(self):
+        analyze.batch()
+        self.stopped.assert_called_once()
+
+    def test_a_capture_zeek_does_not_finish_is_tried_a_few_times_then_left_for_purge(self):
+        spool = self.spooled("a.pcap", "b.pcap")
+        calls = []
+
+        def logs(path):
+            calls.append(path.name)
+            if path.name == "a.pcap":
+                raise analyze.ZeekTimeout("Zeek did not finish")
+            return {name: [] for name in ("conn", "dns", "ssl", "quic", "http")}
+
+        with mock.patch.object(analyze, "zeek_logs", logs), redirect_stderr(io.StringIO()):
+            for _ in range(analyze.CAPTURE_TRIES + 2):
+                self.spooled("b.pcap")
+                analyze.batch()
+        self.assertEqual(calls.count("a.pcap"), analyze.CAPTURE_TRIES)
+        self.assertEqual(calls.count("b.pcap"), analyze.CAPTURE_TRIES + 2)
+        self.assertTrue((spool / "a.pcap").exists())
+        self.assertEqual(analyze.status()["given_up"], 1)
+        self.assertEqual(analyze.status()["waiting"], 1)
+
+        # purge deletes it when it is a day old, and its count with it
+        old = time.time() - 2 * 86400
+        for path in spool.iterdir():
+            os.utime(path, (old, old))
+        analyze.purge(8)
+        self.assertEqual(list(spool.iterdir()), [])
+        self.assertEqual(analyze.status()["given_up"], 0)
+
+    def test_a_failure_that_is_not_time_running_out_is_tried_again_every_run(self):
+        spool = self.spooled("a.pcap")
+
+        def logs(path):
+            raise analyze.subprocess.TimeoutExpired(["docker"], 600)  # Docker itself did not answer
+
+        with mock.patch.object(analyze, "zeek_logs", logs), redirect_stderr(io.StringIO()):
+            for _ in range(analyze.CAPTURE_TRIES + 2):
+                analyze.batch()
+        self.assertEqual(analyze.status()["given_up"], 0)
+        with mock.patch.object(analyze, "zeek_logs", lambda path: {name: [] for name in ("conn", "dns", "ssl", "quic", "http")}):
+            analyze.batch()
+        self.assertEqual(list(spool.iterdir()), [])
+
+    def test_the_count_goes_with_a_capture_that_is_analysed(self):
+        spool = self.spooled("a.pcap")
+        (spool / "a.tries").write_text("2")
+        with mock.patch.object(analyze, "zeek_logs", lambda path: {name: [] for name in ("conn", "dns", "ssl", "quic", "http")}):
+            analyze.batch()
+        self.assertEqual(list(spool.iterdir()), [])
+
+    def test_purge_leaves_work_alone_while_a_batch_runs_and_a_second_batch_does_not_start(self):
+        spool = self.spooled("a.pcap")
+        left = analyze.HOME / "work" / "tmprunning"
+        left.mkdir(parents=True)
+        held = analyze.batch_lock()
+        self.addCleanup(held.close)
+        analyze.purge(8)
+        self.assertTrue(left.exists())
+        with mock.patch.object(analyze, "zeek_logs", side_effect=AssertionError("a second batch ran")), \
+                redirect_stderr(io.StringIO()):
+            analyze.batch()
+        self.assertTrue((spool / "a.pcap").exists())
+        held.close()
+        analyze.purge(8)
+        self.assertFalse(left.exists())
+
+    def test_the_units_bound_a_run_and_purge_has_its_own_timer(self):
+        units = Path(analyze.__file__).parent / "systemd"
+        batch = (units / "vessel-inspect-batch.service").read_text()
+        self.assertIn("TimeoutStartSec=", batch)
+        self.assertNotIn("purge", batch)
+        self.assertIn("analyze.py purge --days 8", (units / "vessel-inspect-purge.service").read_text())
+        self.assertIn("OnUnitActiveSec=1h", (units / "vessel-inspect-purge.timer").read_text())
 
     def test_a_capture_that_breaks_the_analysis_does_not_hold_back_the_ones_after_it(self):
         spool = analyze.HOME / "spool" / "n"
