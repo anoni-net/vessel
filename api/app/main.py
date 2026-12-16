@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app import (
@@ -53,6 +54,13 @@ def http_error(_, exc: HTTPException) -> JSONResponse:
     # errors are {"error": "<code>"}; the frontend turns the code into text in the reader's language
     detail = exc.detail if isinstance(exc.detail, dict) else {"error": str(exc.detail)}
     return JSONResponse(detail, status_code=exc.status_code, headers={"Cache-Control": "no-store"})
+
+
+@app.exception_handler(RequestValidationError)
+def invalid_request(_, exc: RequestValidationError) -> JSONResponse:
+    # the default answer repeats what was sent, and cannot be written at all when that holds half of a surrogate
+    # pair: the request then failed with an unhandled error instead of a 422
+    return JSONResponse({"detail": "invalid_request"}, status_code=422, headers={"Cache-Control": "no-store"})
 
 
 @app.exception_handler(crypto.Busy)

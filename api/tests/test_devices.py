@@ -1,6 +1,8 @@
 from conftest import HEADERS, create, key, make_invite, needs_db
 
-from app import jobs, policy, worker
+from app import devices, jobs, policy, worker
+from app.db import get_conn
+from app.main import app
 
 pytestmark = needs_db
 
@@ -104,6 +106,46 @@ def test_validation(signed_in, node):
     same = key()
     assert create(signed_in, public_key=same).status_code == 200
     assert create(signed_in, public_key=same).json() == {"error": "key_in_use"}
+
+
+def test_a_key_taken_between_the_check_and_the_write_is_in_use(signed_in, node, db):
+    """Two requests with one key at once: the second finds no device with the key, then cannot write its own."""
+    taken = key()
+
+    class Raced:
+        def __init__(self, conn):
+            self.conn = conn
+
+        def __getattr__(self, name):
+            return getattr(self.conn, name)
+
+        def execute(self, query, params=None, **kw):
+            cur = self.conn.execute(query, params, **kw)
+            if str(query).startswith("SELECT 1 FROM devices WHERE public_key"):
+                account_id = self.conn.execute("SELECT id FROM accounts").fetchone()[0]
+                self.conn.execute(
+                    "INSERT INTO devices (id, account_id, region_id, name, public_key, dns_filter, expires_on) "
+                    "VALUES (%s, %s, 'sg', 'other', %s, 'ads', current_date + 30)",
+                    (devices.new_device_id(), account_id, taken),
+                )
+            return cur
+
+    def raced_conn():
+        for conn in get_conn():
+            yield Raced(conn)
+
+    app.dependency_overrides[get_conn] = raced_conn
+    try:
+        r = create(signed_in, public_key=taken)
+    finally:
+        del app.dependency_overrides[get_conn]
+    assert r.status_code == 409 and r.json() == {"error": "key_in_use"}
+    # nothing of the request is left, and the node was not asked for anything
+    assert db.execute("SELECT (SELECT count(*) FROM devices), (SELECT count(*) FROM jobs)").fetchone() == (0, 0)
+    assert node.peers == {}
+    # the connection went back to the pool in working order
+    assert create(signed_in, public_key=taken).status_code == 200
+    assert create(signed_in).status_code == 200
 
 
 def test_quota(signed_in, node, db):

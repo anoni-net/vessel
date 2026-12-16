@@ -6,6 +6,7 @@ import secrets
 from datetime import date
 from typing import Annotated, Literal
 
+import psycopg
 from fastapi import APIRouter, Depends, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
@@ -159,12 +160,20 @@ def create_device(body: NewDevice, account_id: Account, conn: Conn, response: Re
             raise error(409, "region_full")
         if conn.execute("SELECT 1 FROM devices WHERE public_key = %s", (body.public_key,)).fetchone():
             raise error(409, "key_in_use")
-        conn.execute(
-            "INSERT INTO devices (id, account_id, region_id, name, public_key, dns_filter, expires_on, relay_id) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-            (device_id, account_id, body.region, name, body.public_key, body.dns_filter, limits.device_expires_on,
-             body.relay),
-        )
+        # two requests with one key in different regions both pass the check above; the second to write gets the
+        # same answer as one that came later. The savepoint keeps the failed INSERT from ending the transaction
+        try:
+            with conn.transaction():
+                conn.execute(
+                    "INSERT INTO devices (id, account_id, region_id, name, public_key, dns_filter, expires_on, relay_id) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                    (device_id, account_id, body.region, name, body.public_key, body.dns_filter,
+                     limits.device_expires_on, body.relay),
+                )
+        except psycopg.errors.UniqueViolation as e:
+            if e.diag.constraint_name != "devices_public_key_key":
+                raise
+            raise error(409, "key_in_use")
         job_id = conn.execute(
             "INSERT INTO jobs (region_id, device_id, action, payload) VALUES (%s, %s, 'add', %s) RETURNING id",
             (body.region, device_id,
