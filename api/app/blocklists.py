@@ -311,7 +311,12 @@ def normalize(raw: str) -> str | None:
     s = raw.strip().lower()
     if not s:
         return None
-    host = urlsplit(s if "://" in s else "//" + s).hostname
+    # the parser refuses some input outright, such as a bracket that is not around an address or a character that
+    # becomes a delimiter once normalized; that is not a host name either, in a lookup or in a row of a list
+    try:
+        host = urlsplit(s if "://" in s else "//" + s).hostname
+    except ValueError:
+        return None
     if not host:
         return None
     host = host.rstrip(".")
