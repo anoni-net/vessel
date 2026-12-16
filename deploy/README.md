@@ -98,7 +98,7 @@ deploy/release.sh --fixes 修正.txt <commit>    # 這次修正了已公開的�
 
 ## 告警
 
-worker 停擺時容器與 API 照樣是健康的，2026-10-27 就有一個多小時沒有讀到任何用量。worker 每完成一輪、每讀完一個節點的用量，都會在 `heartbeats` 表留下時間，後端在 `/internal/health` 回報這些時間與卡住的工作。這個路徑不在 `/api/` 底下，nginx 不轉送，只能從主機連後端的埠。
+worker 停擺時容器與 API 照樣是健康的，2026-10-27 就有一個多小時沒有讀到任何用量。worker 每完成一輪、每讀完一個節點的用量，都會在 `heartbeats` 表留下時間，後端在 `/internal/health` 回報這些時間與卡住的工作。這個路徑不在 `/api/` 底下，nginx 不轉送，只能從主機連後端的埠。主機上還有其他服務，`/etc/vessel/api.env` 設定 `VESSEL_HEALTH_TOKEN` 之後，端點只回應帶著這把密鑰的請求，其他請求得到 404。
 
 `deploy/health_warn.py` 讀這個端點，下列情況推播到 ntfy，只在狀態改變時推一次，恢復時再推一次：
 
@@ -120,6 +120,16 @@ worker 停擺時容器與 API 照樣是健康的，2026-10-27 就有一個多小
 ```bash
 */10 * * * * VESSEL_NTFY=http://<ntfy 主機>/<topic> VESSEL_HEALTH_URL=http://127.0.0.1:<VESSEL_API_PORT>/internal/health python3 /home/ubuntu/app/vessel/deploy/health_warn.py >> /home/ubuntu/vessel-health.log 2>&1
 ```
+
+後端設定了 `VESSEL_HEALTH_TOKEN` 時，把同一把密鑰放進只有執行 cron 的使用者能讀的檔案，crontab 那一行加上 `VESSEL_HEALTH_TOKEN_FILE=<檔案>`。密鑰在主機上產生，不經過其他地方：
+
+```bash
+umask 077; t=$(openssl rand -hex 32)
+printf '%s\n' "$t" > ~/.config/vessel-health-token
+printf 'VESSEL_HEALTH_TOKEN=%s\n' "$t" | sudo tee -a /etc/vessel/api.env >/dev/null; unset t
+```
+
+順序是先部署認得密鑰的後端，再放密鑰並重啟後端（`sudo docker compose up -d api`），當下就把 crontab 改好。沒有設定密鑰的後端跟原本一樣回應每個請求，`health_warn.py` 多帶的標頭不影響。
 
 加上 `--force` 手動執行一次，可以確認通知收得到。
 
