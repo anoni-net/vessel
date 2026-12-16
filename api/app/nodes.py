@@ -79,6 +79,8 @@ class SSHNode:
             done = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=self.timeout)
         except subprocess.TimeoutExpired as e:
             raise NodeError("timeout") from e
+        except UnicodeDecodeError as e:
+            raise NodeError("output is not text") from e
         if done.returncode != 0:
             raise NodeError(done.stderr.strip() or f"exit {done.returncode}")
         return done.stdout
@@ -122,7 +124,10 @@ class SSHNode:
                 raise
 
     def usage(self, host):
-        return json.loads(self._run(host, "usage", "--json"))
+        try:
+            return json.loads(self._run(host, "usage", "--json"))
+        except ValueError as e:
+            raise NodeError(f"usage: {e}") from e
 
     def list_peers(self, host):
         try:

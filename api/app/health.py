@@ -105,7 +105,8 @@ def internal_health(conn: Conn) -> dict:
     ):
         totals.setdefault(region, {"since": since, "counts": {}})["counts"][name] = value
     return {
-        # seconds since the worker last finished a round, or since it last read each region's node
+        # seconds since the worker last finished a round with no step failing and every answer read (app/worker.py,
+        # tick), or since it last read each region's node
         "worker_age": ages.get("worker"),
         "usage_age": {r: ages.get(f"usage:{r}") for r in regions},
         "stuck_jobs": stuck,

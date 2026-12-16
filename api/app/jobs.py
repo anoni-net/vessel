@@ -28,6 +28,55 @@ DEVICE_ID = re.compile(r"^d-[a-z0-9]{12}$")
 # A device whose last handshake is older than that, counted from the reading before, could not have sent any data since:
 # whatever the node received from it is handshakes that did not complete (failing).
 SESSION_SECONDS = 210
+# what gave an answer during this round of the worker that could not be read (unread). The worker empties it as a
+# round starts and leaves its own heartbeat alone while anything is here (app/worker.py).
+unreadable: set[str] = set()
+
+
+def unread(what: str, error: Exception) -> None:
+    """Note an answer that could not be read, with one line that names where it came from and the kind of error,
+    never what the answer held. Whoever calls this leaves that node out and goes on with the others."""
+    unreadable.add(what)
+    print(f"{what}: the answer could not be read ({type(error).__name__}), left out", file=sys.stderr)
+
+
+def count(value: object) -> int:
+    """A counter as a node reports it: a whole number from 0 up that fits a bigint column. True and false are not
+    numbers here. A counter lower than it was last time is fine: counters start over (poll_usage)."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**63:
+        raise ValueError("not a count")
+    return value
+
+
+def usage_reply(data: object) -> tuple[str, dict[str, int] | None, list[dict]]:
+    """A node's answer to usage, checked as a whole before any of it is kept: when its interface came up, its own
+    totals (None from a node without them) and its peers. ValueError, KeyError or TypeError when a part is missing
+    or is not what it should be."""
+    if not isinstance(data, dict):
+        raise TypeError("not an object")
+    started, totals, peers = data["interface_started"], data.get("totals"), data["peers"]
+    if not isinstance(started, str) or not 0 < len(started) <= 64:
+        raise ValueError("interface_started")
+    if not isinstance(totals, dict):
+        totals = None  # older nodes send none
+    elif any(not isinstance(name, str) or len(name) > 64 for name in totals):
+        raise ValueError("totals")
+    else:
+        totals = {name: count(value) for name, value in totals.items()}
+    if not isinstance(peers, list):
+        raise TypeError("peers")
+    checked = []
+    for peer in peers:
+        if not isinstance(peer, dict) or not isinstance(peer["name"], str):
+            raise TypeError("peer")
+        # older nodes omit the handshake and the two blocked counts
+        checked.append({
+            "name": peer["name"], "rx": count(peer["rx"]), "tx": count(peer["tx"]),
+            "latest_handshake": count(peer.get("latest_handshake", 0)),
+            "blocked": count(peer.get("blocked", 0)), "blocked_ads": count(peer.get("blocked_ads", 0)),
+            "throttled": peer.get("throttled"),
+        })
+    return started, totals, checked
 
 
 def failing(handshake: int, received: int, previous_read: float | None) -> bool:
@@ -107,7 +156,7 @@ def run_job(conn: psycopg.Connection, job_id: int) -> str:
                     "UPDATE jobs SET status = 'done', done_at = now(), updated_at = now() WHERE id = %s", (job_id,)
                 )
             return "done"
-        except (NodeError, KeyError, ValueError) as e:
+        except (NodeError, KeyError, TypeError, ValueError) as e:
             failed = attempts + 1 >= MAX_ATTEMPTS and action not in UNTIL_DONE
             conn.execute(
                 "UPDATE jobs SET attempts = attempts + 1, last_error = %s, updated_at = now(), "
@@ -247,25 +296,27 @@ def poll_usage(conn: psycopg.Connection) -> None:
     node = get_node()
     for region_id, host in conn.execute("SELECT id, node_host FROM regions").fetchall():
         try:
-            data = node.usage(host)
+            started, totals, peers = usage_reply(node.usage(host))
         except NodeError:
             continue
-        started = data["interface_started"]
+        except (KeyError, TypeError, ValueError) as e:
+            # nothing of it is kept and usage:<region> is not beaten: to /internal/health the node was not read
+            unread(f"usage of {region_id}", e)
+            continue
         row = conn.execute("SELECT extract(epoch FROM at) FROM heartbeats WHERE name = %s", (f"usage:{region_id}",)).fetchone()
         previous_read = float(row[0]) if row else None
         stuck = 0
         # the node's own totals (node/awgctl, node_totals), replaced as a whole; older nodes send none
-        if isinstance(data.get("totals"), dict):
+        if totals is not None:
             with conn.transaction():
                 conn.execute("DELETE FROM node_totals WHERE region_id = %s", (region_id,))
-                for name, value in data["totals"].items():
-                    if isinstance(value, int):
-                        conn.execute("INSERT INTO node_totals (region_id, name, value, since) VALUES (%s, %s, %s, %s)",
-                                     (region_id, name, value, started))
+                for name, value in totals.items():
+                    conn.execute("INSERT INTO node_totals (region_id, name, value, since) VALUES (%s, %s, %s, %s)",
+                                 (region_id, name, value, started))
         # for daily_stats: today's traffic and blocked lookups on this node, and the devices whose last handshake is today
         day_start = datetime.combine(datetime.now(UTC).date(), time.min, tzinfo=UTC).timestamp()
         day_rx = day_tx = day_blocked = day_ads = active = 0
-        for peer in data["peers"]:
+        for peer in peers:
             with conn.transaction():
                 device = conn.execute(
                     "SELECT account_id, region_id, throttled, status FROM devices WHERE id = %s FOR UPDATE", (peer["name"],)
@@ -276,7 +327,7 @@ def poll_usage(conn: psycopg.Connection) -> None:
                     # a node speaks for its own devices only: what it says of another region's would otherwise count
                     # against that device's account, and slow it down
                     continue
-                handshake = peer.get("latest_handshake", 0)
+                handshake = peer["latest_handshake"]
                 if device[1] == region_id and handshake >= day_start:
                     active += 1
                 # a node that restarted has lost its speed limits, and one may have been left by hand: whatever the node
@@ -299,7 +350,7 @@ def poll_usage(conn: psycopg.Connection) -> None:
                 # lookups the malware list and the ad list blocked, counted per tunnel address on the node
                 # (node/start.sh); older nodes omit them
                 rx, tx = peer["rx"], peer["tx"]
-                blocked, ads = peer.get("blocked", 0), peer.get("blocked_ads", 0)
+                blocked, ads = peer["blocked"], peer["blocked_ads"]
                 same = prev is not None and prev[0] == started
                 if same and rx >= prev[1] and tx >= prev[2]:
                     d_rx, d_tx = rx - prev[1], tx - prev[2]
