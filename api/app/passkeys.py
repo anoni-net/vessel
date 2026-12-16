@@ -30,11 +30,12 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from app import crypto, policy
+from app import crypto, db, policy
 from app.auth import (
     Account,
     Conn,
     Recent,
+    current_account,
     error,
     keep_alive,
     limit,
@@ -243,27 +244,44 @@ def rotate_options(account_id: Account, conn: Conn) -> dict:
 
 
 @router.post("/account/number", dependencies=[Depends(require_app_header)])
-def rotate_number(body: Credential, request: Request, account_id: Account, conn: Conn) -> dict[str, str]:
+def rotate_number(body: Credential, request: Request) -> dict[str, str]:
     settings = load()
-    challenge = take_challenge(conn, body.credential, "rotate", account_id)
-    with conn.transaction():
-        check(conn, body.credential, challenge, account_id)
-        while True:
-            number = crypto.new_account_number()
+    # The new number is hashed with no connection held: the hash may wait its turn (app/crypto.py), and the pool is
+    # small. So the passkey's answer is checked first, on a connection of its own, and the number is written in a
+    # second transaction that makes sure the session and the passkey are still there.
+    with db.connection() as conn:
+        account_id = current_account(request, conn)
+        challenge = take_challenge(conn, body.credential, "rotate", account_id)
+        with conn.transaction():
+            check(conn, body.credential, challenge, account_id)
+    while True:
+        number = crypto.new_account_number()
+        number_hash = crypto.hash_account_number(number, settings.account_pepper)
+        with db.connection() as conn, conn.transaction():
+            # the answer cannot be checked twice (its counter has moved on); what can have changed since is the
+            # session, the account and the passkey itself, and the row lock keeps the passkey until this commits
+            if current_account(request, conn) != account_id or conn.execute(
+                "SELECT 1 FROM passkeys WHERE credential_id = %s AND account_id = %s FOR UPDATE",
+                (credential_id(body.credential), account_id),
+            ).fetchone() is None:
+                raise error(401, "invalid_passkey")
             try:
                 with conn.transaction():
-                    conn.execute(
-                        "UPDATE accounts SET number_hash = %s WHERE id = %s",
-                        (crypto.hash_account_number(number, settings.account_pepper), account_id),
-                    )
-                break
+                    changed = conn.execute(
+                        "UPDATE accounts SET number_hash = %s WHERE id = %s AND status = 'active'",
+                        (number_hash, account_id),
+                    ).rowcount
             except psycopg.errors.UniqueViolation:
+                # the number is taken: let go of the connection for the next hash
                 continue
-        # whoever signed in elsewhere, perhaps with the old number, is signed out; this browser stays in
-        conn.execute(
-            "DELETE FROM sessions WHERE account_id = %s AND id_hmac <> %s",
-            (account_id, crypto.keyed_hash(settings.hmac_key, session_token(request) or "")),
-        )
+            if not changed:
+                raise error(401, "signed_out")
+            # whoever signed in elsewhere, perhaps with the old number, is signed out; this browser stays in
+            conn.execute(
+                "DELETE FROM sessions WHERE account_id = %s AND id_hmac <> %s",
+                (account_id, crypto.keyed_hash(settings.hmac_key, session_token(request) or "")),
+            )
+        break
     return {"account_number": crypto.format_account_number(number)}
 
 
@@ -281,21 +299,26 @@ def verify_options(account_id: Account, conn: Conn) -> dict:
 
 
 @router.post("/account/verify", dependencies=[Depends(require_app_header), Depends(limit)])
-def verify(body: Confirmation, request: Request, account_id: Account, conn: Conn) -> dict[str, bool]:
+def verify(body: Confirmation, request: Request) -> dict[str, bool]:
     """Confirm it is the person, for require_recent: one of this account's passkeys, or its number."""
-    if body.credential is not None:
-        challenge = take_challenge(conn, body.credential, "verify", account_id)
-        with conn.transaction():
-            check(conn, body.credential, challenge, account_id)
-            mark_verified(conn, request)
-        return {"ok": True}
+    with db.connection() as conn:
+        account_id = current_account(request, conn)
+        if body.credential is not None:
+            challenge = take_challenge(conn, body.credential, "verify", account_id)
+            with conn.transaction():
+                check(conn, body.credential, challenge, account_id)
+                mark_verified(conn, request)
+            return {"ok": True}
     number = crypto.normalize_account_number(body.account_number or "")
     if number is None:
         raise error(400, "invalid_number")
+    # hashed with no connection held: the hash may wait its turn (app/crypto.py), and the pool is small
     number_hash = crypto.hash_account_number(number, load().account_pepper)
-    if conn.execute(
-        "SELECT 1 FROM accounts WHERE id = %s AND number_hash = %s", (account_id, number_hash)
-    ).fetchone() is None:
-        raise error(401, "invalid_number")
-    mark_verified(conn, request)
+    with db.connection() as conn, conn.transaction():
+        # the session may have ended while the hash waited
+        if conn.execute(
+            "SELECT 1 FROM accounts WHERE id = %s AND number_hash = %s", (current_account(request, conn), number_hash)
+        ).fetchone() is None:
+            raise error(401, "invalid_number")
+        mark_verified(conn, request)
     return {"ok": True}

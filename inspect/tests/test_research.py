@@ -2,6 +2,7 @@
 
 import base64
 import csv
+import datetime as dt
 import gzip
 import io
 import subprocess
@@ -41,17 +42,19 @@ class ResearchCase(Base):
         self.good = analyze.zeek_logs
         self.addCleanup(setattr, analyze, "zeek_logs", self.good)
         analyze.zeek_logs = lambda path: logs(
-            conn=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "1.1.1.1", "id.resp_p": 443, "proto": "tcp",
-                   "orig_ip_bytes": 100, "resp_ip_bytes": 900},
-                  {"ts": T0, "uid": "C2", "id.orig_h": "10.8.1.4", "id.resp_h": "2.2.2.2", "id.resp_p": 443, "proto": "tcp"}],
+            conn=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.orig_p": 50000, "id.resp_h": "1.1.1.1", "id.resp_p": 443,
+                   "proto": "tcp", "orig_ip_bytes": 100, "resp_ip_bytes": 900},
+                  {"ts": T0, "uid": "C2", "id.orig_h": "10.8.1.4", "id.orig_p": 50001, "id.resp_h": "2.2.2.2", "id.resp_p": 443,
+                   "proto": "tcp"}],
             ssl=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "server_name": SECRET},
                  {"ts": T0, "uid": "C2", "id.orig_h": "10.8.1.4", "server_name": "other-device.example"}])
 
     def capture(self, name="a.pcap"):
         spool = analyze.HOME / "spool" / "n1"
         spool.mkdir(parents=True, exist_ok=True)
-        (spool / name).write_bytes(pcap(101, [(T0, ip("10.8.1.3", "1.1.1.1", 100)), (T0, ip("1.1.1.1", "10.8.1.3", 900)),
-                                              (T0, ip("10.8.1.4", "2.2.2.2", 300))]))
+        (spool / name).write_bytes(pcap(101, [(T0, segment("10.8.1.3", 50000, "1.1.1.1", 443, 100)),
+                                              (T0, segment("1.1.1.1", 443, "10.8.1.3", 50000, 900)),
+                                              (T0, segment("10.8.1.4", 50001, "2.2.2.2", 443, 300))]))
 
     def start(self, address="10.8.1.3"):
         with redirect_stderr(io.StringIO()):
@@ -173,6 +176,25 @@ class Research(ResearchCase):
         self.assertEqual(list((analyze.HOME / "spool" / "n1").iterdir()), [])
         self.assertEqual(analyze.report("n1", "10.8.1.3")["hours"][0]["up"], 100)
         self.assertEqual(self.plain_files(), [])
+
+    def test_a_mark_is_not_taken_past_the_days_an_inspection_runs(self):
+        day = lambda n: (dt.datetime.now(dt.UTC) + dt.timedelta(days=n)).date().isoformat()  # noqa: E731
+        for n, address in ((0, "10.8.1.3"), (7, "10.8.1.5"), (analyze.RESEARCH_UNTIL_DAYS, "10.8.1.6")):
+            self.assertTrue(analyze.research_start("n1", address, day(n)))
+        for n in (analyze.RESEARCH_UNTIL_DAYS + 1, 30, 4000):
+            with self.assertRaises(SystemExit) as stopped:
+                analyze.research_start("n1", "10.8.1.7", day(n))
+            self.assertIn("days away", str(stopped.exception.code))
+        self.assertNotIn("research", analyze.load_state("n1", "10.8.1.7"))
+        self.assertEqual(len(list((analyze.HOME / "research").iterdir())), 3)
+
+    def test_delete_fails_while_anything_of_it_is_left(self):
+        rid = self.start()
+        with mock.patch.object(analyze.shutil, "rmtree"), self.assertRaises(SystemExit) as stopped:
+            analyze.research_stop(rid, delete=True)
+        self.assertIn("could not be deleted", str(stopped.exception.code))
+        analyze.research_stop(rid, delete=True)
+        self.assertFalse(analyze.research_dir(rid).exists())
 
     def test_stop_ends_keeping_and_delete_removes_it(self):
         rid = self.start()

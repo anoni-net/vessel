@@ -877,3 +877,77 @@ def test_the_settings_for_research(db, capsys):
     for bad in (["research_open", "yes"], ["research_slots", "-1"]):
         with pytest.raises(SystemExit):
             admin.main(["settings", *bad])
+
+
+@pytest.mark.parametrize("code", ["ABCDEFGHJKLMNPQ0", "ABCDEFGHJKLMNP;X", "ABCDEFGHJKLMNPQ", "abcdefghjklmnpqr"])
+def test_what_could_not_be_a_code_is_not_sent_back_to_the_node(signed_in, node, db, device, code):
+    mine = start(signed_in, device).json()["code"]
+    node.confirms.append({"code": code, "address": "10.8.1.2"})
+    node.confirms.append({"code": mine, "address": "10.8.1.2"})
+    seen, original = [], node.inspect_on
+    node.inspect_on = lambda host, device_id, until, code: (seen.append(code), original(host, device_id, until, code))[1]
+    # a device can leave such a code on the node, so the round is none the worse for it
+    assert worker.tick(db) is True
+    assert node.acked == [mine] and seen == [mine]
+    assert read(signed_in, device)["status"] == "active"
+
+
+@pytest.mark.parametrize("confirms", [
+    {"code": "x"}, "ABCDEFGHJKLMNPQR", None, ["ABCDEFGHJKLMNPQR"], [{"address": "10.8.1.2"}],
+    [{"code": 5, "address": "10.8.1.2"}], [{"code": "ABCDEFGHJKLMNPQR", "address": 5}],
+    [{"code": ["ABCDEFGHJKLMNPQR"], "address": "10.8.1.2"}],
+])
+def test_confirmations_that_cannot_be_read_start_nothing_and_do_not_look_well(signed_in, node, db, device, confirms, capsys):
+    start(signed_in, device)
+    assert worker.tick(db) is True
+    db.execute("UPDATE heartbeats SET at = now() - interval '1 hour' WHERE name = 'worker'")
+    node.inspect_confirms = lambda host: confirms
+    other = create(signed_in, name="other").json()["id"]
+    signed_in.delete(f"/api/devices/{other}", headers=HEADERS)
+    db.execute("UPDATE jobs SET status = 'queued', next_try_at = now() WHERE device_id = %s", (other,))
+    assert worker.tick(db) is False
+    assert "confirmations of sg: the answer could not be read" in capsys.readouterr().err
+    assert node.acked == [] and node.inspecting == {} and read(signed_in, device)["status"] == "confirming"
+    data = signed_in.get("/internal/health").json()
+    assert data["worker_age"] >= 3600 and health_warn.evaluate(data)[0] == "worker"
+    # the node that reads properly again is well again
+    del node.inspect_confirms
+    assert worker.tick(db) is True
+
+
+@pytest.mark.parametrize("status", [[], "ok", None, {}, {"waiting": "none"}])
+def test_an_ending_the_analysis_host_answers_unreadably_is_tried_again(signed_in, node, db, device, analysis, status):
+    confirm(signed_in, device, node, db)
+    signed_in.delete(f"/api/devices/{device}/inspection", headers=HEADERS)
+    original = analysis.status
+    analysis.status = lambda: status
+    finish_it(db)
+    if status == {"waiting": "none"}:
+        # read as something still waiting: no worse than a host that is busy
+        assert read(signed_in, device)["status"] == "ending"
+    else:
+        assert read(signed_in, device)["status"] == "ending" and worker.tick(db) is False
+    analysis.status = original
+    finish_it(db)
+    assert read(signed_in, device)["report"] == SEALED and worker.tick(db) is True
+
+
+@pytest.mark.parametrize("change", [
+    None, [], "ok", {"lists_at": "yesterday"}, {"lists_at": -1}, {"lists_at": True}, {"lists_at": float("nan")},
+    {"connected": "sg"}, {"connected": 5}, {"connected": None},
+])
+def test_a_status_that_cannot_be_read_is_no_sign_of_a_working_analysis_host(signed_in, node, db, device, analysis, change, capsys):
+    confirm(signed_in, device, node, db)
+    assert worker.tick(db) is True
+    db.execute("UPDATE heartbeats SET at = now() - interval '1 hour' WHERE name IN ('analysis', 'stream:sg', 'inspect-refresh')")
+    original = analysis.status
+    analysis.status = lambda: {**original(), **change} if isinstance(change, dict) else change
+    reports = analysis.reports
+    assert worker.tick(db) is False
+    assert "status of the analysis host: the answer could not be read" in capsys.readouterr().err
+    data = signed_in.get("/internal/health").json()
+    assert data["analysis_age"] >= 3600 and data["stream_age"]["sg"] >= 3600 and analysis.reports == reports
+    assert {"analysis", "stream:sg"} <= set(health_warn.evaluate(data)[0].split(","))
+    analysis.status = original
+    assert worker.tick(db) is True
+    assert health_warn.evaluate(signed_in.get("/internal/health").json())[0] == "ok"

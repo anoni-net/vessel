@@ -1,10 +1,15 @@
 """How the worker is doing, for deploy/health_warn.py on the host.
 
 Served only on the API's own port (bound to 127.0.0.1); nginx forwards /api/ alone, so /internal/ cannot
-be reached from outside.
+be reached from outside. The host has other services and other users: with VESSEL_HEALTH_TOKEN set, the endpoint
+answers only a request that carries it, and is not there for any other.
 """
 
-from fastapi import APIRouter
+import hmac
+import os
+
+from fastapi import APIRouter, Header
+from starlette.exceptions import HTTPException as NotFound
 
 from app import policy
 from app.auth import Conn
@@ -71,8 +76,16 @@ def usage_flags(conn) -> dict:
     ).fetchone(), strict=True))
 
 
+def allowed(authorization: str | None) -> bool:
+    token = os.environ.get("VESSEL_HEALTH_TOKEN", "")
+    return not token or hmac.compare_digest((authorization or "").encode(), f"Bearer {token}".encode())
+
+
 @router.get("/internal/health")
-def internal_health(conn: Conn) -> dict:
+def internal_health(conn: Conn, authorization: str | None = Header(default=None)) -> dict:
+    if not allowed(authorization):
+        # the answer of a path that does not exist
+        raise NotFound(404)
     ages = dict(conn.execute("SELECT name, extract(epoch FROM now() - at)::int FROM heartbeats").fetchall())
     regions = [r[0] for r in conn.execute("SELECT id FROM regions ORDER BY id").fetchall()]
     stuck = conn.execute(
@@ -105,7 +118,8 @@ def internal_health(conn: Conn) -> dict:
     ):
         totals.setdefault(region, {"since": since, "counts": {}})["counts"][name] = value
     return {
-        # seconds since the worker last finished a round, or since it last read each region's node
+        # seconds since the worker last finished a round with no step failing and every answer read (app/worker.py,
+        # tick), or since it last read each region's node
         "worker_age": ages.get("worker"),
         "usage_age": {r: ages.get(f"usage:{r}") for r in regions},
         "stuck_jobs": stuck,
