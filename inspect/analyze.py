@@ -572,7 +572,7 @@ def keys_path(node, address):
 
 def registered(node, address):
     """The keys given at the start, or None for an inspection that began before keys were given at the start: its
-    results are sealed to the key that is asked for, as they were then."""
+    results are sealed to the key that is asked for, as they were then (may_seal)."""
     try:
         keys = json.loads(keys_path(node, address).read_text())
     except FileNotFoundError:
@@ -605,8 +605,13 @@ def start(node, address, report_key, summary_keys=()):
 
 
 def may_seal(kind, node, address, public_key):
+    """Whether results at this address may be sealed to this key. Without keys given at a start, only while
+    VESSEL_INSPECT_REQUIRE_KEYS is not 1: set it once every inspection running was started with its keys, eight days
+    after the portal began giving them. Until then `clear` followed by more traffic leaves results without keys."""
     keys = registered(node, address)
-    return keys is None or (public_key == keys["report"] if kind == "report" else public_key in keys["summary"])
+    if keys is None:
+        return os.environ.get("VESSEL_INSPECT_REQUIRE_KEYS") != "1"
+    return public_key == keys["report"] if kind == "report" else public_key in keys["summary"]
 
 
 def save_state(state):

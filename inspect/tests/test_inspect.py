@@ -1301,6 +1301,24 @@ class GivenKeys(Base):
         self.assertEqual(self.ask("report", self.other)["to"], self.other)
         self.assertEqual(self.ask("summary", self.other)["to"], self.other)
 
+    def test_once_keys_are_required_nothing_is_sealed_without_them(self):
+        analyze.start("n1", "10.8.1.3", self.mine, [self.leader])
+        self.counted()
+        self.counted("10.8.1.4")
+        with mock.patch.dict(os.environ, {"VESSEL_INSPECT_REQUIRE_KEYS": "1"}):
+            for kind in ("report", "summary"):
+                with self.assertRaises(SystemExit):
+                    self.ask(kind, self.other, "10.8.1.4")
+            # cleared, then counted again by the next capture: still no key is taken
+            self.run_main("clear", "--node", "n1", "--address", "10.8.1.3")
+            self.counted()
+            for kind, key in (("report", self.mine), ("report", self.other), ("summary", self.leader)):
+                with self.assertRaises(SystemExit):
+                    self.ask(kind, key)
+            analyze.start("n1", "10.8.1.3", self.mine, [self.leader])
+            self.assertEqual(self.ask("report", self.mine)["to"], self.mine)
+            self.assertEqual(self.ask("summary", self.leader)["to"], self.leader)
+
     def test_keys_that_cannot_be_read_seal_to_none(self):
         analyze.start("n1", "10.8.1.3", self.mine)
         for text in ("", "[]", '{"report": 1, "summary": []}', '{"report": "x"}'):
