@@ -30,7 +30,7 @@ Vessel 是社群為身邊的人架設的 VPN。我們看到大家在學校、旅
 | `tools/research/` | 研究檢測的鑰匙（age 的後量子金鑰）、解密，以及研究報告的檢查、加密與交付之後的刪除，在維護者的電腦上執行，私鑰不放到任何一台主機。報告的寫法在 `tools/research/REPORT.md`，說明見 `inspect/README.md` 的「研究檢測」 | `tools/research/research.py keygen\|open\|check\|seal\|done` |
 | `tools/host-sbom/` | 主機上正在執行的容器映像的 SBOM：經 SSH 讀出映像，在維護者的電腦上產生，存在 repo 以外、只有自己能讀取的目錄，重建節點或後端的映像之後執行，說明見 `tools/host-sbom/README.md` | `tools/host-sbom/run.sh <SSH 別名> [容器]...` |
 
-`.github/workflows/sbom.yml` 在每次合併進 `main` 時產生 CycloneDX 格式的 SBOM，包含程式的 lockfile、主機從這個 repo 建置的映像（api、node、rpz，以及在官方 PostgreSQL 映像上加一層 `apk upgrade` 的 db），以及部署時直接使用的現成映像（`inspect/` 的 Zeek、`deploy/deploy.sh` 建置前端用的 Node.js）。程式的 SBOM 保存成 workflow 的 artifact，映像的 SBOM 不保存。每週一次比對漏洞資料庫，有修正版本的漏洞列在 Security 分頁的 code scanning（只有維護者能檢視），不適用的在那裡標記一次即可。部署新增一個以 digest 固定、但不在 Dockerfile 裡的映像時，workflow 裡預期的映像數量要一起改。
+`.github/workflows/sbom.yml` 在每次合併進 `main` 時產生 CycloneDX 格式的 SBOM，包含程式的 lockfile、主機從這個 repo 建置的映像（api、node、rpz，在官方 PostgreSQL 映像上加一層 `apk upgrade` 的 db，以及在官方 Zeek 映像上加一層套件升級的 zeek），以及部署時直接使用的現成映像（`deploy/deploy.sh` 建置前端用的 Node.js）。程式的 SBOM 保存成 workflow 的 artifact，映像的 SBOM 不保存。每週一次比對漏洞資料庫，有修正版本的漏洞列在 Security 分頁的 code scanning（只有維護者能檢視），不適用的在那裡標記一次即可。部署新增一個以 digest 固定、但不在 Dockerfile 裡的映像時，workflow 裡預期的映像數量要一起改。
 
 首頁「Vessel 的做法」的四張圖（FIG. 02 到 05）由 `web/scripts/hero-figures.py` 產生，寫進 `web/src/hero-figures-data.ts`，要改圖時改腳本再執行 `python3 web/scripts/hero-figures.py`，不要手改資料檔。標籤的寬度取自三個語系的文字，改了圖上標籤的文字也要重新執行，CI 會用 `--check` 確認資料檔與腳本畫出的一致。
 

@@ -1,6 +1,6 @@
 # The images and actions are fixed by digest or commit (node/Dockerfile, api/Dockerfile, deploy/, .github/workflows);
-# these propose the next one, so a fix upstream is not missed. The Zeek image (inspect/analyze.py) and the Node.js
-# image in deploy/deploy.sh are not covered: change them by hand.
+# these propose the next one, so a fix upstream is not missed. The Node.js image in deploy/deploy.sh is not covered:
+# change it by hand. A new Zeek (inspect/zeek) goes to the analysis host only after inspect/tests ran against it.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -12,7 +12,7 @@ updates:
       codeql-action:
         patterns: ["github/codeql-action*"]
   - package-ecosystem: docker
-    directories: [/api, /node, /deploy/rpz, /deploy/postgres, /tools/dpi-check]
+    directories: [/api, /node, /deploy/rpz, /deploy/postgres, /inspect/zeek, /tools/dpi-check]
     schedule: { interval: weekly }
     # A new PostgreSQL major version is a maintenance of its own, not a bump: the image keeps its data under
     # /var/lib/postgresql/<major>/docker, so the next major starts on an empty database, and the data has to be moved
