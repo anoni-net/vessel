@@ -191,14 +191,9 @@ class SSHAnalysis:
 
     def start(self, node, address, report_key, summary_keys):
         """An inspection begins: the analysis host clears what it counted at the address and keeps the keys, and
-        seals the report and the summaries to those and no other (inspect/analyze.py). One that does not know
-        `start` yet clears as before; this goes once every analysis host has it."""
-        try:
-            self.ssh._run(self.host, "start", node, address, report_key, *summary_keys[:SUMMARY_KEYS])
-        except NodeError as e:
-            if "command not allowed" not in str(e):
-                raise
-            self.clear(node, address)
+        seals the report and the summaries to those and no other (inspect/analyze.py). A start the host does not
+        take is a failure, and the confirmation is tried again: nothing is cleared without the keys."""
+        self.ssh._run(self.host, "start", node, address, report_key, *summary_keys[:SUMMARY_KEYS])
 
     def clear(self, node, address):
         self.ssh._run(self.host, "clear", node, address)

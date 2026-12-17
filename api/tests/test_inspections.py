@@ -980,31 +980,25 @@ def test_the_keys_go_to_the_analysis_host_when_the_inspection_starts(signed_in, 
     assert analysis.keys == {}
 
 
-def test_an_analysis_host_without_start_is_cleared_as_before(monkeypatch):
+def test_a_start_the_analysis_host_refuses_clears_nothing(monkeypatch):
     from app.nodes import SUMMARY_KEYS, SSHAnalysis, SSHNode
 
     ran = []
 
     def run(self, host, *args):
         ran.append(args)
-        if args[0] == "start" and old:
-            raise NodeError("inspect-remote: command not allowed")
-        if args[0] == "start" and down:
-            raise NodeError("timeout")
+        if refuses:
+            raise NodeError(refuses)
         return ""
 
     monkeypatch.setattr(SSHNode, "_run", run)
     host = SSHAnalysis("analysis", SSHNode("key", "known_hosts"))
-    old, down = False, False
+    refuses = ""
     host.start("sg", "10.8.1.2", "mine", [f"leader{n}" for n in range(SUMMARY_KEYS + 3)])
     assert ran == [("start", "sg", "10.8.1.2", "mine", *(f"leader{n}" for n in range(SUMMARY_KEYS)))]
-    ran.clear()
-    old = True
-    host.start("sg", "10.8.1.2", "mine", ["leader"])
-    assert ran == [("start", "sg", "10.8.1.2", "mine", "leader"), ("clear", "sg", "10.8.1.2")]
-    # any other failure is a failure: nothing is cleared without the keys on a host that takes them
-    ran.clear()
-    old, down = False, True
-    with pytest.raises(NodeError):
-        host.start("sg", "10.8.1.2", "mine", [])
-    assert ran == [("start", "sg", "10.8.1.2", "mine")]
+    # whatever the host answers a start it does not take with, that is a failure, and the address is left as it was
+    for refuses in ("inspect-remote: command not allowed", "timeout"):
+        ran.clear()
+        with pytest.raises(NodeError):
+            host.start("sg", "10.8.1.2", "mine", ["leader"])
+        assert ran == [("start", "sg", "10.8.1.2", "mine", "leader")]
