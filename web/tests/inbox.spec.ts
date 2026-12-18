@@ -20,15 +20,16 @@ const MESSAGES = [
 ];
 const ME = { created_on: "2026-10-01", last_login_on: "2026-11-16", device_limit: 3, monthly_quota_bytes: 50e9, used_bytes: 1e9 };
 
-async function backend(page: Page, opts: { read?: string[]; notes?: object[] } = {}) {
+async function backend(page: Page, opts: { read?: string[]; notes?: object[]; messages?: typeof MESSAGES } = {}) {
   const NOTES_ = (opts.notes ?? NOTES) as { key: string }[];
+  const MESSAGES_ = opts.messages ?? MESSAGES;
   let unread = 2;
   await page.route("**/api/**", (route) => {
     const req = route.request();
     const key = `${req.method()} ${new URL(req.url()).pathname}`;
     if (key === "GET /api/me") return route.fulfill({ json: { ...ME, inbox: { unread, notes: NOTES_.map((n) => n.key) } } });
     if (key === "GET /api/inbox") {
-      return route.fulfill({ json: { messages: MESSAGES.map((m) => ({ ...m, unread: unread > 0 && m.unread })), notes: NOTES_ } });
+      return route.fulfill({ json: { messages: MESSAGES_.map((m) => ({ ...m, unread: unread > 0 && m.unread })), notes: NOTES_ } });
     }
     if (key === "POST /api/inbox/read") {
       opts.read?.push(req.headers()["x-vessel-request"]);
@@ -162,4 +163,35 @@ test("a research report the maintainers put on the page is a note of its own, to
   await expect(note).toHaveAttribute("data-kind", "research_report");
   await expect(note).toContainText("「手機」的研究報告可以看了，保存到 2027/02/10。");
   await expect(note.getByRole("link", { name: "打開研究報告" })).toHaveAttribute("href", "/devices/inspect/?d=d1#research-report");
+});
+
+test("this site's addresses in the maintainers' announcements are links here, every other address stays text", async ({ page }) => {
+  const body = "完整的說明在網站頁尾的「研究檢測試行」（vessel.anoni.net/research/）。\n常見問題見 https://vessel.anoni.net/faq/. 首頁 vessel.anoni.net，"
+    + "其他網站 https://example.org/research/ 與 notvessel.anoni.net/x 不是連結。";
+  const message = (id: number, extra: object) => ({
+    id, created_at: "2026-12-18T02:00:00Z", expires_on: "2027-01-17", region: null, group: false, unread: false,
+    texts: { "zh-TW": { title: `公告 ${id}`, body } }, ...extra,
+  });
+  await backend(page, { messages: [message(9, {}), message(8, { group: true, from_leader: true })] as typeof MESSAGES });
+  await page.goto("/inbox/");
+  const mine = page.getByTestId("inbox-message").nth(0);
+  const links = mine.locator(".inbox-body a");
+  await expect(links).toHaveText(["vessel.anoni.net/research/", "https://vessel.anoni.net/faq/", "vessel.anoni.net"]);
+  await expect(links.nth(0)).toHaveAttribute("href", "/research/");
+  await expect(links.nth(1)).toHaveAttribute("href", "/faq/");
+  await expect(links.nth(2)).toHaveAttribute("href", "/");
+  // the words around them are as written: the brackets and the full stop stay outside the links
+  await expect(mine.locator(".inbox-body")).toContainText("（vessel.anoni.net/research/）。");
+  await expect(mine.locator(".inbox-body")).toContainText("https://vessel.anoni.net/faq/. 首頁");
+  // a leader's announcement is all text
+  await expect(page.getByTestId("inbox-message").nth(1).locator("a")).toHaveCount(0);
+  await links.nth(0).click();
+  await expect(page).toHaveURL(/\/research\/$/);
+});
+
+test("the links in an announcement go to the page in the reader's language", async ({ page }) => {
+  const m = { ...MESSAGES[1], texts: { "zh-TW": { title: "研究檢測", body: "見 vessel.anoni.net/research/" } } };
+  await backend(page, { messages: [m] });
+  await page.goto("/en/inbox/");
+  await expect(page.getByTestId("inbox-message").locator(".inbox-body a")).toHaveAttribute("href", "/en/research/");
 });

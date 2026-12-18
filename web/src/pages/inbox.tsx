@@ -1,3 +1,4 @@
+import type { ComponentChild } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { ApiError, type Inbox as InboxData, type InboxMessage, type InboxNote, api, last, wordsOf } from "../api.ts";
 import { useCtx } from "../context.ts";
@@ -126,8 +127,29 @@ function Note({ note, fresh }: { note: InboxNote; fresh: boolean }) {
   );
 }
 
+// An address of this site in the maintainers' words, with or without https://, such as vessel.anoni.net/research/
+const SITE = /(^|[^\w.-])((?:https?:\/\/)?vessel\.anoni\.net(?:\/[\w\-./?#=&%~]*)?)/g;
+
+/** The maintainers' announcement with this site's addresses as links to the same page here, in the reader's language
+ * and on the onion site too. Every other address stays text, and a leader's announcement is all text: a link there
+ * could lead the members anywhere. */
+function withSiteLinks(text: string, href: (path: string) => string): ComponentChild[] {
+  const parts: ComponentChild[] = [];
+  let at = 0;
+  for (const m of text.matchAll(SITE)) {
+    // a full stop or comma right after the address ends the sentence, not the address
+    const shown = m[2].replace(/[.,]+$/, "");
+    const path = shown.replace(/^(https?:\/\/)?vessel\.anoni\.net/, "") || "/";
+    const start = m.index + m[1].length;
+    parts.push(text.slice(at, start), <a href={href(path)}>{shown}</a>);
+    at = start + shown.length;
+  }
+  parts.push(text.slice(at));
+  return parts;
+}
+
 function Message({ message }: { message: InboxMessage }) {
-  const { t, locale } = useCtx();
+  const { t, locale, href } = useCtx();
   const [lang, words] = wordsOf(message.texts, locale);
   const to = message.from_leader ? t["inbox.to.leaders"]
     : message.region ? fmt(t["inbox.to.region"], { city: t[`region.${message.region}` as MessageKey] ?? message.region })
@@ -141,7 +163,9 @@ function Message({ message }: { message: InboxMessage }) {
       <div class="inbox-item" lang={lang === locale ? undefined : HTML_LANG[lang]}>
         <h3>{words.title}</h3>
         {/* plain text as the maintainers wrote it: a blank line starts a paragraph, a line break stays */}
-        {words.body.split(/\n\s*\n/).map((para) => <p class="inbox-body">{para}</p>)}
+        {words.body.split(/\n\s*\n/).map((para) => (
+          <p class="inbox-body">{message.from_leader ? para : withSiteLinks(para, href)}</p>
+        ))}
       </div>
       {/* the maintainers write zh-TW at least; a leader writes one language, which the group shares */}
       {lang !== locale && !message.from_leader && <p class="muted small">{t["inbox.onlyTraditional"]}</p>}
