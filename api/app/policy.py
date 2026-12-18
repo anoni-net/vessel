@@ -42,12 +42,15 @@ GROUP_INSPECT_REQUEST_DAYS = 7  # a leader's request waits this long for the mem
 # host keeps that device's packets and Zeek's logs sealed to the maintainers' keys for a closer reading. Its own consent:
 # a change to what is kept or who reads it changes this, the research consent page (pages/inspect.tsx) and the privacy
 # policy. Offered only while `settings research_open` is true and `research_slots` has places left.
-RESEARCH_CONSENT_VERSION = "2026-12-13r"
+RESEARCH_CONSENT_VERSION = "2026-12-18r"
 RESEARCH_REPORT_DAYS = 30     # its report is kept this long after the end, and the analysis host keeps the data as long;
                               # one ended early keeps its report INSPECT_REPORT_DAYS, its data deleted at once
 RESEARCH_AT_ONCE = 10         # research inspections waiting for the device or running at once. The analysis host keeps
                               # each one's data for RESEARCH_REPORT_DAYS after the end, so its disk holds about all of the
                               # `research_slots` whatever this is; deploy/health_warn.py warns when the disk fills
+# the comparison summary a person may ask to keep for a later research inspection of the device (「之後想再檢一次」,
+# migrations/045_research_baselines.sql): this long from when the maintainers put it here
+RESEARCH_BASELINE_DAYS = 90
 # an account this old at least, and a device that has connected before: a research inspection is not for an account made
 # on the spot to have someone else's phone copied
 RESEARCH_ACCOUNT_DAYS = 14

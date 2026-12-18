@@ -78,13 +78,21 @@
   python -m app.admin messages delete ID
 
   python -m app.admin research [list]                          ended research inspections whose data is kept, by
-                                                               research id, and whether each has its research report
+                                                               research id, whether each has its research report,
+                                                               and its comparison summary: one to keep, or one from
+                                                               an earlier inspection to compare it with
   python -m app.admin research key RESEARCH_ID                 the key the person's browser made, to seal the
                                                                research report to on the maintainer's computer
                                                                (tools/research/research.py seal --to)
   python -m app.admin research deliver RESEARCH_ID < sealed.json
                                                                put the sealed research report on the person's
                                                                inspection page; again replaces it
+  python -m app.admin research keep RESEARCH_ID < sealed.json  keep the comparison summary sealed to the maintainers'
+                                                               keys (research.py baseline make), where the person
+                                                               ticked 「之後想再檢一次」; kept 90 days
+  python -m app.admin research earlier RESEARCH_ID > sealed.json
+                                                               the summary kept from an earlier inspection of the
+                                                               same device, for research.py baseline open
 
   python -m app.admin matrix-codes add < codes.txt             add Matrix registration codes to the pool, one per
                                                                line as `CODE EXPIRES_AT` (ISO 8601). It prints how
@@ -98,8 +106,9 @@ may make, 0 turns it off; toomore/anoni-net-ws#458), monthly_quota_gb (personal 
 portal and the worker within minutes; a group keeps the quota it was made with), pickup_open (true/false: whether
 /pickup/ takes requests; numbers already given still work when it is false), research_open (true/false: whether the
 device page offers research inspections; toomore/anoni-net-ws#559) and research_slots (how many more may start: one is
-taken each time a device confirms one, and it stops at 0), matrix_codes_open (true/false: whether the account page
-hands out Matrix registration codes from the pool; app/matrix_codes.py).
+taken each time a device confirms one, and it stops at 0; one started while the device has a comparison summary takes
+none), matrix_codes_open (true/false: whether the account page hands out Matrix registration codes from the pool;
+app/matrix_codes.py).
 """
 
 import argparse
@@ -225,6 +234,8 @@ def main(argv: list[str] | None = None) -> None:
     rr.add_parser("list")
     rr.add_parser("key").add_argument("research_id")
     rr.add_parser("deliver").add_argument("research_id")
+    rr.add_parser("keep").add_argument("research_id")
+    rr.add_parser("earlier").add_argument("research_id")
     mc = sub.add_parser("matrix-codes").add_subparsers(dest="action")
     mc.add_parser("add")
     mc.add_parser("count")
@@ -592,6 +603,7 @@ def messages(conn: psycopg.Connection, args: argparse.Namespace) -> None:
 RESEARCH_ID = re.compile(r"^[0-9a-f]{16}$")
 AGE_MAGIC = b"age-encryption.org/v1\n"
 RESEARCH_REPORT_MAX = 2_000_000  # bytes of the sealed report as it comes in: a long report is a few hundred KB
+RESEARCH_BASELINE_MAX = 1_000_000  # and of a sealed comparison summary: a site and two numbers a line
 
 
 def research_row(conn: psycopg.Connection, rid: str) -> tuple[str, bool]:
@@ -632,6 +644,22 @@ def sealed_research(text: str, public_key: str) -> dict:
     return sealed
 
 
+def sealed_baseline(text: str) -> dict:
+    """What `research.py baseline make` printed: an age file sealed to the maintainers' post-quantum keys, and no more
+    than that. The portal never opens it, and only `research earlier` hands it back."""
+    try:
+        sealed = json.loads(text)
+    except ValueError:
+        sys.exit("not JSON: pipe in what research.py baseline make printed")
+    try:
+        raw = base64.b64decode(sealed["age"], validate=True) if isinstance(sealed, dict) and isinstance(sealed.get("age"), str) else b""
+    except ValueError:
+        raw = b""
+    if set(sealed if isinstance(sealed, dict) else ()) != {"v", "age"} or sealed["v"] != 2 or not raw.startswith(AGE_MAGIC):
+        sys.exit("not a sealed comparison summary: make it with research.py baseline make")
+    return sealed
+
+
 def research(conn: psycopg.Connection, args: argparse.Namespace) -> None:
     """Research reports (toomore/anoni-net-ws#559): which ended research inspections are waiting for one, the key to seal
     one to, and putting a sealed one on the person's inspection page. Nothing here reads a report: it comes sealed."""
@@ -647,13 +675,52 @@ def research(conn: psycopg.Connection, args: argparse.Namespace) -> None:
                      (Jsonb(sealed_research(text, public_key)), args.research_id))
         print(f"{'replaced' if had else 'delivered'} the research report of {args.research_id}")
         return
+    if args.action == "keep":
+        # only for one where the person ticked 「之後想再檢一次」, and only while its report is kept
+        research_row(conn, args.research_id)
+        device_id, again = conn.execute("SELECT device_id, research_again FROM device_inspections WHERE research_id = %s",
+                                        (args.research_id,)).fetchone()
+        if not again:
+            sys.exit(f"{args.research_id}: the person did not ask for another inspection; keep no comparison summary")
+        text = sys.stdin.read(RESEARCH_BASELINE_MAX + 1)
+        if len(text.encode()) > RESEARCH_BASELINE_MAX:
+            sys.exit(f"over {RESEARCH_BASELINE_MAX} bytes: not a comparison summary")
+        until = conn.execute(
+            "INSERT INTO research_baselines (device_id, research_id, sealed, kept_until) VALUES (%s, %s, %s, current_date + %s) "
+            "ON CONFLICT (device_id) DO UPDATE SET research_id = EXCLUDED.research_id, sealed = EXCLUDED.sealed, "
+            "kept_until = EXCLUDED.kept_until RETURNING kept_until",
+            (device_id, args.research_id, Jsonb(sealed_baseline(text)), policy.RESEARCH_BASELINE_DAYS),
+        ).fetchone()[0]
+        print(f"kept the comparison summary of {args.research_id} until {until}")
+        return
+    if args.action == "earlier":
+        # the summary kept from an earlier inspection of the same device, for research.py baseline open
+        if not RESEARCH_ID.match(args.research_id):
+            sys.exit("a research id is 16 hex digits, as in the analysis host's research/<id>/")
+        row = conn.execute(
+            "SELECT b.sealed FROM research_baselines b JOIN device_inspections i ON i.device_id = b.device_id "
+            "WHERE i.research_id = %s AND b.research_id <> %s AND b.kept_until >= current_date",
+            (args.research_id, args.research_id),
+        ).fetchone()
+        if row is None:
+            sys.exit(f"no comparison summary kept from an earlier inspection of the device of {args.research_id}")
+        print(json.dumps(row[0]))
+        return
     # what is waiting, newest first: the research id, when the inspection ended, until when it and its data are kept
-    for rid, ended, until, done in conn.execute(
-        "SELECT research_id, coalesce(stopped_at, ends_at)::date, report_until, research_report IS NOT NULL "
-        "FROM device_inspections WHERE research AND NOT research_early AND status = 'ended' AND research_id IS NOT NULL "
-        "AND report_until >= current_date ORDER BY report_until"
+    # and of the comparison summaries: one to keep from this inspection, or one from an earlier one to compare it with
+    for rid, ended, until, done, again, kept, earlier in conn.execute(
+        "SELECT i.research_id, coalesce(i.stopped_at, i.ends_at)::date, i.report_until, i.research_report IS NOT NULL, "
+        "i.research_again, b.research_id = i.research_id, b.research_id <> i.research_id "
+        "FROM device_inspections i LEFT JOIN research_baselines b ON b.device_id = i.device_id AND b.kept_until >= current_date "
+        "WHERE i.research AND NOT i.research_early AND i.status = 'ended' AND i.research_id IS NOT NULL "
+        "AND i.report_until >= current_date ORDER BY i.report_until"
     ):
-        print(f"{rid}  ended {ended}  kept until {until}  {'delivered' if done else 'waiting for its report'}")
+        notes = ["delivered" if done else "waiting for its report"]
+        if again:
+            notes.append("summary kept" if kept else "summary to keep")
+        if earlier:
+            notes.append("compare with the earlier summary")
+        print(f"{rid}  ended {ended}  kept until {until}  {', '.join(notes)}")
 
 
 def size(n: float) -> str:

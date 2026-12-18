@@ -14,8 +14,15 @@
                                     delete what `open` wrote to DIR, and the files given (the report and its drafts),
                                     once the research report is on the person's page
   research.py diff --before FILE --after FILE [--before-hours N] [--after-hours N] [--out FILE]
-                                    compare two inspections of one device, destinations.csv each, for the report's
-                                    「跟上次比較」 (tools/research/REPORT.md)
+                                    compare two inspections of one device, for the report's 「跟上次比較」
+                                    (tools/research/REPORT.md): --after a destinations.csv, --before another or
+                                    the summary `baseline open` wrote
+  research.py baseline make --dir DIR --to KEY [KEY ...] [--hours N] [--out FILE]
+                                    the comparison summary of what `open` wrote to DIR, sealed to the maintainers'
+                                    keys, for `python -m app.admin research keep <id>` where the person ticked
+                                    「之後想再檢一次」
+  research.py baseline open --key PATH --in FILE --out FILE
+                                    open the summary `research earlier <id>` printed, for diff --before
 
 `open` reads the files copied from the analysis host's research/<id>/ and writes the captures and Zeek's rows in the
 clear to --out, with destinations.csv: each destination's connections, bytes up and down, and when they were. The
@@ -37,6 +44,11 @@ new folder, or one it opened into before.
 example.com; an address stays as it is), and compares connections per hour of data, as the two inspections seldom have
 as many hours: gone (none this time), reduced (half or less), more (twice or more), new, or remains. The hours are
 the span from the first connection to the last unless they are given, as the report's 「這次看到的範圍」 has them.
+
+The comparison summary holds, per site as `diff` reads them, the connections and the bytes, and the hours of data:
+no names under a site, no times, no ports and no packets. It is sealed with age to every maintainer's post-quantum
+key (VESSEL_INSPECT_RESEARCH_KEYS), so that any of them can open it when the device is inspected again; the portal keeps
+it 90 days and never opens it.
 
 A research report is sealed as the analysis host seals an inspection's report (inspect/analyze.py, `sealed_output`),
 with its own kind, so that one cannot pass for the other: the portal stores only what this prints. `done` deletes a
@@ -363,7 +375,7 @@ def change(before, after):
 
 
 def write_diff(before_path, after_path, before_hours, after_hours, out):
-    before, span_before = read_destinations(before_path)
+    before, span_before = read_before(before_path)
     after, span_after = read_destinations(after_path)
     before_hours, after_hours = before_hours or span_before, after_hours or span_after
     rows = []
@@ -383,6 +395,73 @@ def write_diff(before_path, after_path, before_hours, after_hours, out):
     print(f"hours {before_hours} before, {after_hours} after; " + ", ".join(f"{k} {counts[k]}" for k in DIFF_ORDER),
           file=sys.stderr)
     return rows
+
+
+def read_before(path):
+    """--before of diff: a destinations.csv, or the summary `baseline open` wrote (its sites have no names)."""
+    if not path.read_text().lstrip().startswith("{"):
+        return read_destinations(path)
+    summary = check_baseline(json.loads(path.read_text()), path)
+    return ({site: {**counts, "names": set()} for site, counts in summary["sites"].items()}, summary["hours"])
+
+
+def check_baseline(summary, where):
+    def count(v):
+        return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+    if not (isinstance(summary, dict) and set(summary) == {"hours", "sites"} and count(summary["hours"]) and summary["hours"] >= 1
+            and isinstance(summary["sites"], dict)
+            and all(isinstance(site, str) and isinstance(c, dict) and set(c) == {"connections", "bytes"}
+                    and count(c["connections"]) and count(c["bytes"]) for site, c in summary["sites"].items())):
+        raise SystemExit(f"research: {where} is not a comparison summary")
+    return summary
+
+
+def make_baseline(folder, hours_given):
+    """The comparison summary of an opened folder: by site, connections and bytes, and the hours of data."""
+    table = folder / "destinations.csv"
+    if not table.is_file():
+        raise SystemExit(f"research: {folder} has no destinations.csv: open the inspection into it first")
+    sites, span = read_destinations(table)
+    return {"hours": hours_given or span,
+            "sites": {site: {"connections": e["connections"], "bytes": e["bytes"]} for site, e in sorted(sites.items())}}
+
+
+def seal_baseline(summary, recipients):
+    """Sealed with age to the maintainers' keys, as the analysis host seals what it keeps, of its own kind."""
+    if not recipients or not all(PQ_PUBLIC.fullmatch(r) for r in recipients):
+        raise SystemExit("research: --to takes the maintainers' post-quantum keys (age1pq1...), as in VESSEL_INSPECT_RESEARCH_KEYS")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "inspect"))
+    import analyze
+
+    plain = json.dumps({"kind": "baseline", "data": summary}, ensure_ascii=False).encode()
+    try:
+        return {"v": 2, "age": base64.b64encode(analyze.age_seal(plain, recipients)).decode()}
+    except analyze.AgeError as e:
+        raise SystemExit(f"research: {e}") from e
+
+
+def open_baseline(identity, source):
+    """What `research earlier <id>` printed, opened with a maintainer's age identity."""
+    if not isinstance(identity, str):
+        raise SystemExit("research: a comparison summary opens with an age identity (AGE-SECRET-KEY-PQ-1...)")
+    try:
+        sealed = json.loads(source.read_text())
+        raw = base64.b64decode(sealed["age"], validate=True)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise SystemExit(f"research: {source} is not what research earlier printed") from e
+    # age reads the identity from stdin, so the sealed file goes in as a file: it is ciphertext, a temporary one does
+    import tempfile
+
+    with tempfile.NamedTemporaryFile(suffix=".age") as f:
+        f.write(raw)
+        f.flush()
+        plain = age_open(identity, Path(f.name))
+    if plain is None:
+        raise SystemExit("research: the summary is not sealed to this key")
+    body = json.loads(plain)
+    if not isinstance(body, dict) or body.get("kind") != "baseline":
+        raise SystemExit(f"research: {source} is not a comparison summary")
+    return check_baseline(body.get("data"), source)
 
 
 def report_problems(report):
@@ -533,6 +612,16 @@ def main():
     df.add_argument("--before-hours", type=hours)
     df.add_argument("--after-hours", type=hours)
     df.add_argument("--out", type=Path)
+    bl = sub.add_parser("baseline").add_subparsers(dest="action", required=True)
+    bm = bl.add_parser("make")
+    bm.add_argument("--dir", required=True, type=Path)
+    bm.add_argument("--to", required=True, nargs="+")
+    bm.add_argument("--hours", type=hours)
+    bm.add_argument("--out", type=Path)
+    bo = bl.add_parser("open")
+    bo.add_argument("--key", required=True)
+    bo.add_argument("--in", dest="source", required=True, type=Path)
+    bo.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     os.umask(0o077)
     if args.cmd == "keygen":
@@ -559,6 +648,21 @@ def main():
                 write_diff(args.before, args.after, args.before_hours, args.after_hours, f)
         else:
             write_diff(args.before, args.after, args.before_hours, args.after_hours, sys.stdout)
+    elif args.cmd == "baseline" and args.action == "make":
+        if args.out:
+            outside_repo(args.out, "the summary")
+        summary = make_baseline(args.dir, args.hours)
+        sealed = json.dumps(seal_baseline(summary, args.to))
+        if args.out:
+            args.out.write_text(sealed + "\n")
+        else:
+            print(sealed)
+        print(f"a comparison summary: {len(summary['sites'])} sites, {summary['hours']} hours", file=sys.stderr)
+    elif args.cmd == "baseline":
+        outside_repo(args.out, "the summary")
+        summary = open_baseline(read_key(args.key), args.source)
+        args.out.write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n")
+        print(f"opened a comparison summary: {len(summary['sites'])} sites, {summary['hours']} hours", file=sys.stderr)
     elif args.cmd == "table":
         print(f"destinations {len(write_table(args.dir))}", file=sys.stderr)
     else:

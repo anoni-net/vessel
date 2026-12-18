@@ -514,7 +514,9 @@ class WhereItWrites(unittest.TestCase):
             for argv in (("keygen", "--out", str(inside / "key")),
                          ("open", "--key", "-", "--in", str(self.outside), "--out", str(inside / "opened")),
                          ("seal", "--to", public, "--in", str(report), "--out", str(inside / "sealed.json")),
-                         ("diff", "--before", str(table), "--after", str(table), "--out", str(inside / "diff.csv"))):
+                         ("diff", "--before", str(table), "--after", str(table), "--out", str(inside / "diff.csv")),
+                         ("baseline", "make", "--dir", str(self.outside), "--to", "x", "--out", str(inside / "summary.json")),
+                         ("baseline", "open", "--key", "-", "--in", str(table), "--out", str(inside / "before.json"))):
                 with self.subTest(argv=argv), self.assertRaises(SystemExit) as stopped:
                     self.run_main(*argv)
                 self.assertIn("inside the git repository", str(stopped.exception))
@@ -721,6 +723,87 @@ class Diff(unittest.TestCase):
                            ("example.co.jp", "example.co.jp"), ("a.example.io", "example.io"), ("localhost", "localhost"),
                            ("2001:db8::1", "2001:db8::1"), ("192.0.2.1", "192.0.2.1"), ("Example.COM.", "example.com")]:
             self.assertEqual(research.site_of(name), site)
+
+
+class Baseline(unittest.TestCase):
+    """The comparison summary kept for a second inspection: by site, sealed to the maintainers' keys, opened for diff."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+        (self.dir / "opened").mkdir()
+        (self.dir / "opened" / "destinations.csv").write_text(HEAD + "".join(",".join(map(str, r)) + "\n" for r in [
+            ("a.tracker.example", 40, 1000, 2000, "2026-12-01 00:00:00", "2026-12-01 10:00:00", 10, "tcp/443"),
+            ("b.tracker.example", 20, 500, 500, "2026-12-01 01:00:00", "2026-12-01 09:00:00", 8, "tcp/443"),
+            ("mail.example.org", 10, 100, 100, "2026-12-01 02:00:00", "2026-12-01 03:00:00", 2, "tcp/993"),
+        ]))
+
+    def test_the_summary_holds_sites_and_counts_only(self):
+        summary = research.make_baseline(self.dir / "opened", None)
+        self.assertEqual(summary, {"hours": 10, "sites": {"example.org": {"connections": 10, "bytes": 200},
+                                                         "tracker.example": {"connections": 60, "bytes": 4000}}})
+        # no names under a site, no times, no ports
+        self.assertNotIn("a.tracker.example", json.dumps(summary))
+        self.assertEqual(research.make_baseline(self.dir / "opened", 24)["hours"], 24)
+
+    def test_a_folder_not_opened_has_no_summary(self):
+        with self.assertRaises(SystemExit) as caught:
+            research.make_baseline(self.dir, None)
+        self.assertIn("no destinations.csv", str(caught.exception))
+
+    def test_only_post_quantum_keys_are_taken(self):
+        for to in ([], ["not-a-key"], [base64.b64encode(b"k" * 32).decode()]):
+            with self.assertRaises(SystemExit):
+                research.seal_baseline({"hours": 1, "sites": {}}, to)
+
+    def test_a_summary_opened_is_a_before_diff_reads(self):
+        opened = self.dir / "before.json"
+        opened.write_text(json.dumps(research.make_baseline(self.dir / "opened", None)))
+        after = self.dir / "after.csv"
+        after.write_text(HEAD + "x.tracker.example,120,3000,6000,2026-12-20 00:00:00,2026-12-20 20:00:00,20,tcp/443\n")
+        out = self.dir / "diff.csv"
+        run("diff", "--before", str(opened), "--after", str(after), "--out", str(out))
+        rows = {row["site"]: row for row in csv.DictReader(out.open())}
+        self.assertEqual((rows["tracker.example"]["change"], rows["tracker.example"]["names"]), ("remains", "x.tracker.example"))
+        self.assertEqual(rows["example.org"]["change"], "gone")
+        # one that is not a summary is refused
+        opened.write_text(json.dumps({"hours": 0, "sites": {}}))
+        with self.assertRaises(SystemExit):
+            run("diff", "--before", str(opened), "--after", str(after))
+
+    @needs_age
+    def test_sealed_to_every_maintainer_and_opened_by_any(self):
+        (first, first_public), (second, second_public) = age_keypair(), age_keypair()
+        stranger, _ = age_keypair()
+        sealed = self.dir / "sealed.json"
+        run("baseline", "make", "--dir", str(self.dir / "opened"), "--to", first_public, second_public, "--out", str(sealed))
+        box = json.loads(sealed.read_text())
+        self.assertEqual(set(box), {"v", "age"})
+        self.assertTrue(base64.b64decode(box["age"]).startswith(b"age-encryption.org/v1\n"))
+        self.assertNotIn("tracker", sealed.read_text())
+        for i, identity in enumerate((first, second)):
+            key = self.dir / f"key{i}"
+            key.write_text(identity)
+            out = self.dir / f"opened{i}.json"
+            run("baseline", "open", "--key", str(key), "--in", str(sealed), "--out", str(out))
+            self.assertEqual(json.loads(out.read_text())["sites"]["tracker.example"], {"connections": 60, "bytes": 4000})
+            self.assertEqual(out.stat().st_mode & 0o777, 0o600)
+        (self.dir / "stranger").write_text(stranger)
+        with self.assertRaises(SystemExit) as caught:
+            run("baseline", "open", "--key", str(self.dir / "stranger"), "--in", str(sealed), "--out", str(self.dir / "x.json"))
+        self.assertIn("not sealed to this key", str(caught.exception))
+
+    @needs_age
+    def test_a_research_report_does_not_pass_for_a_summary(self):
+        identity, public = age_keypair()
+        sealed = self.dir / "report.json"
+        sealed.write_text(json.dumps(analyze.sealed_output("research", {"hours": 1, "sites": {}}, public)))
+        key = self.dir / "key"
+        key.write_text(identity)
+        with self.assertRaises(SystemExit) as caught:
+            run("baseline", "open", "--key", str(key), "--in", str(sealed), "--out", str(self.dir / "x.json"))
+        self.assertIn("not a comparison summary", str(caught.exception))
 
 
 def open_x25519(private, sealed, info):
