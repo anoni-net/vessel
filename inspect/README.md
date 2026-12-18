@@ -181,7 +181,7 @@ ssh <入口主機> 'cd ~/app/vessel/deploy && sudo docker compose exec -T api py
 python3 tools/research/research.py done --dir $R/<ID>-open --also $R/report.json $R/sealed.json
 ```
 
-`research list` 列出已經結束、資料還在保存期間的研究檢測，以及哪些已經有研究報告。`key` 印出使用者的瀏覽器產生的公鑰，公鑰本來就是公開的值。`seal` 先做 `check` 的檢查，再用跟分析主機相同的方式加密（`analyze.py` 的 `sealed_output`，種類是 `research`），後量子的公鑰需要 age 1.4.0。`deliver` 只收 `seal` 的輸出，確認跟那次檢測的鑰匙種類相符，再次執行會取代前一份。研究報告跟著那筆檢測保存與刪除，使用者的站內信箱出現「研究報告可以看了」的通知。
+`research list` 列出已經結束、資料還在保存期間的研究檢測，以及哪些已經有研究報告。標出 `maintainers only, no Claude` 的，是使用者在同意頁勾選了「不要經 Claude 判讀」：那次解開的資料、`destinations.csv`、比較摘要與報告的草稿都不交給 Claude 或其他 AI 模型，由維護者自己判讀與撰寫。`key` 印出使用者的瀏覽器產生的公鑰，公鑰本來就是公開的值。`seal` 先做 `check` 的檢查，再用跟分析主機相同的方式加密（`analyze.py` 的 `sealed_output`，種類是 `research`），後量子的公鑰需要 age 1.4.0。`deliver` 只收 `seal` 的輸出，確認跟那次檢測的鑰匙種類相符，再次執行會取代前一份。研究報告跟著那筆檢測保存與刪除，使用者的站內信箱出現「研究報告可以看了」的通知。
 
 放上檢測頁之後執行 `done`，刪除 `open` 解開的資料夾與報告的檔案。`done` 只刪除 `open` 留下標記（`.vessel-research-opened`）的資料夾，改版之前解開的資料夾沒有標記，要手動刪除。隱私權政策寫了維護者電腦上的副本在研究報告放上檢測頁之後刪除，最晚在檢測結束後 30 天內。
 

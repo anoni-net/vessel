@@ -57,6 +57,8 @@ class NewInspection(BaseModel):
     research: bool = False
     # and a comparison summary kept for the next one (「之後想再檢一次」)
     research_again: bool = False
+    # and read by the maintainers alone, sent to no AI model (「不要經 Claude 判讀」)
+    research_no_claude: bool = False
 
 
 def code_hash(code: str) -> bytes:
@@ -139,6 +141,8 @@ def start(device_id: str, body: NewInspection, account_id: Account, conn: Conn) 
         raise error(400, "research_group")
     if body.research_again and not body.research:
         raise error(400, "research_again")
+    if body.research_no_claude and not body.research:
+        raise error(400, "research_no_claude")
     consent = (policy.GROUP_INSPECT_CONSENT_VERSION if body.group else
                policy.RESEARCH_CONSENT_VERSION if body.research else policy.INSPECT_CONSENT_VERSION)
     if body.consent_version != consent:
@@ -179,9 +183,9 @@ def start(device_id: str, body: NewInspection, account_id: Account, conn: Conn) 
         conn.execute("DELETE FROM device_inspections WHERE device_id = %s", (device_id,))
         conn.execute(
             "INSERT INTO device_inspections (device_id, status, code_hmac, public_key, consent_version, research, "
-            "research_again, research_retest) VALUES (%s, 'confirming', %s, %s, %s, %s, %s, %s)",
+            "research_again, research_retest, research_no_claude) VALUES (%s, 'confirming', %s, %s, %s, %s, %s, %s, %s)",
             (device_id, code_hash(code), body.public_key, body.consent_version, body.research, body.research_again,
-             retest),
+             retest, body.research_no_claude),
         )
         if body.group:
             conn.execute("UPDATE group_inspections SET status = 'started', until = NULL WHERE device_id = %s", (device_id,))
@@ -232,8 +236,8 @@ def read(device_id: str, account_id: Account, conn: Conn) -> dict:
     owned(conn, device_id, account_id)
     row = conn.execute(
         "SELECT status, started_at, ends_at, stopped_at, report, report_until, research, research_early, "
-        "ceil(extract(epoch FROM code_at + make_interval(mins => %s) - now()))::int, research_report, research_again "
-        "FROM device_inspections WHERE device_id = %s",
+        "ceil(extract(epoch FROM code_at + make_interval(mins => %s) - now()))::int, research_report, research_again, "
+        "research_no_claude FROM device_inspections WHERE device_id = %s",
         (policy.INSPECT_CONFIRM_MINUTES, device_id),
     ).fetchone()
     asked = conn.execute("SELECT status FROM group_inspections WHERE device_id = %s AND status IN ('requested', 'started')",
@@ -255,7 +259,8 @@ def read(device_id: str, account_id: Account, conn: Conn) -> dict:
     # how long the link is still good for, so the page can say so before it runs out
     left = {"confirm_seconds": row[8]} if row[0] == "confirming" else {}
     # sealed to the same key as the report, once the maintainers have put it here
-    return {**base, **summary(row[:8]), **left, "research_report": row[9], "research_again": row[10]}
+    return {**base, **summary(row[:8]), **left, "research_report": row[9], "research_again": row[10],
+            "research_no_claude": row[11]}
 
 
 def baseline_until(conn, device_id: str):

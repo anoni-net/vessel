@@ -293,7 +293,8 @@ function ResearchNote({ state }: { state: Inspection }) {
   // 「之後想再檢一次」: until the summary is here, the page says it will be
   const again = state.research_again && !state.research_early && !state.research_earlier_until
     ? ` ${fmt(t["inspect.research.noteAgain"], { days: state.research_baseline_days ?? 90 })}` : "";
-  return <p class="card card--tint card--flat small" data-testid="inspect-research-note">{words}{again}</p>;
+  const alone = state.research_no_claude ? ` ${t["inspect.research.noteNoClaude"]}` : "";
+  return <p class="card card--tint card--flat small" data-testid="inspect-research-note">{words}{again}{alone}</p>;
 }
 
 /**
@@ -469,6 +470,8 @@ function Consent({ state, grouped, id, setKept, reload, fail }: {
   const [research, setResearch] = useState(false);
   // and with it, whether to keep a comparison summary for another one later (「之後想再檢一次」)
   const [again, setAgain] = useState(false);
+  // and whether the maintainers read it alone, with nothing of it sent to Claude (「不要經 Claude 判讀」)
+  const [noClaude, setNoClaude] = useState(false);
   const offered = !!state.research_open;
   const studied = offered && research;
   const start = async (e: Event) => {
@@ -477,7 +480,8 @@ function Consent({ state, grouped, id, setKept, reload, fail }: {
     try {
       const { key, publicKey } = await newKey();
       const r = await api.startInspection(id, studied
-        ? { consent_version: state.research_consent_version!, public_key: publicKey, research: true, ...(again ? { research_again: true } : {}) }
+        ? { consent_version: state.research_consent_version!, public_key: publicKey, research: true, ...(again ? { research_again: true } : {}),
+          ...(noClaude ? { research_no_claude: true } : {}) }
         : { consent_version: state.consent_version, public_key: publicKey });
       setKept({ key, url: r.url, minutes: r.minutes });
       await reload();
@@ -532,6 +536,13 @@ function Consent({ state, grouped, id, setKept, reload, fail }: {
           <p class="small"><a href={href("/privacy/#inspection")}>{t["inspect.handling.more"]}</a></p>
         </div>
       </div>
+      )}
+      {studied && (
+        <label class="check">
+          <input type="checkbox" checked={noClaude} onChange={(e) => setNoClaude(e.currentTarget.checked)} data-testid="inspect-research-no-claude" />
+          <span><strong>{t["inspect.research.noClaudeLabel"]}</strong><br />
+            <span class="small muted">{t["inspect.research.noClaudeHint"]}</span></span>
+        </label>
       )}
       {studied && (
         <label class="check">

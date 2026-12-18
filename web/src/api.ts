@@ -307,6 +307,8 @@ export interface Inspection {
   research_report?: Sealed | null;
   /** the person ticked 「之後想再檢一次」: a comparison summary is kept for the next research inspection */
   research_again?: boolean;
+  /** the person ticked 「不要經 Claude 判讀」: the maintainers read it alone, and nothing of it goes to an AI model */
+  research_no_claude?: boolean;
   /** how long that summary is kept */
   research_baseline_days?: number;
   /** a summary kept for this device, until when: the next research inspection is compared with it */
@@ -443,7 +445,7 @@ export const api = {
     }),
   deleteDevice: (id: string) => call("DELETE", `/devices/${encodeURIComponent(id)}`),
   inspection: (id: string) => call<Inspection>("GET", `/devices/${encodeURIComponent(id)}/inspection`).then((r) => r.data),
-  startInspection: (id: string, body: { consent_version: string; public_key: string; group?: boolean; research?: boolean; research_again?: boolean }) =>
+  startInspection: (id: string, body: { consent_version: string; public_key: string; group?: boolean; research?: boolean; research_again?: boolean; research_no_claude?: boolean }) =>
     call<{ code: string; url: string; minutes: number }>("POST", `/devices/${encodeURIComponent(id)}/inspection`, body).then((r) => r.data),
   stopInspection: (id: string) => call("DELETE", `/devices/${encodeURIComponent(id)}/inspection`),
   /** deletes the comparison summary kept for the device's next research inspection */
