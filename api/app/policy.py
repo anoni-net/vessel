@@ -22,6 +22,9 @@ PICKUP_WAITING = 50
 PICKUP_NOTE = 200
 PICKUP_PURPOSES = ("travel", "school_work", "public_wifi", "privacy", "other")
 PICKUP_NETWORKS = ("home", "mobile", "school_work", "public", "other")
+# Matrix registration codes (app/matrix_codes.py): one given out has at least this many days left before the homeserver
+# stops taking it
+MATRIX_CODE_MIN_DAYS = 14
 PASSKEY_LIMIT = 5           # passkeys per account: a phone, a computer, a security key, and spares
 # Adding or removing a passkey and deleting the account need a person who just proved it is them: signing in counts
 # for this long, then they confirm again with a passkey or the account number (app/auth.py, require_recent)

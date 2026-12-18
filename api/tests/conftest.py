@@ -61,6 +61,8 @@ def db(schema):
         conn.execute("UPDATE settings SET value = 'false' WHERE key = 'pickup_open'")
         conn.execute("UPDATE settings SET value = 'false' WHERE key = 'research_open'")
         conn.execute("UPDATE settings SET value = '0' WHERE key = 'research_slots'")
+        conn.execute("UPDATE settings SET value = 'false' WHERE key = 'matrix_codes_open'")
+        conn.execute("DELETE FROM matrix_codes")
         yield conn
 
 

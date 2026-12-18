@@ -55,6 +55,7 @@ def tick(conn: psycopg.Connection, usage: bool = True) -> bool:
     step(conn, "clear_stale_results", jobs.clear_stale_results)
     step(conn, "forget_finished_jobs", jobs.forget_finished_jobs)
     step(conn, "forget_expired_invites", jobs.forget_expired_invites)
+    step(conn, "forget_expired_matrix_codes", jobs.forget_expired_matrix_codes)
     step(conn, "forget_expired_messages", jobs.forget_expired_messages)
     if failed or jobs.unreadable:
         return False

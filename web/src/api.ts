@@ -365,6 +365,10 @@ export interface UsageMonths {
   months: UsageMonth[];
 }
 
+/** Why the account cannot take a Matrix registration code now, the first that applies (api/app/matrix_codes.py), or
+ * null if it can. "off" also stands for a group's accounts, which do not take codes. */
+export type MatrixCodeBlock = "off" | "taken" | "not_connected" | "none_left" | null;
+
 /** Why the account cannot make an invite now, the first that applies (api/app/invites.py), or null if it can. */
 export type InviteBlock = "off" | "full" | "too_new" | "not_connected" | "none_left" | null;
 
@@ -476,6 +480,9 @@ export const api = {
   /** a new invite; its code comes back this once */
   makeInvite: () => call<{ code: string; id: number; created_at: string; expires_at: string }>("POST", "/invites").then((r) => r.data),
   withdrawInvite: (id: number) => call<Invites>("DELETE", `/invites/${id}`).then((r) => r.data),
+  matrixCode: () => call<{ reason: MatrixCodeBlock }>("GET", "/matrix-code").then((r) => r.data),
+  /** a Matrix registration code from the pool; it comes back this once, and the server no longer has it */
+  takeMatrixCode: () => call<{ code: string; expires_at: string }>("POST", "/matrix-code").then((r) => r.data),
   group: () => call<Group>("GET", "/group").then((r) => r.data),
   /** what the leaders see about this account */
   myGroupView: () => call<GroupAccount>("GET", "/group/mine").then((r) => r.data),

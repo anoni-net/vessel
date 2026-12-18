@@ -1,7 +1,7 @@
 import type { LegalDoc } from "./types.ts";
 
 export default {
-  updated: "2026-12-15",
+  updated: "2026-12-18",
   blocks: [
     { p: "Vessel is made up of the portal (vessel.anoni.net) and nodes in several cities, and keeps only the data the service needs to run." },
     { h: "What we keep" },
@@ -14,6 +14,7 @@ export default {
           ["A hash of each invite code and the day it was redeemed (the day only, not the account it created)", "Making sure each code is used once", "Kept for now; the final version will set a limit"],
           ["When you ask for an invite: a hash of the pickup number, the day you asked and the decision, and the purpose, kind of network and note you gave (no IP address, location or contact)", "Letting a maintainer decide on the request, and letting you check it and create your account with the number", "The purpose, network and note are deleted when the request is decided. A request not decided in 30 days, and a decided number not used in 14 days, are deleted altogether; once an account is created with it, only the day it was used is kept, as for any invite"],
           ["Invite codes you make on the account page: a hash of each, when it was made and when it expires, and how many people have used yours (a number only)", "Listing your unused codes and counting how many more you can invite", "Once a code is used or expires, which account made it is no longer kept. The number, until the account is deleted"],
+          ["Matrix registration codes: the codes not yet given out and when they expire, and whether your account has taken one (yes or no, no date)", "Letting you get a registration code for the community's Matrix server, im.anoni.net, by yourself", "A code is deleted from the database as it is given to you, and one never given out when it expires. Whether you took one, until the account is deleted"],
           ["For an account issued by a group: the group's code, the role (leader or member), the alias a leader gave it, and the day a leader last revoked one of its devices (the day only)", "Lets leaders manage the group's places and devices", "Until the account is deleted or the group ends"],
           ["For a group: its code, places, limits on devices and data, end date and closing date, and the alias, role and expiry of its unused invites", "Manages the group's settings and places", "Until the group ends. Once a group invite is used, it no longer records the alias or the group"],
           ["Each device's name, public key, city, whether it connects through a relay route, tunnel IP address, DNS filter option, expiry date, whether it has ever connected, and whether the node receives its connection requests without a connection being made (yes or no only, the latter cleared once it connects)", "Letting the node recognize the device and listing it for you", "Until the device is deleted or expires"],
@@ -37,6 +38,7 @@ export default {
       ul: [
         "Email addresses, phone numbers or any other contact details",
         "Who invited whom. Once a code you made is used, nothing in the database links your account to the other person's (for accounts issued by a group, see \"Groups\" below)",
+        "Which Matrix account is yours. The registration code you take does not stay in our database, and when you took it is not recorded",
         "Device private keys. They are generated in your browser and never sent to our servers",
         "Which sites you visit, or when you connect (except on a device where you turned on an inspection, see “Device inspection” below)",
         "Your IP address. Neither the portal nor the API keeps access logs, and the connection check only compares it with the Vessel nodes' addresses at that moment",
