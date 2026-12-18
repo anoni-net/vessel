@@ -1634,8 +1634,10 @@ test("asking for another inspection is a choice of its own, under the research c
   await page.getByTestId("inspect-kind-research").check();
   const again = page.getByTestId("inspect-research-again");
   await expect(again).not.toBeChecked();
-  await expect(page.getByTestId("inspect-research")).toContainText("90 天");
-  await expect(page.getByTestId("inspect-research")).toContainText("不含封包");
+  // what is kept, and for how long, beside the box itself
+  const label = page.locator("label").filter({ has: again });
+  await expect(label).toContainText("90 天");
+  await expect(label).toContainText("不含封包");
   await again.check();
   await page.getByTestId("inspect-agree").check();
   await page.getByRole("button", { name: "同意並開始" }).click();

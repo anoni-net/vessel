@@ -187,6 +187,8 @@ python3 tools/research/research.py diff --before $R/earlier-open.json --after $R
 
 `baseline make` 從 `destinations.csv` 依網域合併，只留每個網域的連線次數、上傳與下載量，以及有資料的小時數，不含封包、時間、連接埠與子網域，用維護者的後量子公鑰加密（`analyze.py` 的 `age_seal`，種類是 `baseline`），每位維護者都能用自己的鑰匙打開。入口網站只收到密文（`research_baselines`，一台裝置一份），`keep` 只在使用者勾選了、研究檢測到期結束、研究報告還在保存時才接受，再次執行會取代前一份，保存到當天起 `policy.RESEARCH_BASELINE_DAYS`（90）天。`earlier` 印出同一台裝置上一次的摘要，`research list` 會標出哪些要另存、哪些有上次的摘要可以比較。
 
+裝置有摘要時開始的研究檢測（`device_inspections.research_retest`）是為它保存的那一次，不占 `research_slots`，同時進行的上限 `RESEARCH_AT_ONCE` 照算，`research_open` 關閉時一樣不接受。
+
 摘要跟著裝置保存，新的檢測取代那筆檢測時不刪除。以下情形會刪除：使用者在檢測頁刪除摘要、刪除研究檢測的報告、刪除裝置或帳號，或是保存期限到了（worker 每次執行時刪除過期的）。刪除一般檢測的報告不影響摘要。`baseline open` 解開的檔案跟其他解開的資料一樣放在 repo 以外，判讀完就刪除。
 
 ## 入口網站的呼叫

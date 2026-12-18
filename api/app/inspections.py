@@ -15,8 +15,8 @@ RESEARCH_REPORT_DAYS. What was kept is deleted when the person turns it off befo
 (migrations/040_research_inspections.sql), so it never outlives the report.
 
 Where the person also ticked 「之後想再檢一次」, the maintainers keep a comparison summary of it for the device's next
-research inspection: by site, connections and bytes, sealed to their keys (migrations/044_research_baselines.sql). It
-outlives the row, which a new inspection replaces, and goes after RESEARCH_BASELINE_DAYS, when the person deletes it or
+research inspection: by site, connections and bytes, sealed to their keys (migrations/044_research_baselines.sql). That
+next one takes no place of `research_slots`. The summary outlives the row, which a new inspection replaces, and goes after RESEARCH_BASELINE_DAYS, when the person deletes it or
 a research report of the device, and with the device or the account."""
 
 import datetime as dt
@@ -100,18 +100,19 @@ def research_open(conn) -> bool:
     return setting(conn, "research_open") == "true"
 
 
-def research_allowed(conn, device_id: str, account_id: int) -> None:
+def research_allowed(conn, device_id: str, account_id: int, retest: bool) -> None:
     """Whether a research inspection may start now, in the transaction that inserts it. The settings row stays locked
-    to its end, so two at once cannot both take the last place."""
+    to its end, so two at once cannot both take the last place. A retest, the one a comparison summary was kept for,
+    needs no place."""
     row = conn.execute("SELECT value FROM settings WHERE key = 'research_slots' FOR UPDATE").fetchone()
     if not research_open(conn):
         raise error(409, "research_closed")
     waiting, running = conn.execute(
-        "SELECT count(*) FILTER (WHERE status = 'confirming'), count(*) FROM device_inspections "
+        "SELECT count(*) FILTER (WHERE status = 'confirming' AND NOT research_retest), count(*) FROM device_inspections "
         "WHERE research AND status IN ('confirming', 'active', 'ending')"
     ).fetchone()
     # places are taken when a device confirms; one still waiting for its device holds one
-    if int(row[0]) - waiting <= 0:
+    if not retest and int(row[0]) - waiting <= 0:
         raise error(409, "research_full")
     if running >= policy.RESEARCH_AT_ONCE:
         raise error(409, "research_busy")
@@ -167,17 +168,20 @@ def start(device_id: str, body: NewInspection, account_id: Account, conn: Conn) 
                              (device_id,)).fetchone()
         if body.group and (asked is None or asked[0] != "requested"):
             raise error(409, "not_requested")
+        # the device has a comparison summary: this is the inspection it was kept for
+        retest = body.research and baseline_until(conn, device_id) is not None
         if body.research:
-            research_allowed(conn, device_id, account_id)
+            research_allowed(conn, device_id, account_id, retest)
         # a new inspection replaces the last one's report, and the page says so before this is called. Where the last
         # was a leader's request, they are told the member deleted it, as with the delete button.
         if current and asked and asked[0] == "started":
             gone(conn, device_id, current[1])
         conn.execute("DELETE FROM device_inspections WHERE device_id = %s", (device_id,))
         conn.execute(
-            "INSERT INTO device_inspections (device_id, status, code_hmac, public_key, consent_version, research, research_again) "
-            "VALUES (%s, 'confirming', %s, %s, %s, %s, %s)",
-            (device_id, code_hash(code), body.public_key, body.consent_version, body.research, body.research_again),
+            "INSERT INTO device_inspections (device_id, status, code_hmac, public_key, consent_version, research, "
+            "research_again, research_retest) VALUES (%s, 'confirming', %s, %s, %s, %s, %s, %s)",
+            (device_id, code_hash(code), body.public_key, body.consent_version, body.research, body.research_again,
+             retest),
         )
         if body.group:
             conn.execute("UPDATE group_inspections SET status = 'started', until = NULL WHERE device_id = %s", (device_id,))
@@ -345,7 +349,8 @@ def poll_confirms(conn, analysis) -> None:
                 # is not acknowledged either: the node drops it within the hour (node/awgctl, inspect_confirms).
                 continue
             row = conn.execute(
-                "SELECT i.device_id, d.tunnel_address, i.research, i.research_id, i.public_key FROM device_inspections i "
+                "SELECT i.device_id, d.tunnel_address, i.research, i.research_id, i.public_key, i.research_retest "
+                "FROM device_inspections i "
                 "JOIN devices d ON d.id = i.device_id WHERE i.code_hmac = %s AND i.status = 'confirming' AND d.region_id = %s",
                 (code_hash(code), region),
             ).fetchone()
@@ -363,7 +368,8 @@ def poll_confirms(conn, analysis) -> None:
                     jobs.beat(conn, f"stream:{region}")
                     # together, with the settings row locked as start() locks it: no place is given out twice
                     with conn.transaction():
-                        if row[2]:
+                        # a retest takes no place
+                        if row[2] and not row[5]:
                             conn.execute("UPDATE settings SET value = greatest(value::int - 1, 0)::text "
                                          "WHERE key = 'research_slots'")
                         conn.execute(

@@ -905,6 +905,62 @@ def test_asking_for_another_inspection_is_part_of_the_research_one(signed_in, db
         db.execute("UPDATE device_inspections SET research = false")
 
 
+def summary_for(db, device_id, days=30) -> None:
+    db.execute("INSERT INTO research_baselines (device_id, research_id, sealed, kept_until) "
+               "VALUES (%s, '0123456789abcdef', %s, current_date + %s)", (device_id, json.dumps(AGE_SEALED), days))
+
+
+def test_the_inspection_a_summary_was_kept_for_takes_no_place(signed_in, node, db, research, analysis):
+    db.execute("UPDATE settings SET value = '1' WHERE key = 'research_slots'")
+    other = create(signed_in, name="laptop").json()["id"]
+    db.execute("UPDATE devices SET connected = true")
+    summary_for(db, research)
+    code = start_research(signed_in, research).json()["code"]
+    assert db.execute("SELECT research_retest FROM device_inspections WHERE device_id = %s",
+                      (research,)).fetchone()[0] is True
+    # waiting for its device, it holds no place: the one place is still there for a new one
+    assert "code" in start_research(signed_in, other).json()
+    assert db.execute("SELECT research_retest FROM device_inspections WHERE device_id = %s",
+                      (other,)).fetchone()[0] is False
+    node.confirms.append({"code": code, "address": "10.8.1.2"})
+    worker.tick(db)
+    assert db.execute("SELECT status FROM device_inspections WHERE device_id = %s", (research,)).fetchone()[0] == "active"
+    assert slots(db) == 1
+    # with none left, a new one waits for a place and the one with a summary does not
+    db.execute("UPDATE settings SET value = '0' WHERE key = 'research_slots'")
+    signed_in.delete(f"/api/devices/{other}/inspection", headers=HEADERS)
+    assert start_research(signed_in, other).json() == {"error": "research_full"}
+
+
+def test_the_inspection_a_summary_was_kept_for_is_still_research(signed_in, db, research, monkeypatch):
+    db.execute("UPDATE settings SET value = '0' WHERE key = 'research_slots'")
+    other = create(signed_in, name="laptop").json()["id"]
+    db.execute("UPDATE devices SET connected = true")
+    summary_for(db, research)
+    # an ordinary one is not a retest
+    start(signed_in, research)
+    assert db.execute("SELECT research_retest FROM device_inspections").fetchone()[0] is False
+    signed_in.delete(f"/api/devices/{research}/inspection", headers=HEADERS)
+    # only so many at once, whatever the places
+    monkeypatch.setattr(policy, "RESEARCH_AT_ONCE", 1)
+    db.execute("UPDATE settings SET value = '1' WHERE key = 'research_slots'")
+    start_research(signed_in, other)
+    assert start_research(signed_in, research).json() == {"error": "research_busy"}
+    signed_in.delete(f"/api/devices/{other}/inspection", headers=HEADERS)
+    db.execute("UPDATE settings SET value = '0' WHERE key = 'research_slots'")
+    # closed is closed
+    db.execute("UPDATE settings SET value = 'false' WHERE key = 'research_open'")
+    assert start_research(signed_in, research).json() == {"error": "research_closed"}
+    db.execute("UPDATE settings SET value = 'true' WHERE key = 'research_open'")
+    # a summary past its days is none
+    db.execute("UPDATE research_baselines SET kept_until = current_date - 1")
+    assert start_research(signed_in, research).json() == {"error": "research_full"}
+    # and the database holds to it
+    with pytest.raises(Exception, match="device_inspections_research_retest"):
+        db.execute("INSERT INTO device_inspections (device_id, status, public_key, consent_version, research_retest) "
+                   "VALUES (%s, 'confirming', 'x', 'x', true)", (other,))
+
+
 def test_a_summary_is_kept_only_where_the_person_asked(signed_in, node, db, research, analysis, monkeypatch, capsys):
     from app import admin
     rid = ended_research(signed_in, node, db, research, analysis)

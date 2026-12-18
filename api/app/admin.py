@@ -99,7 +99,7 @@ may make, 0 turns it off; toomore/anoni-net-ws#458), monthly_quota_gb (personal 
 portal and the worker within minutes; a group keeps the quota it was made with), pickup_open (true/false: whether
 /pickup/ takes requests; numbers already given still work when it is false), research_open (true/false: whether the
 device page offers research inspections; toomore/anoni-net-ws#559) and research_slots (how many more may start: one is
-taken each time a device confirms one, and it stops at 0).
+taken each time a device confirms one, and it stops at 0; one started while the device has a comparison summary takes none).
 """
 
 import argparse
