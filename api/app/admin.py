@@ -10,6 +10,11 @@
   python -m app.admin report [--days N]                        totals for reviewing the test (it reads the nodes
                                                                for the accounts connected in the last 24 hours),
                                                                and the daily stats of the last N days (default 14)
+  python -m app.admin daily                                    JSON for deploy/daily_report.py: the last two UTC days
+                                                               that ended, by region, the probes of the last 24
+                                                               hours and the 24 before, notices, sites the nodes
+                                                               cannot open, and pickup requests waiting (a count).
+                                                               Totals only, like report; it reads the nodes too
   python -m app.admin probes [--days N] [--csv]                what reached each node's port from addresses that are
                                                                not a device's, per day (default 14 days), counts
                                                                only; --csv prints every hour, for a report
@@ -104,6 +109,7 @@ from psycopg.types.json import Jsonb
 from app import auth, crypto, inbox, jobs, policy
 from app.config import load
 from app.nodes import ADDRESS, JUMP, NodeError, get_node
+from app.status import REACH_STALE_HOURS
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -122,6 +128,7 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("stats")
     rp = sub.add_parser("report")
     rp.add_argument("--days", type=int, default=14)
+    sub.add_parser("daily")
     pb = sub.add_parser("probes")
     pb.add_argument("--days", type=int, default=14)
     pb.add_argument("--csv", action="store_true")
@@ -283,6 +290,8 @@ def main(argv: list[str] | None = None) -> None:
                 print(f"{label}: {conn.execute(sql).fetchone()[0]}")
         elif args.cmd == "report":
             report(conn, args.days)
+        elif args.cmd == "daily":
+            print(json.dumps(daily(conn), ensure_ascii=False))
         elif args.cmd == "probes":
             probes(conn, args.days, args.csv)
         elif args.cmd == "probe-controls":
@@ -761,6 +770,86 @@ def report(conn: psycopg.Connection, days: int) -> None:
     ):
         print(f"  {day.isoformat():10}  {region:6}  {active:6}  {size(rx + tx):>9}  {expired:7}  {stuck:7}  {blocked:7}"
               f"  {ads:7}")
+
+
+# the counts of probe_hours in the daily summary (handshake_sources: addresses that sent a packet as long as a handshake)
+DAILY_PROBES = ("probe_packets", "handshake_sources", "handshake_china", "china", "dropped", "tcp_sources")
+
+
+def daily(conn: psycopg.Connection) -> dict:
+    """What deploy/daily_report.py sends each morning, as totals only: nothing names an account, a device or what a
+    pickup request says. `day` is the last UTC day that ended and `before` the one before it, so a run just after
+    midnight UTC reads whole days. Probes are the last 24 hours that ended, by the hour, and the 24 before, since the
+    node's last hour of a day may not be read yet just after midnight. `reach` is each open node whose latest check is
+    fresh, with the sites it found not ok (none when all were); a node missing from it has not checked lately.
+    `reach_changed` is the sites whose state on a node changed in the last 24 hours."""
+    today = conn.execute("SELECT current_date").fetchone()[0]
+    day, before = today - timedelta(days=1), today - timedelta(days=2)
+    open_regions = [r[0] for r in conn.execute("SELECT id FROM regions WHERE is_open ORDER BY id")]
+    stats = {r: {} for r in open_regions}
+    for d, region, active, traffic, expired, failing in conn.execute(
+        "SELECT day, region_id, active_devices, rx_bytes + tx_bytes, expired_devices, failing_devices FROM daily_stats "
+        "WHERE day IN (%s, %s) ORDER BY 1, 2",
+        (day, before),
+    ):
+        if region in stats:
+            stats[region]["day" if d == day else "before"] = {
+                "active": active, "traffic": int(traffic), "expired": expired, "failing": failing}
+    probe = {}
+    sums = ", ".join(f"sum({c})" for c in DAILY_PROBES)
+    for region, control, recent, hours, *values in conn.execute(
+        # hours are named by their start: the last 24 that ended, and the 24 before them
+        f"SELECT p.region_id, p.control, p.hour > now() - interval '25 hours', count(*), {sums} FROM probe_hours p "
+        "JOIN regions r ON r.id = p.region_id WHERE r.is_open AND p.hour > now() - interval '49 hours' GROUP BY 1, 2, 3"
+    ):
+        counts = {"hours": hours, **{c: None if v is None else int(v) for c, v in zip(DAILY_PROBES, values, strict=True)}}
+        probe.setdefault(region + ("-control" if control else ""), {})["day" if recent else "before"] = counts
+    reach: dict[str, dict] = {}
+    for region, site, state in conn.execute(
+        "SELECT r.region_id, r.site, r.state FROM reach r JOIN regions g ON g.id = r.region_id WHERE g.is_open "
+        "AND r.checked_at > now() - make_interval(hours => %s) ORDER BY 1, 2",
+        (REACH_STALE_HOURS,),
+    ):
+        sites = reach.setdefault(region, {})
+        if state != "ok":
+            sites[site] = state
+    changed: dict[str, list] = {}
+    for region, site in conn.execute(
+        "SELECT h.region_id, h.site FROM reach_history h JOIN regions g ON g.id = h.region_id WHERE g.is_open "
+        "AND h.checked_at > now() - interval '24 hours' GROUP BY 1, 2 HAVING count(DISTINCT h.state) > 1 ORDER BY 1, 2"
+    ):
+        changed.setdefault(region, []).append(site)
+    recent, unread = connected_lately(conn)
+    return {
+        "day": day.isoformat(),
+        "before": before.isoformat(),
+        "accounts": one(conn, "SELECT count(*) FROM accounts"),
+        "accounts_new_7d": one(conn, "SELECT count(*) FROM accounts WHERE created_on > current_date - 7"),
+        "active_month": one(conn, f"SELECT count(*) FROM account_usage WHERE period = {MONTH} AND rx_bytes + tx_bytes > 0"),
+        "active_24h": recent,
+        "nodes_unread": unread,
+        "at_quota": one(
+            conn,
+            "SELECT count(*) FROM account_usage u JOIN accounts a ON a.id = u.account_id "
+            "LEFT JOIN groups g ON g.code = a.group_code "
+            f"WHERE u.period = {MONTH} AND u.rx_bytes + u.tx_bytes >= coalesce(g.monthly_quota_bytes, %s)",
+            (policy.personal_quota(conn),),
+        ),
+        "regions": stats,
+        "probes": probe,
+        "notices": [
+            {"id": nid, "region": region, "kind": kind, "starts_at": start.isoformat(),
+             "ends_at": end.isoformat() if end else None}
+            for nid, region, kind, start, end in conn.execute(
+                "SELECT id, region_id, kind, starts_at, ends_at FROM notices ORDER BY id DESC LIMIT 20")
+        ],
+        "reach": reach,
+        "reach_changed": changed,
+        "pickups_waiting": one(
+            conn,
+            "SELECT count(*) FROM invites WHERE pickup_state = 'waiting' AND redeemed_at IS NULL AND expires_at > now()",
+        ),
+    }
 
 
 def probes(conn: psycopg.Connection, days: int, csv: bool) -> None:

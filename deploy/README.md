@@ -133,6 +133,30 @@ printf 'VESSEL_HEALTH_TOKEN=%s\n' "$t" | sudo tee -a /etc/vessel/api.env >/dev/n
 
 加上 `--force` 手動執行一次，可以確認通知收得到。
 
+### 每日連線報告
+
+`deploy/daily_report.py` 每天早上推一則短報告到 ntfy，取代手動整理的「今天的連線狀況」。報告的「昨天」是剛結束的 UTC 日（台北時間前一天 08:00 到當天 08:00），列出各城市連上的裝置與流量（跟前一天比較）、帳號數、各節點近 24 小時的探測數字、打不開的網站、新的服務狀態紀錄、等待審核的取件申請、容器與 worker 的狀態。資料來自 `admin daily` 的 JSON（只有總數）、`docker ps`、worker 近 24 小時的記錄檔（IP 與裝置 ID 先遮掉），以及 `health_warn.py` 的輸出與狀態。
+
+下列情況另外推一則高優先的異常：
+
+- 有新的服務狀態紀錄（`admin notices`），或有容器在上次報告之後重新啟動、沒有在執行
+- worker 不正常：上次報告之後 `health_warn.py` 出現過不是 ok 的狀態、目前的狀態不是 ok，或 worker 的記錄檔有錯誤與警告
+- 剛結束的 UTC 日裡，有城市同時連不上的裝置（failing）不為 0
+- 近 24 小時有節點收到握手長度的封包（對照主機不算）
+- 節點打不開的網站跟上次的報告不同（各城市所有不是 ok 的網站，比 `health_warn.py` 的範圍廣）
+- 有取件號碼的申請等待審核（只有筆數）
+- 讀不到後端的統計
+
+門檻比 `health_warn.py` 的即時推播低，那邊是 failing 達 2 台、握手來源達 30 而且是平常的 3 倍、取件數量增加時才推，所以同一件事可能先收到即時推播，早上的報告又列一次。上一次的結果記在 `VESSEL_DAILY_STATE`（預設 `~/.cache/vessel-daily.json`），第一次執行只記錄，新的紀錄、容器重啟與網站變動這幾項從第二次開始比較。兩則都推播成功才更新狀態。
+
+執行的使用者要在 docker 群組裡。m6 的時區是 Asia/Taipei，crontab 寫台北時間 08:10：
+
+```bash
+10 8 * * * VESSEL_NTFY=http://<ntfy 主機>/<topic> python3 /home/ubuntu/app/vessel/deploy/daily_report.py >> /home/ubuntu/vessel-daily.log 2>&1
+```
+
+加上 `--dry-run` 只印出兩則推播的內容，加上 `--test` 推播一次（標題標成測試），兩者都不更新狀態。
+
 ## 濫用的跡象
 
 節點不記錄連線的目的地與時間，所以無法從紀錄查出是哪一台裝置做了什麼。節點先擋下常見的濫用（往外的 SMTP、內網與雲端 metadata 的位址、每台裝置同時 2,000 條連線，見 `node/start.sh`），其餘靠外部的訊號。
