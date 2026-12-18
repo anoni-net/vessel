@@ -9,6 +9,7 @@ import { setSignedIn } from "../session.ts";
 import { forgetAllKeys, keysHeld } from "../kept-keys.ts";
 import { Months, monthsSince } from "./months.tsx";
 import { Invites } from "./invites.tsx";
+import { MatrixCode } from "./matrix-code.tsx";
 import { GroupView } from "./group-view.tsx";
 import { Passkeys } from "./passkeys.tsx";
 import { AccountNumber } from "./redeem.tsx";
@@ -184,6 +185,7 @@ export function Account() {
         <div class="account-col">
           <Months data={months} rows={monthsSince(me?.created_on)} guess={filterGuess()} />
           <Invites />
+          <MatrixCode />
           <GroupView me={me} />
         </div>
         <div class="account-col">
