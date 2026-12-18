@@ -94,12 +94,21 @@
                                                                the summary kept from an earlier inspection of the
                                                                same device, for research.py baseline open
 
+  python -m app.admin matrix-codes add < codes.txt             add Matrix registration codes to the pool, one per
+                                                               line as `CODE EXPIRES_AT` (ISO 8601). It prints how
+                                                               many were added and how many may be given out, never
+                                                               the codes (`docker compose exec -T` passes stdin on)
+  python -m app.admin matrix-codes [count]                     how many may still be given out: a number alone, for
+                                                               the host's refill script
+
 Settings: account_cap (0 means no cap), redeem_paused (true/false), user_invites (how many invites each account
 may make, 0 turns it off; toomore/anoni-net-ws#458), monthly_quota_gb (personal accounts' monthly quota, read by the
 portal and the worker within minutes; a group keeps the quota it was made with), pickup_open (true/false: whether
 /pickup/ takes requests; numbers already given still work when it is false), research_open (true/false: whether the
 device page offers research inspections; toomore/anoni-net-ws#559) and research_slots (how many more may start: one is
-taken each time a device confirms one, and it stops at 0; one started while the device has a comparison summary takes none).
+taken each time a device confirms one, and it stops at 0; one started while the device has a comparison summary takes
+none), matrix_codes_open (true/false: whether the account page hands out Matrix registration codes from the pool;
+app/matrix_codes.py).
 """
 
 import argparse
@@ -109,12 +118,12 @@ import re
 import sys
 import time
 import tomllib
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from app import auth, crypto, inbox, jobs, policy
+from app import auth, crypto, inbox, jobs, matrix_codes, policy
 from app.config import load
 from app.nodes import ADDRESS, JUMP, NodeError, get_node
 from app.status import REACH_STALE_HOURS
@@ -227,6 +236,9 @@ def main(argv: list[str] | None = None) -> None:
     rr.add_parser("deliver").add_argument("research_id")
     rr.add_parser("keep").add_argument("research_id")
     rr.add_parser("earlier").add_argument("research_id")
+    mc = sub.add_parser("matrix-codes").add_subparsers(dest="action")
+    mc.add_parser("add")
+    mc.add_parser("count")
     args = parser.parse_args(argv)
 
     settings = load()
@@ -242,9 +254,10 @@ def main(argv: list[str] | None = None) -> None:
         elif args.cmd == "settings":
             if args.key and args.value is not None:
                 if args.key not in ("account_cap", "redeem_paused", "user_invites", "monthly_quota_gb", "pickup_open",
-                                    "research_open", "research_slots"):
+                                    "research_open", "research_slots", "matrix_codes_open"):
                     sys.exit(f"unknown setting {args.key}")
-                if args.key in ("redeem_paused", "pickup_open", "research_open") and args.value not in ("true", "false"):
+                if args.key in ("redeem_paused", "pickup_open", "research_open", "matrix_codes_open") and \
+                        args.value not in ("true", "false"):
                     sys.exit(f"{args.key} is true or false")
                 if args.key in ("account_cap", "user_invites", "monthly_quota_gb", "research_slots") and not args.value.isdigit():
                     sys.exit(f"{args.key} is a number")
@@ -316,6 +329,42 @@ def main(argv: list[str] | None = None) -> None:
             groups(conn, args, settings.hmac_key)
         elif args.cmd == "research":
             research(conn, args)
+        elif args.cmd == "matrix-codes":
+            if args.action == "add":
+                add_matrix_codes(conn)
+            else:
+                print(matrix_codes.usable(conn))
+
+
+# what the Matrix spec allows in a registration token: 1 to 64 of [A-Za-z0-9._~-]
+MATRIX_CODE = re.compile(r"^[A-Za-z0-9._~-]{1,64}$")
+
+
+def add_matrix_codes(conn: psycopg.Connection) -> None:
+    """Codes from stdin, `CODE EXPIRES_AT` a line, into the pool (app/matrix_codes.py). Nothing is added unless every
+    line reads; the codes themselves are never printed, so they stay out of the host's terminal and logs."""
+    rows = []
+    for n, line in enumerate(sys.stdin, 1):
+        if not line.strip():
+            continue
+        parts = line.split()
+        if len(parts) != 2 or not MATRIX_CODE.match(parts[0]):
+            sys.exit(f"line {n}: expected CODE EXPIRES_AT")
+        try:
+            expires_at = datetime.fromisoformat(parts[1])
+        except ValueError:
+            sys.exit(f"line {n}: EXPIRES_AT is not an ISO 8601 time")
+        if expires_at.tzinfo is None:
+            sys.exit(f"line {n}: EXPIRES_AT needs a time zone, such as Z or +00:00")
+        rows.append((parts[0], expires_at))
+    with conn.transaction():
+        added = sum(
+            conn.execute(
+                "INSERT INTO matrix_codes (code, expires_at) VALUES (%s, %s) ON CONFLICT (code) DO NOTHING", row
+            ).rowcount
+            for row in rows
+        )
+    print(f"added {added}, {matrix_codes.usable(conn)} may be given out")
 
 
 ENDPOINT = re.compile(r"^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+):([0-9]{1,5})$")

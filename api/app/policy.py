@@ -22,6 +22,9 @@ PICKUP_WAITING = 50
 PICKUP_NOTE = 200
 PICKUP_PURPOSES = ("travel", "school_work", "public_wifi", "privacy", "other")
 PICKUP_NETWORKS = ("home", "mobile", "school_work", "public", "other")
+# Matrix registration codes (app/matrix_codes.py): one given out has at least this many days left before the homeserver
+# stops taking it
+MATRIX_CODE_MIN_DAYS = 14
 PASSKEY_LIMIT = 5           # passkeys per account: a phone, a computer, a security key, and spares
 # Adding or removing a passkey and deleting the account need a person who just proved it is them: signing in counts
 # for this long, then they confirm again with a passkey or the account number (app/auth.py, require_recent)
@@ -46,7 +49,7 @@ RESEARCH_AT_ONCE = 10         # research inspections waiting for the device or r
                               # each one's data for RESEARCH_REPORT_DAYS after the end, so its disk holds about all of the
                               # `research_slots` whatever this is; deploy/health_warn.py warns when the disk fills
 # the comparison summary a person may ask to keep for a later research inspection of the device (「之後想再檢一次」,
-# migrations/044_research_baselines.sql): this long from when the maintainers put it here
+# migrations/045_research_baselines.sql): this long from when the maintainers put it here
 RESEARCH_BASELINE_DAYS = 90
 # an account this old at least, and a device that has connected before: a research inspection is not for an account made
 # on the spot to have someone else's phone copied

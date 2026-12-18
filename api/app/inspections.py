@@ -15,7 +15,7 @@ RESEARCH_REPORT_DAYS. What was kept is deleted when the person turns it off befo
 (migrations/040_research_inspections.sql), so it never outlives the report.
 
 Where the person also ticked 「之後想再檢一次」, the maintainers keep a comparison summary of it for the device's next
-research inspection: by site, connections and bytes, sealed to their keys (migrations/044_research_baselines.sql). That
+research inspection: by site, connections and bytes, sealed to their keys (migrations/045_research_baselines.sql). That
 next one takes no place of `research_slots`. The summary outlives the row, which a new inspection replaces, and goes after RESEARCH_BASELINE_DAYS, when the person deletes it or
 a research report of the device, and with the device or the account."""
 
