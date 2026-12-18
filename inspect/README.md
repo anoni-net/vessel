@@ -155,6 +155,19 @@ gpg -d $R/research-key.gpg | python3 tools/research/research.py open --key - --i
 
 同一台裝置再檢一次時，`research.py diff --before <上次的 destinations.csv> --after <這次的>` 把兩份表格依網域合併，比較每小時的連線數，寫出 `diff.csv`，研究報告的「跟上次比較」用它判讀，寫法見 `tools/research/REPORT.md`。`--out` 跟其他輸出一樣不能指到 git 的工作目錄裡。上次的表格在交付之後就刪除了，`--before` 用的是上次另存的比較摘要，見下面的「跟上次比較的摘要」。
 
+### 間諜軟體初篩
+
+研究報告的「已知的監控軟體」由 `research.py ioc` 比對，判讀與寫法見 `tools/research/REPORT.md` 的「間諜軟體初篩」：
+
+```bash
+python3 tools/research/research.py lists --out $R/ioc-lists
+python3 tools/research/research.py ioc --dir $R/<ID>-open --lists $R/ioc-lists --ended <檢測結束的日期，UTC> --out $R/ioc.csv
+```
+
+`lists` 用 `analyze.py` 的 `update_lists` 下載分析主機每 6 小時下載的那幾份名單（間諜軟體、跟蹤軟體、惡意網站與威脅情報，不含廣告），放到 `--out` 底下的 `lists/`，送出的請求跟分析主機相同，不含使用者的任何資料。`ioc` 讀 `open` 寫出的 Zeek 紀錄，跟名單與 `tools/research/indicators.csv` 比對，不上網查詢。名單缺了任何一份就停止，不會把比對得比較少的結果當成沒有命中。`node/exclude.txt` 列的名稱一樣不比對。`--ended` 是檢測結束的日期，報告在那之後才發布的命中，`after_end` 欄寫 `yes`。`ioc.csv` 跟其他輸出一樣只有自己能讀取，不能寫進 git 的工作目錄。
+
+`indicators.csv` 收錄 MVT 的 mvt-indicators 沒有、跟台灣的使用者有關的調查報告，欄位是 `type,indicator,family,published,source,url,note`。只收公開、查得到原文的報告，每一列寫出報告的名稱、發布日期與網址，同一個指標出現在幾份報告就寫幾列。不收的：公共 DNS 解析器、CDN 與共用主機的位址（例如 `223.5.5.5`、Cloudflare），報告註明沒有惡意活動的網域，只靠 WHOIS 或主機名稱推論出來的關聯，以及 MVT 已經收錄的調查。這些指標只用在研究檢測，由維護者確認之後才寫進報告，一般檢測的自動報告不比對。
+
 ### 研究報告的交付
 
 研究報告照 `tools/research/REPORT.md` 寫成 JSON，在維護者的電腦上用那次檢測的公鑰加密，入口網站只收到密文，使用者在檢測頁用自己的報告鑰匙打開（規劃見 toomore/anoni-net-ws#559）：
