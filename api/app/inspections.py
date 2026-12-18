@@ -12,7 +12,12 @@ A research inspection (toomore/anoni-net-ws#535, #559) is one the person turned 
 `settings research_open` is on and `research_slots` has places. Once the device confirms, the analysis host marks it
 and keeps the device's packets and Zeek's logs sealed to the maintainers' keys; the report is kept
 RESEARCH_REPORT_DAYS. What was kept is deleted when the person turns it off before its end, and whenever the row goes
-(migrations/040_research_inspections.sql), so it never outlives the report."""
+(migrations/040_research_inspections.sql), so it never outlives the report.
+
+Where the person also ticked 「之後想再檢一次」, the maintainers keep a comparison summary of it for the device's next
+research inspection: by site, connections and bytes, sealed to their keys (migrations/044_research_baselines.sql). It
+outlives the row, which a new inspection replaces, and goes after RESEARCH_BASELINE_DAYS, when the person deletes it or
+a research report of the device, and with the device or the account."""
 
 import datetime as dt
 import re
@@ -50,6 +55,8 @@ class NewInspection(BaseModel):
     group: bool = False
     # a research inspection, with the research consent
     research: bool = False
+    # and a comparison summary kept for the next one (「之後想再檢一次」)
+    research_again: bool = False
 
 
 def code_hash(code: str) -> bytes:
@@ -129,6 +136,8 @@ def start(device_id: str, body: NewInspection, account_id: Account, conn: Conn) 
     # a leader's request is never a research one: the leaders would be asking for the device's packets
     if body.group and body.research:
         raise error(400, "research_group")
+    if body.research_again and not body.research:
+        raise error(400, "research_again")
     consent = (policy.GROUP_INSPECT_CONSENT_VERSION if body.group else
                policy.RESEARCH_CONSENT_VERSION if body.research else policy.INSPECT_CONSENT_VERSION)
     if body.consent_version != consent:
@@ -166,9 +175,9 @@ def start(device_id: str, body: NewInspection, account_id: Account, conn: Conn) 
             gone(conn, device_id, current[1])
         conn.execute("DELETE FROM device_inspections WHERE device_id = %s", (device_id,))
         conn.execute(
-            "INSERT INTO device_inspections (device_id, status, code_hmac, public_key, consent_version, research) "
-            "VALUES (%s, 'confirming', %s, %s, %s, %s)",
-            (device_id, code_hash(code), body.public_key, body.consent_version, body.research),
+            "INSERT INTO device_inspections (device_id, status, code_hmac, public_key, consent_version, research, research_again) "
+            "VALUES (%s, 'confirming', %s, %s, %s, %s, %s)",
+            (device_id, code_hash(code), body.public_key, body.consent_version, body.research, body.research_again),
         )
         if body.group:
             conn.execute("UPDATE group_inspections SET status = 'started', until = NULL WHERE device_id = %s", (device_id,))
@@ -219,26 +228,38 @@ def read(device_id: str, account_id: Account, conn: Conn) -> dict:
     owned(conn, device_id, account_id)
     row = conn.execute(
         "SELECT status, started_at, ends_at, stopped_at, report, report_until, research, research_early, "
-        "ceil(extract(epoch FROM code_at + make_interval(mins => %s) - now()))::int, research_report "
+        "ceil(extract(epoch FROM code_at + make_interval(mins => %s) - now()))::int, research_report, research_again "
         "FROM device_inspections WHERE device_id = %s",
         (policy.INSPECT_CONFIRM_MINUTES, device_id),
     ).fetchone()
     asked = conn.execute("SELECT status FROM group_inspections WHERE device_id = %s AND status IN ('requested', 'started')",
                          (device_id,)).fetchone()
+    earlier = baseline_until(conn, device_id)
     base = {"consent_version": policy.INSPECT_CONSENT_VERSION, "days": policy.INSPECT_DAYS, "report_days": policy.INSPECT_REPORT_DAYS,
             "group_consent_version": policy.GROUP_INSPECT_CONSENT_VERSION,
             # a leader's request waits for an answer, or this inspection is the one they asked for
             "requested": bool(asked and asked[0] == "requested"), "group": bool(asked and asked[0] == "started"),
             # offered on the page only while it is open; places and the rest are checked when it is asked for
             "research_open": research_open(conn), "research_consent_version": policy.RESEARCH_CONSENT_VERSION,
-            "research_report_days": policy.RESEARCH_REPORT_DAYS, "research_account_days": policy.RESEARCH_ACCOUNT_DAYS}
+            "research_report_days": policy.RESEARCH_REPORT_DAYS, "research_account_days": policy.RESEARCH_ACCOUNT_DAYS,
+            "research_baseline_days": policy.RESEARCH_BASELINE_DAYS,
+            # a comparison summary kept for this device, until when: the next research inspection is compared with it
+            "research_earlier_until": earlier.isoformat() if earlier else None}
     # a link past its time confirms nothing, even before the worker deletes it
     if row is None or (row[0] == "confirming" and row[8] <= 0):
         return {**base, "status": "none"}
     # how long the link is still good for, so the page can say so before it runs out
     left = {"confirm_seconds": row[8]} if row[0] == "confirming" else {}
     # sealed to the same key as the report, once the maintainers have put it here
-    return {**base, **summary(row[:8]), **left, "research_report": row[9]}
+    return {**base, **summary(row[:8]), **left, "research_report": row[9], "research_again": row[10]}
+
+
+def baseline_until(conn, device_id: str):
+    """Until when the device's comparison summary is kept, or None: past that day it is gone, even before the worker
+    deletes it."""
+    row = conn.execute("SELECT kept_until FROM research_baselines WHERE device_id = %s AND kept_until >= current_date",
+                       (device_id,)).fetchone()
+    return row[0] if row else None
 
 
 @router.delete("/devices/{device_id}/inspection", dependencies=[Depends(require_app_header)])
@@ -246,7 +267,8 @@ def stop(device_id: str, account_id: Account, conn: Conn) -> dict[str, bool]:
     """Turning it off: an active one ends at the next tick. Asked of a finished one, it deletes the report."""
     with conn.transaction():
         owned(conn, device_id, account_id, "FOR UPDATE")
-        row = conn.execute("SELECT status, report_until FROM device_inspections WHERE device_id = %s", (device_id,)).fetchone()
+        row = conn.execute("SELECT status, report_until, research FROM device_inspections WHERE device_id = %s",
+                           (device_id,)).fetchone()
         if row is None:
             raise error(404, "not_found")
         if row[0] == "active":
@@ -264,6 +286,9 @@ def stop(device_id: str, account_id: Account, conn: Conn) -> dict[str, bool]:
             )
         elif row[0] != "ending":
             conn.execute("DELETE FROM device_inspections WHERE device_id = %s", (device_id,))
+            # a research report deleted: the comparison summary goes with it, as the page and the privacy policy say
+            if row[0] == "ended" and row[2]:
+                conn.execute("DELETE FROM research_baselines WHERE device_id = %s", (device_id,))
             # a leader's request: cancelled before the device confirmed it is a no; a report deleted is one deleted
             if row[0] == "confirming":
                 if conn.execute("SELECT 1 FROM group_inspections WHERE device_id = %s AND status = 'started'",
@@ -271,6 +296,16 @@ def stop(device_id: str, account_id: Account, conn: Conn) -> dict[str, bool]:
                     declined(conn, device_id)
             else:
                 gone(conn, device_id, row[1])
+    return {"ok": True}
+
+
+@router.delete("/devices/{device_id}/inspection/earlier", dependencies=[Depends(require_app_header)])
+def forget_earlier(device_id: str, account_id: Account, conn: Conn) -> dict[str, bool]:
+    """The person deletes the comparison summary kept for the device: the next research inspection is not compared."""
+    with conn.transaction():
+        owned(conn, device_id, account_id, "FOR UPDATE")
+        if not conn.execute("DELETE FROM research_baselines WHERE device_id = %s", (device_id,)).rowcount:
+            raise error(404, "not_found")
     return {"ok": True}
 
 
@@ -452,6 +487,8 @@ def delete_research(conn, analysis) -> None:
 
 
 def tick(conn, usage: bool) -> None:
+    # a comparison summary past its time, with or without an analysis host
+    conn.execute("DELETE FROM research_baselines WHERE kept_until < current_date")
     analysis = get_analysis()
     if analysis is None:
         return

@@ -305,6 +305,12 @@ export interface Inspection {
   research_early?: boolean;
   /** a research one's research report, sealed to the same key as the report, once the maintainers have put it here */
   research_report?: Sealed | null;
+  /** the person ticked 「之後想再檢一次」: a comparison summary is kept for the next research inspection */
+  research_again?: boolean;
+  /** how long that summary is kept */
+  research_baseline_days?: number;
+  /** a summary kept for this device, until when: the next research inspection is compared with it */
+  research_earlier_until?: string | null;
 }
 
 /** The node's answer: every config field except the private key and the preshared key. */
@@ -433,9 +439,11 @@ export const api = {
     }),
   deleteDevice: (id: string) => call("DELETE", `/devices/${encodeURIComponent(id)}`),
   inspection: (id: string) => call<Inspection>("GET", `/devices/${encodeURIComponent(id)}/inspection`).then((r) => r.data),
-  startInspection: (id: string, body: { consent_version: string; public_key: string; group?: boolean; research?: boolean }) =>
+  startInspection: (id: string, body: { consent_version: string; public_key: string; group?: boolean; research?: boolean; research_again?: boolean }) =>
     call<{ code: string; url: string; minutes: number }>("POST", `/devices/${encodeURIComponent(id)}/inspection`, body).then((r) => r.data),
   stopInspection: (id: string) => call("DELETE", `/devices/${encodeURIComponent(id)}/inspection`),
+  /** deletes the comparison summary kept for the device's next research inspection */
+  forgetEarlier: (id: string) => call("DELETE", `/devices/${encodeURIComponent(id)}/inspection/earlier`),
   /** says no to a leader's request; using Vessel goes on as before */
   declineInspection: (id: string) => call("POST", `/devices/${encodeURIComponent(id)}/inspection/decline`),
   renewInspection: (id: string) =>
