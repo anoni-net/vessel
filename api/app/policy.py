@@ -42,7 +42,7 @@ GROUP_INSPECT_REQUEST_DAYS = 7  # a leader's request waits this long for the mem
 # host keeps that device's packets and Zeek's logs sealed to the maintainers' keys for a closer reading. Its own consent:
 # a change to what is kept or who reads it changes this, the research consent page (pages/inspect.tsx) and the privacy
 # policy. Offered only while `settings research_open` is true and `research_slots` has places left.
-RESEARCH_CONSENT_VERSION = "2026-12-18r"
+RESEARCH_CONSENT_VERSION = "2026-12-19r"
 RESEARCH_REPORT_DAYS = 30     # its report is kept this long after the end, and the analysis host keeps the data as long;
                               # one ended early keeps its report INSPECT_REPORT_DAYS, its data deleted at once
 RESEARCH_AT_ONCE = 10         # research inspections waiting for the device or running at once. The analysis host keeps

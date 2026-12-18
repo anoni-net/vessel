@@ -1534,7 +1534,7 @@ test.describe("on a wide screen", () => {
 });
 
 // research inspections (toomore/anoni-net-ws#559)
-const RESEARCH = { ...BASE, research_open: true, research_consent_version: "2026-12-18r", research_report_days: 30, research_account_days: 14 };
+const RESEARCH = { ...BASE, research_open: true, research_consent_version: "2026-12-19r", research_report_days: 30, research_account_days: 14 };
 
 test("research is not offered while it is closed", async ({ page }) => {
   await backend(page, { ...BASE, status: "none", research_open: false });
@@ -1566,7 +1566,7 @@ test("research is a choice of its own, with what is kept and who reads it, and i
   await page.getByRole("button", { name: "同意並開始" }).click();
   await expect(page.getByTestId("inspect-url")).toHaveAttribute("href", URL_);
   const body = sent[0].body as { consent_version: string; research?: boolean };
-  expect(body.consent_version).toBe("2026-12-18r");
+  expect(body.consent_version).toBe("2026-12-19r");
   expect(body.research).toBe(true);
   await expect(page.getByTestId("inspect-research-note")).toBeVisible();
 });
@@ -1648,6 +1648,29 @@ test("asking for another inspection is a choice of its own, under the research c
   await expect(page.getByTestId("inspect-research-note")).toContainText("另存比較用的摘要，保存 90 天");
 });
 
+test("reading by the maintainers alone is a choice of its own, under the research consent", async ({ page }) => {
+  const sent = await backend(page, { ...RESEARCH, status: "none" },
+    { after: { ...RESEARCH, status: "confirming", research: true, research_no_claude: true } });
+  await goto(page);
+  // only a research inspection asks it
+  await expect(page.getByTestId("inspect-research-no-claude")).toHaveCount(0);
+  await page.getByTestId("inspect-kind-research").check();
+  const alone = page.getByTestId("inspect-research-no-claude");
+  await expect(alone).not.toBeChecked();
+  // what it means, beside the box itself
+  await expect(page.locator("label").filter({ has: alone })).toContainText("不會送到 Anthropic 的 API");
+  await expect(page.getByTestId("inspect-research")).toContainText("勾選「不要經 Claude 判讀」的話");
+  await alone.check();
+  await page.getByTestId("inspect-agree").check();
+  await page.getByRole("button", { name: "同意並開始" }).click();
+  await expect(page.getByTestId("inspect-url")).toBeVisible();
+  const body = sent[0].body as { research?: boolean; research_no_claude?: boolean; research_again?: boolean };
+  expect(body.research).toBe(true);
+  expect(body.research_no_claude).toBe(true);
+  expect(body.research_again).toBeUndefined();
+  await expect(page.getByTestId("inspect-research-note")).toContainText("你選了不要經 Claude 判讀");
+});
+
 test("not asking for another inspection sends nothing of it", async ({ page }) => {
   const sent = await backend(page, { ...RESEARCH, status: "none" }, { after: { ...RESEARCH, status: "confirming", research: true } });
   await goto(page);
@@ -1656,7 +1679,9 @@ test("not asking for another inspection sends nothing of it", async ({ page }) =
   await page.getByRole("button", { name: "同意並開始" }).click();
   await expect(page.getByTestId("inspect-url")).toBeVisible();
   expect((sent[0].body as { research_again?: boolean }).research_again).toBeUndefined();
+  expect((sent[0].body as { research_no_claude?: boolean }).research_no_claude).toBeUndefined();
   await expect(page.getByTestId("inspect-research-note")).not.toContainText("比較用的摘要");
+  await expect(page.getByTestId("inspect-research-note")).not.toContainText("Claude");
 });
 
 test("a summary kept from the last research inspection says until when, and is deleted on its own", async ({ page }) => {

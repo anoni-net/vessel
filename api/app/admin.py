@@ -708,14 +708,17 @@ def research(conn: psycopg.Connection, args: argparse.Namespace) -> None:
         return
     # what is waiting, newest first: the research id, when the inspection ended, until when it and its data are kept
     # and of the comparison summaries: one to keep from this inspection, or one from an earlier one to compare it with
-    for rid, ended, until, done, again, kept, earlier in conn.execute(
+    # and whether the person asked for the maintainers alone to read it: then nothing of it goes to Claude
+    for rid, ended, until, done, again, kept, earlier, no_claude in conn.execute(
         "SELECT i.research_id, coalesce(i.stopped_at, i.ends_at)::date, i.report_until, i.research_report IS NOT NULL, "
-        "i.research_again, b.research_id = i.research_id, b.research_id <> i.research_id "
+        "i.research_again, b.research_id = i.research_id, b.research_id <> i.research_id, i.research_no_claude "
         "FROM device_inspections i LEFT JOIN research_baselines b ON b.device_id = i.device_id AND b.kept_until >= current_date "
         "WHERE i.research AND NOT i.research_early AND i.status = 'ended' AND i.research_id IS NOT NULL "
         "AND i.report_until >= current_date ORDER BY i.report_until"
     ):
         notes = ["delivered" if done else "waiting for its report"]
+        if no_claude:
+            notes.append("maintainers only, no Claude")
         if again:
             notes.append("summary kept" if kept else "summary to keep")
         if earlier:

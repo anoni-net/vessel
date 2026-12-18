@@ -905,6 +905,28 @@ def test_asking_for_another_inspection_is_part_of_the_research_one(signed_in, db
         db.execute("UPDATE device_inspections SET research = false")
 
 
+def test_reading_by_the_maintainers_alone_is_part_of_the_research_one(signed_in, db, research):
+    assert start(signed_in, research, research_no_claude=True).json() == {"error": "research_no_claude"}
+    start_research(signed_in, research, research_no_claude=True)
+    assert db.execute("SELECT research_no_claude FROM device_inspections").fetchone()[0] is True
+    assert read(signed_in, research)["research_no_claude"] is True
+    with pytest.raises(Exception, match="device_inspections_research_no_claude"):
+        db.execute("UPDATE device_inspections SET research = false")
+
+
+def test_left_unticked_the_maintainers_read_it_with_claude(signed_in, db, research):
+    start_research(signed_in, research)
+    assert db.execute("SELECT research_no_claude FROM device_inspections").fetchone()[0] is False
+    assert read(signed_in, research)["research_no_claude"] is False
+
+
+def test_the_maintainer_sees_who_asked_for_no_claude(signed_in, node, db, research, analysis, capsys):
+    from app import admin
+    rid = ended_research(signed_in, node, db, research, analysis, research_no_claude=True)
+    admin.main(["research", "list"])
+    assert f"{rid}  ended " in (out := capsys.readouterr().out) and "maintainers only, no Claude" in out
+
+
 def summary_for(db, device_id, days=30) -> None:
     db.execute("INSERT INTO research_baselines (device_id, research_id, sealed, kept_until) "
                "VALUES (%s, '0123456789abcdef', %s, current_date + %s)", (device_id, json.dumps(AGE_SEALED), days))
