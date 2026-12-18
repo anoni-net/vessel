@@ -13,6 +13,9 @@
   research.py done --dir DIR [--also FILE ...]
                                     delete what `open` wrote to DIR, and the files given (the report and its drafts),
                                     once the research report is on the person's page
+  research.py diff --before FILE --after FILE [--before-hours N] [--after-hours N] [--out FILE]
+                                    compare two inspections of one device, destinations.csv each, for the report's
+                                    「跟上次比較」 (tools/research/REPORT.md)
 
 `open` reads the files copied from the analysis host's research/<id>/ and writes the captures and Zeek's rows in the
 clear to --out, with destinations.csv: each destination's connections, bytes up and down, and when they were. The
@@ -30,6 +33,11 @@ What this writes is for the maintainer alone: files are made readable by their o
 or a sealed report is not written inside a git repository, where one `git add` would publish it. `open` writes into a
 new folder, or one it opened into before.
 
+`diff` puts a destination's names under the domain it was registered as (a.example.com and b.example.com are
+example.com; an address stays as it is), and compares connections per hour of data, as the two inspections seldom have
+as many hours: gone (none this time), reduced (half or less), more (twice or more), new, or remains. The hours are
+the span from the first connection to the last unless they are given, as the report's 「這次看到的範圍」 has them.
+
 A research report is sealed as the analysis host seals an inspection's report (inspect/analyze.py, `sealed_output`),
 with its own kind, so that one cannot pass for the other: the portal stores only what this prints. `done` deletes a
 folder only where `open` left its mark in it."""
@@ -41,6 +49,7 @@ import csv
 import datetime as dt
 import gzip
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -56,6 +65,8 @@ NOT_MINE = "no identity matched any of the recipients"  # what age says of a fil
 OPENED_MARK = ".vessel-research-opened"  # left by `open` in its --out, for `done` to know the folder for one of its own
 SECTION_ID = re.compile(r"[a-z][a-z0-9-]{0,31}")  # web/src/research-report.ts, SECTION_ID
 TEXT_MAX, LIST_MAX = 8000, 2000  # and its limits
+SECOND_LEVELS = {"com", "net", "org", "gov", "edu", "ac", "co", "or", "ne", "go"}  # analyze.py's SECOND_LEVELS
+DIFF_ORDER = ("gone", "reduced", "more", "new", "remains")  # what changed first, in diff.csv
 
 
 def raw_public(private):
@@ -300,6 +311,80 @@ def write_table(out):
     return table
 
 
+def site_of(name):
+    """The domain a name was registered as (example.com, example.com.tw), as analyze.py's registered_label reads
+    names: an address, or a name with no dot, is its own."""
+    try:
+        ipaddress.ip_address(name)
+        return name
+    except ValueError:
+        pass
+    labels = name.lower().rstrip(".").split(".")
+    if len(labels) < 2:
+        return name
+    keep = 3 if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in SECOND_LEVELS else 2
+    return ".".join(labels[-keep:])
+
+
+def read_destinations(path):
+    """A destinations.csv by site: its connections, bytes and names, and the hours from the first connection to the
+    last, at least one."""
+    sites = collections.defaultdict(lambda: {"connections": 0, "bytes": 0, "names": set()})
+    first, last = None, None
+    with path.open(newline="") as f:
+        reader = csv.DictReader(f)
+        missing = {"destination", "connections", "up_bytes", "down_bytes", "first_utc", "last_utc"} - set(reader.fieldnames or ())
+        if missing:
+            raise SystemExit(f"research: {path} is not a destinations.csv: no {', '.join(sorted(missing))}")
+        for row in reader:
+            site = sites[site_of(row["destination"])]
+            site["connections"] += int(row["connections"])
+            site["bytes"] += int(row["up_bytes"]) + int(row["down_bytes"])
+            site["names"].add(row["destination"])
+            for value in (row["first_utc"], row["last_utc"]):
+                if value:
+                    t = dt.datetime.strptime(value, "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.UTC)
+                    first, last = min(first or t, t), max(last or t, t)
+    hours = max(1, -(-int((last - first).total_seconds()) // 3600)) if first else 1
+    return sites, hours
+
+
+def change(before, after):
+    """What happened to a site between two inspections, by its connections per hour of data."""
+    if not after:
+        return "gone"
+    if not before:
+        return "new"
+    if after <= before / 2:
+        return "reduced"
+    if after >= before * 2:
+        return "more"
+    return "remains"
+
+
+def write_diff(before_path, after_path, before_hours, after_hours, out):
+    before, span_before = read_destinations(before_path)
+    after, span_after = read_destinations(after_path)
+    before_hours, after_hours = before_hours or span_before, after_hours or span_after
+    rows = []
+    for site in set(before) | set(after):
+        b, a = before.get(site), after.get(site)
+        b_rate = b["connections"] / before_hours if b else 0
+        a_rate = a["connections"] / after_hours if a else 0
+        rows.append([site, change(b_rate, a_rate), b["connections"] if b else 0, a["connections"] if a else 0,
+                     f"{b_rate:.2f}", f"{a_rate:.2f}", b["bytes"] if b else 0, a["bytes"] if a else 0,
+                     " ".join(sorted((b["names"] if b else set()) | (a["names"] if a else set())))])
+    rows.sort(key=lambda r: (DIFF_ORDER.index(r[1]), -(r[6] + r[7]), r[0]))
+    w = csv.writer(out)
+    w.writerow(["site", "change", "before_connections", "after_connections", "before_per_hour", "after_per_hour",
+                "before_bytes", "after_bytes", "names"])
+    w.writerows(rows)
+    counts = collections.Counter(r[1] for r in rows)
+    print(f"hours {before_hours} before, {after_hours} after; " + ", ".join(f"{k} {counts[k]}" for k in DIFF_ORDER),
+          file=sys.stderr)
+    return rows
+
+
 def report_problems(report):
     """What keeps a research report from being drawn, as web/src/research-report.ts reads it: none for one that is."""
     problems = []
@@ -418,6 +503,13 @@ def done(folder, also):
     print(f"deleted {folder} ({count} files)" + "".join(f", {p}" for p in also), file=sys.stderr)
 
 
+def hours(value):
+    n = int(value)
+    if n < 1:
+        raise argparse.ArgumentTypeError("hours of data: 1 or more")
+    return n
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -435,6 +527,12 @@ def main():
     dn = sub.add_parser("done")
     dn.add_argument("--dir", required=True, type=Path)
     dn.add_argument("--also", nargs="*", default=[], type=Path)
+    df = sub.add_parser("diff")
+    df.add_argument("--before", required=True, type=Path)
+    df.add_argument("--after", required=True, type=Path)
+    df.add_argument("--before-hours", type=hours)
+    df.add_argument("--after-hours", type=hours)
+    df.add_argument("--out", type=Path)
     args = parser.parse_args()
     os.umask(0o077)
     if args.cmd == "keygen":
@@ -454,6 +552,13 @@ def main():
             print(sealed)
     elif args.cmd == "done":
         done(args.dir, args.also)
+    elif args.cmd == "diff":
+        if args.out:
+            outside_repo(args.out, "the comparison")
+            with args.out.open("w", newline="") as f:
+                write_diff(args.before, args.after, args.before_hours, args.after_hours, f)
+        else:
+            write_diff(args.before, args.after, args.before_hours, args.after_hours, sys.stdout)
     elif args.cmd == "table":
         print(f"destinations {len(write_table(args.dir))}", file=sys.stderr)
     else:

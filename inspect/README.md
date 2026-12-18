@@ -153,6 +153,8 @@ gpg -d $R/research-key.gpg | python3 tools/research/research.py open --key - --i
 
 `open` 寫出每份封包的 pcap、Zeek 的紀錄，以及 `destinations.csv`：每個目的地（SNI、HTTP 的 Host、DNS 回答的名稱，都沒有時用 IP）的連線數、上傳與下載量、第一次與最後一次的時間、出現的小時數與連接埠。`destinations.csv` 由資料夾裡已經解開的全部封包產生，兩把鑰匙解開到同一個資料夾時包含兩者。上傳與下載量跟分析主機一樣用封包的 IP 表頭加總，不用 Zeek 的計數。改版之前解開的資料夾，用 `research.py table --dir <資料夾>` 重新產生。私鑰不放到任何一台主機，解開的內容判讀完就刪除。
 
+同一台裝置再檢一次時，`research.py diff --before <上次的 destinations.csv> --after <這次的>` 把兩份表格依網域合併，比較每小時的連線數，寫出 `diff.csv`，研究報告的「跟上次比較」用它判讀，寫法見 `tools/research/REPORT.md`。`--out` 跟其他輸出一樣不能指到 git 的工作目錄裡。上次的表格在交付之後就刪除了，另外保存的摘要還沒有實作，目前只用在維護者自己的裝置。
+
 ### 研究報告的交付
 
 研究報告照 `tools/research/REPORT.md` 寫成 JSON，在維護者的電腦上用那次檢測的公鑰加密，入口網站只收到密文，使用者在檢測頁用自己的報告鑰匙打開（規劃見 toomore/anoni-net-ws#559）：

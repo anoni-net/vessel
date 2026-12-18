@@ -504,6 +504,8 @@ class WhereItWrites(unittest.TestCase):
     def test_nothing_is_written_inside_a_repository(self):
         report = self.outside / "report.json"
         report.write_text(json.dumps(REPORT))
+        table = self.outside / "destinations.csv"
+        table.write_text(HEAD)
         _, public = keypair()
         # a worktree's .git is a file, and a path is inside from any depth
         (self.outside / "worktree").mkdir()
@@ -511,7 +513,8 @@ class WhereItWrites(unittest.TestCase):
         for inside in (self.repo, self.repo / "sub", self.outside / "worktree"):
             for argv in (("keygen", "--out", str(inside / "key")),
                          ("open", "--key", "-", "--in", str(self.outside), "--out", str(inside / "opened")),
-                         ("seal", "--to", public, "--in", str(report), "--out", str(inside / "sealed.json"))):
+                         ("seal", "--to", public, "--in", str(report), "--out", str(inside / "sealed.json")),
+                         ("diff", "--before", str(table), "--after", str(table), "--out", str(inside / "diff.csv"))):
                 with self.subTest(argv=argv), self.assertRaises(SystemExit) as stopped:
                     self.run_main(*argv)
                 self.assertIn("inside the git repository", str(stopped.exception))
@@ -619,6 +622,105 @@ class ResearchReportTool(unittest.TestCase):
         with redirect_stderr(io.StringIO()):
             research.open_dir(private, self.dir, out)
         self.assertTrue((out / research.OPENED_MARK).is_file())
+
+
+HEAD = "destination,connections,up_bytes,down_bytes,first_utc,last_utc,hours,ports\n"
+
+
+class Diff(unittest.TestCase):
+    """Two inspections of one device compared, for the report's 「跟上次比較」 (tools/research/REPORT.md)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+
+    def table(self, name, rows):
+        path = self.dir / name
+        path.write_text(HEAD + "".join(",".join(map(str, r)) + "\n" for r in rows))
+        return path
+
+    def diff(self, *extra):
+        before = self.table("before.csv", [
+            # 10 hours of data: 2026-12-01 00:00 to 10:00
+            ("a.tracker.example", 40, 1000, 2000, "2026-12-01 00:00:00", "2026-12-01 10:00:00", 10, "tcp/443"),
+            ("b.tracker.example", 20, 500, 500, "2026-12-01 01:00:00", "2026-12-01 09:00:00", 8, "tcp/443"),
+            ("stalker.example.com.tw", 30, 9000, 100, "2026-12-01 00:10:00", "2026-12-01 09:50:00", 10, "tcp/443"),
+            ("mail.example.org", 10, 100, 100, "2026-12-01 02:00:00", "2026-12-01 03:00:00", 2, "tcp/993"),
+            ("cdn.photos.example", 5, 100, 5000, "2026-12-01 04:00:00", "2026-12-01 05:00:00", 2, "tcp/443"),
+            ("203.0.113.7", 2, 10, 10, "2026-12-01 05:00:00", "2026-12-01 05:00:00", 1, "udp/3478"),
+        ])
+        after = self.table("after.csv", [
+            # 20 hours of data: twice as long, so the same number of connections is half as many an hour
+            ("x.tracker.example", 120, 3000, 6000, "2026-12-20 00:00:00", "2026-12-20 20:00:00", 20, "tcp/443"),
+            ("mail.example.org", 10, 100, 100, "2026-12-20 02:00:00", "2026-12-20 03:00:00", 2, "tcp/993"),
+            ("cdn.photos.example", 20, 100, 5000, "2026-12-20 04:00:00", "2026-12-20 05:00:00", 2, "tcp/443"),
+            ("new.example.net", 3, 10, 10, "2026-12-20 06:00:00", "2026-12-20 06:00:00", 1, "tcp/443"),
+        ])
+        out = self.dir / "diff.csv"
+        run("diff", "--before", str(before), "--after", str(after), "--out", str(out), *extra)
+        return {row["site"]: row for row in csv.DictReader(out.open())}, out
+
+    def test_names_go_under_their_domain_and_each_side_is_counted_per_hour_of_data(self):
+        rows, _ = self.diff()
+        self.assertEqual(rows["tracker.example"]["names"], "a.tracker.example b.tracker.example x.tracker.example")
+        self.assertEqual((rows["tracker.example"]["before_connections"], rows["tracker.example"]["after_connections"]), ("60", "120"))
+        self.assertEqual((rows["tracker.example"]["before_per_hour"], rows["tracker.example"]["after_per_hour"]), ("6.00", "6.00"))
+        self.assertEqual(rows["tracker.example"]["change"], "remains")
+        self.assertEqual(rows["example.com.tw"]["change"], "gone")
+        self.assertEqual(rows["example.com.tw"]["after_connections"], "0")
+        # the same 10 connections in twice the hours
+        self.assertEqual(rows["example.org"]["change"], "reduced")
+        self.assertEqual(rows["photos.example"]["change"], "more")
+        self.assertEqual(rows["example.net"]["change"], "new")
+        self.assertEqual(rows["203.0.113.7"]["change"], "gone")
+        self.assertEqual(rows["tracker.example"]["before_bytes"], "4000")
+
+    def test_what_changed_comes_first(self):
+        rows, _ = self.diff()
+        self.assertEqual([r["change"] for r in rows.values()],
+                         ["gone", "gone", "reduced", "more", "new", "remains"])
+        # of two gone, the one with more bytes first
+        self.assertEqual(list(rows)[:2], ["example.com.tw", "203.0.113.7"])
+
+    def test_the_hours_of_data_given_take_the_place_of_the_span(self):
+        # 20 hours before as well: mail.example.org is as often as it was
+        rows, _ = self.diff("--before-hours", "20", "--after-hours", "20")
+        self.assertEqual(rows["example.org"]["change"], "remains")
+        self.assertEqual(rows["tracker.example"]["change"], "more")
+        with self.assertRaises(SystemExit):
+            self.diff("--before-hours", "0")
+
+    def test_the_comparison_is_the_maintainers_alone(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+        _, out = self.diff()
+        self.assertEqual(out.stat().st_mode & 0o777, 0o600)
+
+    def test_a_file_that_is_not_a_destinations_table_is_refused(self):
+        other = self.dir / "other.csv"
+        other.write_text("site,change\nexample.com,gone\n")
+        with self.assertRaises(SystemExit) as caught:
+            run("diff", "--before", str(other), "--after", str(other))
+        self.assertIn("not a destinations.csv", str(caught.exception))
+
+    def test_the_table_open_writes_is_one_diff_reads(self):
+        (self.dir / "a.logs.json").write_text(json.dumps(logs(
+            conn=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "1.1.1.1", "id.resp_p": 443, "proto": "tcp",
+                   "orig_ip_bytes": 10, "resp_ip_bytes": 20},
+                  {"ts": T0 + 5400, "uid": "C2", "id.orig_h": "10.8.1.3", "id.resp_h": "198.51.100.4", "id.resp_p": 443,
+                   "proto": "tcp", "orig_ip_bytes": 1, "resp_ip_bytes": 2}],
+            ssl=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "server_name": "api.example.com"}])))
+        research.write_table(self.dir)
+        sites, hours = research.read_destinations(self.dir / "destinations.csv")
+        self.assertEqual(hours, 2)  # an hour and a half, from the first connection to the last
+        self.assertEqual({k: (v["connections"], v["bytes"]) for k, v in sites.items()},
+                         {"example.com": (1, 30), "198.51.100.4": (1, 3)})
+
+    def test_site_of(self):
+        for name, site in [("a.b.example.com", "example.com"), ("www.example.com.tw", "example.com.tw"),
+                           ("example.co.jp", "example.co.jp"), ("a.example.io", "example.io"), ("localhost", "localhost"),
+                           ("2001:db8::1", "2001:db8::1"), ("192.0.2.1", "192.0.2.1"), ("Example.COM.", "example.com")]:
+            self.assertEqual(research.site_of(name), site)
 
 
 def open_x25519(private, sealed, info):
