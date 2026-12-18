@@ -128,7 +128,7 @@ function Note({ note, fresh }: { note: InboxNote; fresh: boolean }) {
 }
 
 // An address of this site in the maintainers' words, with or without https://, such as vessel.anoni.net/research/
-const SITE = /(^|[^\w.-])((?:https?:\/\/)?vessel\.anoni\.net(?:\/[\w\-./?#=&%~]*)?)/g;
+const SITE = /(^|[^\w.-])((?:https?:\/\/)?vessel\.anoni\.net(\/[\w\-./?#=&%~]*)?)/g;
 
 /** The maintainers' announcement with this site's addresses as links to the same page here, in the reader's language
  * and on the onion site too. Every other address stays text, and a leader's announcement is all text: a link there
@@ -139,7 +139,7 @@ function withSiteLinks(text: string, href: (path: string) => string): ComponentC
   for (const m of text.matchAll(SITE)) {
     // a full stop or comma right after the address ends the sentence, not the address
     const shown = m[2].replace(/[.,]+$/, "");
-    const path = shown.replace(/^(https?:\/\/)?vessel\.anoni\.net/, "") || "/";
+    const path = (m[3] ?? "").replace(/[.,]+$/, "") || "/";
     const start = m.index + m[1].length;
     parts.push(text.slice(at, start), <a href={href(path)}>{shown}</a>);
     at = start + shown.length;
