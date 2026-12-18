@@ -23,6 +23,14 @@
                                     「之後想再檢一次」
   research.py baseline open --key PATH --in FILE --out FILE
                                     open the summary `research earlier <id>` printed, for diff --before
+  research.py lists --out DIR      download the lists the analysis host compares (MVT's spyware indicators, AssoEchap's
+                                    stalkerware, HaGeZi, DNSBunker) into DIR/lists/, for ioc
+  research.py ioc --dir DIR --lists DIR [--ended DAY] [--out FILE]
+                                    the spyware screening of what `open` wrote to DIR (tools/research/REPORT.md,
+                                    「間諜軟體初篩」): every name or address a device reached that a list holds, with
+                                    tools/research/indicators.csv added to the spyware, and what is worth an expert's
+                                    look without being on a list. --ended is the inspection's last day: a row whose
+                                    source was published after it says so. Nothing is looked up online
 
 `open` reads the files copied from the analysis host's research/<id>/ and writes the captures and Zeek's rows in the
 clear to --out, with destinations.csv: each destination's connections, bytes up and down, and when they were. The
@@ -57,6 +65,7 @@ folder only where `open` left its mark in it."""
 import argparse
 import base64
 import collections
+import contextlib
 import csv
 import datetime as dt
 import gzip
@@ -464,6 +473,252 @@ def open_baseline(identity, source):
     return check_baseline(body.get("data"), source)
 
 
+INDICATORS = Path(__file__).resolve().parent / "indicators.csv"  # the investigations MVT's index has not got
+LIST_KINDS = ("spyware", "stalkerware", "malware", "cti")  # what `ioc` compares, in this order
+LIST_SOURCES = {
+    "stalkerware": ("AssoEchap stalkerware-indicators", "https://github.com/AssoEchap/stalkerware-indicators"),
+    "malware": ("HaGeZi Threat Intelligence Feeds (mini)", "https://github.com/hagezi/dns-blocklists"),
+    "cti": ("DNSBunker CTI", "https://github.com/DNSBunker/CTI"),
+}
+IOC_FIELDS = ("category", "kind", "how", "indicator", "seen", "name", "published", "source", "url", "lookups",
+              "connections", "first_utc", "last_utc", "after_end")
+IOC_ORDER = ("spyware", "stalkerware", "malware", "cti")  # hits first, by weight; then the signals
+SIGNALS = ("self_signed", "cert_mismatch", "tls_to_address", "address_unusual_port", "steady", "random_name")
+
+
+def analyze_module():
+    """inspect/analyze.py, for its lists and the way it reads them: the screening compares what the automatic report
+    compares, with the same exclusions."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "inspect"))
+    import analyze
+
+    return analyze
+
+
+@contextlib.contextmanager
+def lists_home(home):
+    """analyze.py reads and writes its lists under its HOME: here, the maintainer's folder for them, for a while."""
+    analyze = analyze_module()
+    before, analyze.HOME = analyze.HOME, Path(home)
+    try:
+        yield analyze
+    finally:
+        analyze.HOME = before
+
+
+def list_names(analyze):
+    return [f"{kind}.txt" for kind in LIST_KINDS[1:]] + [f"{analyze.APPS}.csv", f"{analyze.SPYWARE}.csv"]
+
+
+def fetch_lists(home):
+    """The lists `ioc` compares, downloaded as update-lists does on the analysis host, into home/lists/: nothing about
+    the person goes out, only the same requests the host makes every six hours."""
+    with lists_home(home) as analyze:
+        files = {**{f"{kind}.txt": analyze.SOURCES[kind] for kind in LIST_KINDS[1:]},
+                 f"{analyze.APPS}.csv": analyze.APPS_SOURCE, f"{analyze.SPYWARE}.csv": analyze.SPYWARE_INDEX}
+        failed = analyze.update_lists(files)
+    if failed:
+        raise SystemExit(f"research: could not download {', '.join(failed)}; the copies from before, if any, stay")
+    print(f"lists in {home / 'lists'}: {', '.join(sorted(files))}", file=sys.stderr)
+
+
+def read_indicators(path=INDICATORS):
+    """indicators.csv: (name to its sources, address to its sources). Every row says where it was published and when,
+    and an indicator several reports name has each of them."""
+    names, addresses = collections.defaultdict(list), collections.defaultdict(list)
+    analyze = analyze_module()
+    with path.open(encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            source = {k: row[k] for k in ("family", "published", "source", "url", "note")}
+            if row["type"] == "domain" and (name := analyze.clean(row["indicator"])):
+                names[name].append(source)
+            elif row["type"] == "ipv4" and (ip := analyze.address(row["indicator"])):
+                addresses[ip].append(source)
+            else:
+                raise SystemExit(f"research: {path}: not a domain or an address on the internet: {row['indicator']}")
+    return names, addresses
+
+
+def lists_for_ioc(home):
+    """analyze.py's lists from home/lists/, with indicators.csv added to its spyware. Every list must be there: a
+    screening that silently compared fewer would read as one with no hits."""
+    folder = Path(home) / "lists"
+    with lists_home(home) as analyze:
+        wanted = list_names(analyze)
+        missing = [name for name in wanted if not (folder / name).is_file()]
+        if missing:
+            raise SystemExit(f"research: {folder} has no {', '.join(missing)}: run research.py lists --out {home} first")
+        lists = analyze.load_lists()
+    names, addresses = read_indicators()
+    excluded = {analyze.clean(p[0]) for p in analyze.words(analyze.EXCLUDE)} if analyze.EXCLUDE.exists() else set()
+    lists["extra"], lists["extra_addresses"] = {n: s for n, s in names.items() if n not in excluded}, addresses
+    lists["spyware"] = lists["spyware"] | set(lists["extra"])
+    lists["at"] = min(int((folder / name).stat().st_mtime) for name in wanted)
+    return lists
+
+
+def read_opened(folder):
+    """The Zeek rows of every capture `open` wrote to the folder, in time order."""
+    captures = sorted(folder.glob("*.logs.json"))
+    if not captures:
+        raise SystemExit(f"research: {folder} has no Zeek rows: open the inspection into it first")
+    return [json.loads(path.read_bytes()) for path in captures]
+
+
+def screen(captures, lists, ended=None):
+    """The rows of ioc.csv: each list entry or address a device reached (hits), and what is worth an expert's look
+    without being on any list (signals). Nothing is looked up anywhere: only the downloaded lists."""
+    analyze = analyze_module()
+    seen = collections.defaultdict(lambda: {"lookups": 0, "connections": 0, "times": [], "names": set()})
+    signals = collections.defaultdict(lambda: {"lookups": 0, "connections": 0, "times": [], "names": set(), "ports": set()})
+    answered = {}
+    starts = collections.defaultdict(list)  # destination to its connection times, for steady
+    for logs in captures:
+        named = {}
+        for log, field in (("ssl", "server_name"), ("quic", "server_name"), ("http", "host")):
+            for row in logs.get(log, ()):
+                if row.get(field) and row.get("uid"):
+                    named.setdefault(row["uid"], row[field].lower().split(":")[0])
+        for row in sorted(logs.get("dns", ()), key=lambda r: r.get("ts") or 0):
+            query = (row.get("query") or "").lower().rstrip(".")
+            if query and not analyze.system_name(query):
+                entry = seen[("name", query)]
+                entry["lookups"] += 1
+                entry["times"].append(row.get("ts") or 0)
+            for answer in row.get("answers") or ():
+                answered[answer] = query
+        tls = {row["uid"]: row for log in ("ssl", "quic") for row in logs.get(log, ()) if row.get("uid")}
+        for row in logs.get("conn", ()):
+            ip, ts = row.get("id.resp_h") or "", row.get("ts") or 0
+            if not ip or ip in RESOLVERS or analyze.is_local(ip):
+                continue
+            name = named.get(row.get("uid")) or answered.get(ip)
+            for key in ([("name", name)] if name else []) + [("address", ip)]:
+                entry = seen[key]
+                entry["connections"] += 1
+                entry["times"].append(ts)
+                if name:
+                    entry["names"].add(name if key[0] == "address" else ip)
+            starts[name or ip].append(ts)
+            port, proto = row.get("id.resp_p"), row.get("proto")
+            shake = tls.get(row.get("uid"))
+            found = []
+            if shake and "self signed" in (shake.get("validation_status") or ""):
+                found.append("self_signed")
+            if shake and shake.get("sni_matches_cert") is False:
+                found.append("cert_mismatch")
+            if shake and not name:
+                found.append("tls_to_address")
+            if not name and proto == "tcp" and row.get("conn_state") in analyze.TCP_MADE and port not in analyze.USUAL_TCP_PORTS:
+                found.append("address_unusual_port")
+            for kind in found:
+                entry = signals[(kind, name or ip)]
+                entry["connections"] += 1
+                entry["times"].append(ts)
+                entry["ports"].add(f"{proto}/{port}")
+                if name:
+                    entry["names"].add(ip)
+    for destination, times in starts.items():
+        if any(destination == s or destination.endswith("." + s) for s in analyze.TIMER_SERVICES):
+            continue
+        if (interval := analyze.steady(sorted(times))) is not None:
+            entry = signals[("steady", destination)]
+            entry["connections"], entry["times"] = len(times), times
+            entry["ports"].add(f"every {round(interval)} s")
+    for how, value in list(seen):
+        if how == "name" and analyze.random_looking(value):
+            entry, source = signals[("random_name", value)], seen[(how, value)]
+            entry["lookups"], entry["connections"], entry["times"] = source["lookups"], source["connections"], source["times"]
+    return hit_rows(seen, lists, ended) + signal_rows(signals)
+
+
+def hit_rows(seen, lists, ended):
+    analyze = analyze_module()
+    hits = {}
+    for (how, value), entry in seen.items():
+        for kind in LIST_KINDS:
+            sources = []
+            if how == "name":
+                indicator = analyze.entry_of(value, lists.get(kind, ()))
+                if indicator is None:
+                    continue
+                if kind == "spyware":
+                    sources = [{"family": lists["names"]["spyware"][indicator], "published": "", "source":
+                                "MVT mvt-indicators: " + lists["names"]["spyware"][indicator], "url": analyze.SPYWARE_INDEX}] \
+                        if indicator in lists["names"]["spyware"] else []
+                    sources += lists["extra"].get(indicator, [])
+                elif kind == "stalkerware":
+                    app = analyze.app_of(value, lists["names"]["stalkerware"])
+                    sources = [{"family": app or "", "published": "", "source": LIST_SOURCES[kind][0], "url": LIST_SOURCES[kind][1]}]
+            else:
+                indicator = value
+                if kind == "spyware":
+                    if value in lists["addresses"]["spyware"]:
+                        campaign = lists["addresses"]["spyware"][value] or ""
+                        sources.append({"family": campaign, "published": "", "source": "MVT mvt-indicators: " + campaign,
+                                        "url": analyze.SPYWARE_INDEX})
+                    sources += lists["extra_addresses"].get(value, [])
+                    if not sources:
+                        continue
+                elif kind == "stalkerware" and value in lists["addresses"]["stalkerware"]:
+                    sources = [{"family": lists["addresses"]["stalkerware"][value] or "", "published": "",
+                                "source": LIST_SOURCES[kind][0], "url": LIST_SOURCES[kind][1]}]
+                else:
+                    continue
+            if kind in ("malware", "cti"):
+                sources = [{"family": "", "published": "", "source": LIST_SOURCES[kind][0], "url": LIST_SOURCES[kind][1]}]
+            key = (kind, how, indicator)
+            row = hits.setdefault(key, {"seen": set(), "lookups": 0, "connections": 0, "times": [], "sources": []})
+            row["seen"].add(value)
+            row["seen"] |= entry["names"]
+            row["lookups"] += entry["lookups"]
+            row["connections"] += entry["connections"]
+            row["times"] += entry["times"]
+            row["sources"] += [s for s in sources if s not in row["sources"]]
+    rows = []
+    for (kind, how, indicator), row in hits.items():
+        published = sorted(s["published"] for s in row["sources"] if s.get("published"))
+        times = [t for t in row["times"] if t]
+        rows.append({"category": "hit", "kind": kind, "how": how, "indicator": indicator,
+                     "seen": " ".join(sorted(row["seen"])),
+                     "name": " | ".join(sorted({s["family"] for s in row["sources"] if s.get("family")})),
+                     "published": published[0] if published else "",
+                     "source": " | ".join(s["source"] for s in row["sources"]),
+                     "url": " ".join(dict.fromkeys(s["url"] for s in row["sources"] if s.get("url"))),
+                     "lookups": row["lookups"], "connections": row["connections"],
+                     "first_utc": stamp(min(times)) if times else "", "last_utc": stamp(max(times)) if times else "",
+                     # published after the inspection ended: found when the lists were compared again, before deletion
+                     "after_end": "" if not (published and ended) else "yes" if published[0] > ended else "no"})
+    rows.sort(key=lambda r: (IOC_ORDER.index(r["kind"]), r["how"] != "name", -r["connections"], r["indicator"]))
+    return rows
+
+
+def signal_rows(signals):
+    rows = []
+    for (kind, destination), entry in signals.items():
+        times = [t for t in entry["times"] if t]
+        rows.append({"category": "signal", "kind": kind, "how": "", "indicator": destination,
+                     "seen": " ".join(sorted(entry["names"] | entry.get("ports", set()))), "name": "", "published": "",
+                     "source": "", "url": "", "lookups": entry["lookups"], "connections": entry["connections"],
+                     "first_utc": stamp(min(times)) if times else "", "last_utc": stamp(max(times)) if times else "",
+                     "after_end": ""})
+    rows.sort(key=lambda r: (SIGNALS.index(r["kind"]), -r["connections"], r["indicator"]))
+    return rows
+
+
+def write_ioc(folder, home, ended, out):
+    lists = lists_for_ioc(home)
+    rows = screen(read_opened(folder), lists, ended)
+    w = csv.DictWriter(out, fieldnames=IOC_FIELDS)
+    w.writeheader()
+    w.writerows(rows)
+    hits = collections.Counter(r["kind"] for r in rows if r["category"] == "hit")
+    marks = collections.Counter(r["kind"] for r in rows if r["category"] == "signal")
+    print(f"lists from {stamp(lists['at'])} UTC; hits: " + (", ".join(f"{k} {hits[k]}" for k in LIST_KINDS if hits[k]) or "none")
+          + "; signals: " + (", ".join(f"{k} {marks[k]}" for k in SIGNALS if marks[k]) or "none"), file=sys.stderr)
+    return rows
+
+
 def report_problems(report):
     """What keeps a research report from being drawn, as web/src/research-report.ts reads it: none for one that is."""
     problems = []
@@ -589,6 +844,14 @@ def hours(value):
     return n
 
 
+def day(value):
+    """--ended: the day the inspection ended, as the portal shows it."""
+    try:
+        return dt.date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise argparse.ArgumentTypeError("a day: YYYY-MM-DD") from None
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -618,6 +881,13 @@ def main():
     bm.add_argument("--to", required=True, nargs="+")
     bm.add_argument("--hours", type=hours)
     bm.add_argument("--out", type=Path)
+    ls = sub.add_parser("lists")
+    ls.add_argument("--out", required=True, type=Path)
+    ic = sub.add_parser("ioc")
+    ic.add_argument("--dir", required=True, type=Path)
+    ic.add_argument("--lists", required=True, type=Path)
+    ic.add_argument("--ended", type=day)
+    ic.add_argument("--out", type=Path)
     bo = bl.add_parser("open")
     bo.add_argument("--key", required=True)
     bo.add_argument("--in", dest="source", required=True, type=Path)
@@ -663,6 +933,16 @@ def main():
         summary = open_baseline(read_key(args.key), args.source)
         args.out.write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n")
         print(f"opened a comparison summary: {len(summary['sites'])} sites, {summary['hours']} hours", file=sys.stderr)
+    elif args.cmd == "lists":
+        outside_repo(args.out, "the lists")
+        fetch_lists(args.out)
+    elif args.cmd == "ioc":
+        if args.out:
+            outside_repo(args.out, "the screening")
+            with args.out.open("w", newline="") as f:
+                write_ioc(args.dir, args.lists, args.ended, f)
+        else:
+            write_ioc(args.dir, args.lists, args.ended, sys.stdout)
     elif args.cmd == "table":
         print(f"destinations {len(write_table(args.dir))}", file=sys.stderr)
     else:

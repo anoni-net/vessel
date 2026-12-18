@@ -8,6 +8,7 @@ import io
 import subprocess
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -22,7 +23,7 @@ import analyze
 import research
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
-from test_inspect import T0, Base, age_keypair, ip, logs, needs_age, nflog, old_age, pcap, segment
+from test_inspect import T0, Base, age_keypair, dns, ip, logs, needs_age, nflog, old_age, pcap, segment
 
 UNTIL = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 7 * 86400))
 SECRET = "secret-site.example"
@@ -723,6 +724,125 @@ class Diff(unittest.TestCase):
                            ("example.co.jp", "example.co.jp"), ("a.example.io", "example.io"), ("localhost", "localhost"),
                            ("2001:db8::1", "2001:db8::1"), ("192.0.2.1", "192.0.2.1"), ("Example.COM.", "example.com")]:
             self.assertEqual(research.site_of(name), site)
+
+
+class Screening(Base):
+    """`ioc`: the spyware screening of an opened inspection, from lists downloaded beforehand and indicators.csv."""
+
+    def setUp(self):
+        super().setUp()
+        lists = analyze.HOME / "lists"
+        lists.mkdir(exist_ok=True)
+        (lists / "stalkerware.txt").write_text("spy.example\n")
+        (lists / "malware.txt").write_text("; RPZ\nbad.example CNAME .\n")
+        (lists / "cti.txt").write_text("# CTI\nphish.example\n")
+        (lists / "stalkerware-apps.csv").write_text("type,indicator,app\ndomain,spy.example,SpyApp\n")
+        (lists / "spyware.csv").write_text("type,indicator,app\ndomain,c2.mercenary.example,Campaign A\n"
+                                           "ipv4,203.0.113.66,Campaign A\n")
+        self.opened = analyze.HOME / "opened"
+        self.opened.mkdir()
+
+    def screen(self, ended=None, **kw):
+        (self.opened / "a.logs.json").write_text(json.dumps(logs(**kw)))
+        with redirect_stderr(io.StringIO()):
+            rows = research.write_ioc(self.opened, analyze.HOME, ended, io.StringIO())
+        return {(r["category"], r["kind"], r["indicator"]): r for r in rows}
+
+    def test_every_indicator_says_where_it_was_published(self):
+        names, addresses = research.read_indicators()
+        self.assertGreater(len(names) + len(addresses), 100)
+        for sources in [*names.values(), *addresses.values()]:
+            for source in sources:
+                self.assertRegex(source["published"], r"^\d{4}-\d\d-\d\d$")
+                self.assertTrue(source["family"] and source["source"])
+                self.assertRegex(source["url"], r"^https://")
+        # a public resolver or a shared host is not an indicator, whatever a report lists
+        self.assertNotIn("223.5.5.5", addresses)
+        self.assertFalse(any(analyze.is_local(ip) for ip in addresses))
+
+    def test_a_name_from_indicators_csv_names_its_report(self):
+        rows = self.screen(ended="2026-12-01", dns=[{"ts": T0, "id.orig_h": "10.8.1.3", "query": "www.weetogether.top",
+                                                     "answers": ["198.51.100.9"]}],
+                           conn=[{"ts": T0 + 1, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "198.51.100.9",
+                                  "id.resp_p": 443, "proto": "tcp", "conn_state": "SF"}])
+        hit = rows[("hit", "spyware", "www.weetogether.top")]
+        self.assertEqual((hit["name"], hit["published"], hit["after_end"]), ("MOONSHINE", "2025-04-09", "no"))
+        self.assertIn("NCSC UK", hit["source"])
+        self.assertEqual((hit["lookups"], hit["connections"]), (1, 1))
+        self.assertIn("198.51.100.9", hit["seen"])
+
+    def test_a_report_published_after_the_inspection_is_marked(self):
+        rows = self.screen(ended="2025-01-01", dns=[dns("vsa.ahamar.com")])
+        self.assertEqual(rows[("hit", "spyware", "vsa.ahamar.com")]["after_end"], "yes")
+        self.assertEqual(self.screen(dns=[dns("vsa.ahamar.com")])[("hit", "spyware", "vsa.ahamar.com")]["after_end"], "")
+
+    def test_an_address_alone_is_a_hit_of_its_investigation(self):
+        rows = self.screen(conn=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "203.0.113.66",
+                                  "id.resp_p": 443, "proto": "tcp", "conn_state": "SF"}])
+        hit = rows[("hit", "spyware", "203.0.113.66")]
+        self.assertEqual((hit["how"], hit["name"], hit["source"]), ("address", "Campaign A", "MVT mvt-indicators: Campaign A"))
+
+    def test_each_list_its_own_row(self):
+        rows = self.screen(dns=[dns("api.spy.example"), dns("x.bad.example"), dns("phish.example"),
+                                dns("c2.mercenary.example"), dns("example.org")])
+        self.assertEqual(rows[("hit", "stalkerware", "spy.example")]["name"], "SpyApp")
+        self.assertEqual(rows[("hit", "spyware", "c2.mercenary.example")]["name"], "Campaign A")
+        self.assertIn(("hit", "malware", "bad.example"), rows)
+        self.assertIn(("hit", "cti", "phish.example"), rows)
+        self.assertFalse(any(k[2] == "example.org" for k in rows))
+
+    def test_exclude_txt_is_left_out_as_on_the_host(self):
+        analyze.EXCLUDE.write_text("www.weetogether.top\n")
+        self.assertNotIn(("hit", "spyware", "www.weetogether.top"), self.screen(dns=[dns("www.weetogether.top")]))
+
+    def test_what_is_worth_an_experts_look(self):
+        conn = [{"ts": T0, "uid": "S1", "id.orig_h": "10.8.1.3", "id.resp_h": "198.51.100.1", "id.resp_p": 443,
+                 "proto": "tcp", "conn_state": "SF"},
+                {"ts": T0, "uid": "S2", "id.orig_h": "10.8.1.3", "id.resp_h": "198.51.100.2", "id.resp_p": 443,
+                 "proto": "tcp", "conn_state": "SF"}]
+        conn += [{"ts": T0 + 600 * i, "uid": f"T{i}", "id.orig_h": "10.8.1.3", "id.resp_h": "198.51.100.3",
+                  "id.resp_p": 5555, "proto": "tcp", "conn_state": "SF"} for i in range(10)]
+        rows = self.screen(conn=conn, ssl=[{"ts": T0, "uid": "S1", "validation_status": "self signed certificate"},
+                                           {"ts": T0, "uid": "S2", "server_name": "cdn.example", "sni_matches_cert": False}])
+        self.assertIn(("signal", "self_signed", "198.51.100.1"), rows)
+        self.assertIn(("signal", "tls_to_address", "198.51.100.1"), rows)
+        self.assertIn(("signal", "cert_mismatch", "cdn.example"), rows)
+        self.assertNotIn(("signal", "tls_to_address", "198.51.100.2"), rows)
+        self.assertEqual(rows[("signal", "address_unusual_port", "198.51.100.3")]["seen"], "tcp/5555")
+        self.assertEqual(rows[("signal", "steady", "198.51.100.3")]["seen"], "every 600 s")
+        self.assertFalse(any(k[0] == "hit" for k in rows))
+
+    def test_the_resolver_and_the_local_network_are_not_destinations(self):
+        rows = self.screen(conn=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "10.8.1.1", "id.resp_p": 9999,
+                                  "proto": "tcp", "conn_state": "SF"}])
+        self.assertEqual(rows, {})
+
+    def test_a_missing_list_is_refused_not_read_as_no_hits(self):
+        (analyze.HOME / "lists" / "cti.txt").unlink()
+        with self.assertRaises(SystemExit) as caught:
+            self.screen(dns=[dns("vsa.ahamar.com")])
+        self.assertIn("cti.txt", str(caught.exception))
+
+    def test_the_lists_home_is_given_back(self):
+        before, other = analyze.HOME, analyze.HOME / "elsewhere"
+        shutil.copytree(analyze.HOME / "lists", other / "lists")
+        (self.opened / "a.logs.json").write_text(json.dumps(logs(dns=[dns("api.spy.example")])))
+        with redirect_stderr(io.StringIO()):
+            rows = research.write_ioc(self.opened, other, None, io.StringIO())
+        self.assertEqual(analyze.HOME, before)
+        self.assertEqual([r["indicator"] for r in rows], ["spy.example"])
+
+    def test_a_folder_not_opened_is_refused(self):
+        with self.assertRaises(SystemExit):
+            research.write_ioc(analyze.HOME / "lists", analyze.HOME, None, io.StringIO())
+
+    def test_the_screening_stays_out_of_the_repository(self):
+        (self.opened / "a.logs.json").write_text(json.dumps(logs(dns=[dns("vsa.ahamar.com")])))
+        inside = Path(__file__).resolve().parents[2] / "ioc.csv"
+        with self.assertRaises(SystemExit) as caught:
+            run("ioc", "--dir", str(self.opened), "--lists", str(analyze.HOME), "--out", str(inside))
+        self.assertIn("outside any repository", str(caught.exception))
+        self.assertFalse(inside.exists())
 
 
 class Baseline(unittest.TestCase):
