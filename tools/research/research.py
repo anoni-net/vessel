@@ -10,6 +10,10 @@
   research.py seal --to KEY --in FILE [--out FILE]
                                     check it, then seal it to the key the person's browser made (`python -m app.admin
                                     research key <id>` on the portal host), for `research deliver <id>`
+  research.py findings --dir DIR [--lists DIR] [--out FILE]
+                                    the checks an ordinary inspection makes (analyze.py's lists, lookups around
+                                    Vessel, steady timers), made again over what `open` wrote, for the report's
+                                    checklist: into DIR/findings.json, or --out for a folder `open` did not write
   research.py done --dir DIR [--also FILE ...]
                                     delete what `open` wrote to DIR, and the files given (the report and its drafts),
                                     once the research report is on the person's page
@@ -812,15 +816,66 @@ def read_report(path):
 
 def seal_report(report, public_key):
     """The report sealed as the analysis host seals an inspection's (inspect/analyze.py, sealed_output), as research."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "inspect"))
-    import analyze
-
+    analyze = analyze_module()
     try:
         return analyze.sealed_output("research", report, public_key.strip())
     except analyze.AgeError as e:
         raise SystemExit(f"research: {e}") from e
     except ValueError as e:
         raise SystemExit(f"research: not a key the inspection made: {e}") from e
+
+
+FINDINGS = "findings.json"  # what `findings` writes into a folder `open` wrote, for `done` to delete with it
+FINDINGS_NODE = "research"  # the name the checks are kept under, in a folder of their own that goes when they are done
+
+
+def analyze_module():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "inspect"))
+    import analyze
+
+    return analyze
+
+
+def findings(folder, lists_dir=None):
+    """The checks an ordinary inspection makes, made again over what `open` wrote to the folder, for a research
+    report's checklist: inspect/analyze.py's own code, run on this computer, so that the lists, the names it gives a
+    connection and what counts as a lookup around Vessel are the analysis host's. The lists are downloaded into
+    lists_dir where it lacks them, else into a folder that goes once the checks are done; their date is in each
+    report (lists_at). Returns analyze.py's report for each device in the folder."""
+    import tempfile
+
+    analyze = analyze_module()
+    names = sorted(path.name.removesuffix(".logs.json") for path in folder.glob("*.logs.json"))
+    if not names:
+        raise SystemExit(f"research: {folder} has no *.logs.json: open the research data into it first")
+    before = analyze.HOME
+    with tempfile.TemporaryDirectory() as home:
+        try:
+            analyze.HOME = Path(home)
+            if lists_dir is not None:
+                lists_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+                (analyze.HOME / "lists").symlink_to(lists_dir.resolve(), target_is_directory=True)
+            # as fresh as the analysis host's, which downloads them every day
+            at = analyze.lists_at()
+            if at is None or at < dt.datetime.now(dt.UTC).timestamp() - 86400:
+                failed = analyze.update_lists()
+                if analyze.lists_at() is None:
+                    raise SystemExit(f"research: lists not downloaded: {', '.join(failed)}")
+            lists = analyze.load_lists()
+            # in the order they were captured, as the analysis host took them: the lookups and timers carry over
+            for name in names:
+                logs = json.loads((folder / f"{name}.logs.json").read_bytes())
+                logs = {log: logs.get(log) or [] for log in analyze.LOGS}
+                capture = folder / f"{name}.pcap"
+                if capture.is_file():
+                    flows, totals, blocked = analyze.flow_bytes(capture), analyze.traffic(capture), analyze.blocked_answers(capture)
+                else:
+                    flows, totals, blocked = {}, {}, set()
+                analyze.merge(FINDINGS_NODE, totals, {**logs, "blocked": blocked, "flows": flows}, lists)
+            states = sorted((analyze.HOME / "state" / FINDINGS_NODE).glob("*.json"))
+            return [analyze.report(FINDINGS_NODE, path.stem) for path in states]
+        finally:
+            analyze.HOME = before
 
 
 def done(folder, also):
@@ -861,6 +916,10 @@ def main():
     o.add_argument("--in", dest="source", required=True, type=Path)
     o.add_argument("--out", required=True, type=Path)
     sub.add_parser("table").add_argument("--dir", required=True, type=Path)
+    fi = sub.add_parser("findings")
+    fi.add_argument("--dir", required=True, type=Path)
+    fi.add_argument("--lists", type=Path)
+    fi.add_argument("--out", type=Path)
     sub.add_parser("check").add_argument("--in", dest="source", required=True, type=Path)
     se = sub.add_parser("seal")
     se.add_argument("--to", required=True)
@@ -945,6 +1004,22 @@ def main():
             write_ioc(args.dir, args.lists, args.ended, sys.stdout)
     elif args.cmd == "table":
         print(f"destinations {len(write_table(args.dir))}", file=sys.stderr)
+    elif args.cmd == "findings":
+        # what the person's device did: next to the opened data, for `done` to delete with it, or where --out says,
+        # outside any repository. Never a mark on a folder `open` did not write, which `done` would then delete
+        out = args.out
+        if out is None:
+            if not (args.dir / OPENED_MARK).is_file():
+                raise SystemExit(f"research: {args.dir} has no {OPENED_MARK}: name a file with --out, outside any repository")
+            out = args.dir / FINDINGS
+        outside_repo(out, "the findings")
+        if args.lists is not None:
+            outside_repo(args.lists, "the lists")
+        reports = findings(args.dir, args.lists)
+        out.write_text(json.dumps(reports, indent=1, ensure_ascii=False) + "\n")
+        print(f"devices {len(reports)}; " + "; ".join(
+            f"{r['address']}: " + ", ".join(f"{c['id']} {c['count']}" for c in r.get("checks", [])) for r in reports)
+            + f"; written to {out}", file=sys.stderr)
     else:
         outside_repo(args.out, "what the key opens")
         open_dir(read_key(args.key), args.source, args.out)
