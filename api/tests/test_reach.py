@@ -2,7 +2,7 @@ import datetime as dt
 
 from conftest import needs_db
 
-from app import jobs
+from app import admin, jobs
 
 pytestmark = needs_db
 
@@ -123,3 +123,69 @@ def test_the_status_page_shows_the_last_day_of_the_sites_with_trouble(client, db
     assert h["sites"]["mvdis"]["tw"][23] == "ok"
     # a closed region is left out
     assert set(h["sites"]["mvdis"]) == {"jp", "tw"}
+
+
+def daily_rows(db):
+    return db.execute("SELECT day, region_id, site, ok, challenge, blocked FROM reach_daily "
+                      "ORDER BY day, region_id, site").fetchall()
+
+
+def test_each_new_check_is_counted_once_by_its_utc_day(db, node):
+    regions(db)
+    node.reach_result = CHECK
+    jobs.poll_reach(db)
+    # the same check read again is not counted again
+    db.execute("UPDATE reach SET fetched_at = now() - interval '31 minutes'")
+    jobs.poll_reach(db)
+    first = (NOW - dt.timedelta(hours=1)).date()
+    assert [r for r in daily_rows(db) if r[1] == "jp"] == [
+        (first, "jp", "bot", 0, 1, 0), (first, "jp", "mvdis", 0, 0, 1), (first, "jp", "signal", 1, 0, 0)]
+    db.execute("UPDATE reach SET fetched_at = now() - interval '31 minutes'")
+    node.reach_result = {"checked_at": LATER, "sites": {"mvdis": "ok", "signal": "ok"}}
+    jobs.poll_reach(db)
+    counts = {}
+    for _, region, site, ok, challenge, blocked in daily_rows(db):
+        if region == "jp":
+            prev = counts.get(site, (0, 0, 0))
+            counts[site] = (prev[0] + ok, prev[1] + challenge, prev[2] + blocked)
+    # the two checks may fall on two days when the hour straddles midnight UTC; summed they are the same
+    assert counts == {"bot": (0, 1, 0), "mvdis": (1, 0, 1), "signal": (2, 0, 0)}
+    if NOW.date() == first:
+        assert (first, "jp", "mvdis", 1, 0, 1) in daily_rows(db)
+
+
+def test_a_check_older_than_the_history_is_not_counted_again_and_again(db, node):
+    regions(db)
+    node.reach_result = {"checked_at": (NOW - dt.timedelta(hours=50)).isoformat(), "sites": {"mvdis": "blocked"}}
+    for _ in range(3):
+        db.execute("UPDATE reach SET fetched_at = now() - interval '31 minutes'")
+        jobs.poll_reach(db)
+    # a node whose timer stopped days ago still shows its last check on the status page, but adds nothing to the days
+    assert len(rows(db)) == 2 and daily_rows(db) == [] and history_rows(db) == []
+
+
+def test_days_are_kept_for_400_days(db, node):
+    regions(db)
+    db.execute("INSERT INTO reach_daily (day, region_id, site, blocked) VALUES "
+               "(current_date - 401, 'jp', 'mvdis', 24), (current_date - 399, 'jp', 'mvdis', 24)")
+    jobs.poll_reach(db)
+    assert [r[0] for r in daily_rows(db)] == [db.execute("SELECT current_date - 399").fetchone()[0]]
+
+
+def test_reach_prints_the_sites_a_node_could_not_always_open(db, capsys):
+    regions(db)
+    db.execute("INSERT INTO reach_daily (day, region_id, site, ok, challenge, blocked) VALUES "
+               "(current_date - 2, 'jp', 'mvdis', 0, 0, 24), (current_date - 1, 'jp', 'mvdis', 20, 0, 3), "
+               "(current_date - 2, 'jp', 'bot', 12, 12, 0), (current_date - 1, 'jp', 'signal', 23, 0, 0), "
+               "(current_date - 1, 'tw', 'signal', 24, 0, 0), (current_date - 40, 'tw', 'mvdis', 0, 0, 24)")
+    admin.reach(db, 30, csv=False)
+    lines = [line.split() for line in capsys.readouterr().out.splitlines()]
+    # jp checked its sites 23 times on the day before today: a short day
+    assert ["jp", "2", "1"] in lines and ["tw", "1", "0"] in lines
+    sites = [line for line in lines if len(line) == 6 and line[0] in ("jp", "tw")]
+    # signal was always open; tw's mvdis is older than 30 days
+    assert sites == [["jp", "mvdis", "2", "47", "0", "27"], ["jp", "bot", "1", "24", "12", "0"]]
+    admin.reach(db, 30, csv=True)
+    out = capsys.readouterr().out.splitlines()
+    day = db.execute("SELECT current_date - 1").fetchone()[0].isoformat()
+    assert out[0] == "day,region,site,ok,challenge,blocked" and f"{day},jp,mvdis,20,0,3" in out and len(out) == 6
