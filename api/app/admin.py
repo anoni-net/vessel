@@ -18,6 +18,10 @@
   python -m app.admin probes [--days N] [--csv]                what reached each node's port from addresses that are
                                                                not a device's, per day (default 14 days), counts
                                                                only; --csv prints every hour, for a report
+  python -m app.admin reach [--days N] [--csv]                 how each node's hourly check of common sites came out
+                                                               (reach_daily), the sites a node could not always
+                                                               open over the last N days (default 30); --csv prints
+                                                               every site per day, for a report
   python -m app.admin probe-controls [list]                    hosts without Vessel that count the same next to a
                                                                region's node (toomore/anoni-net-ws#487)
   python -m app.admin probe-controls set REGION --host HOST [--jump USER@HOST]
@@ -149,6 +153,9 @@ def main(argv: list[str] | None = None) -> None:
     pb = sub.add_parser("probes")
     pb.add_argument("--days", type=int, default=14)
     pb.add_argument("--csv", action="store_true")
+    rc = sub.add_parser("reach")
+    rc.add_argument("--days", type=int, default=30)
+    rc.add_argument("--csv", action="store_true")
     pc = sub.add_parser("probe-controls").add_subparsers(dest="action")
     pc.add_parser("list")
     pcs = pc.add_parser("set")
@@ -317,6 +324,8 @@ def main(argv: list[str] | None = None) -> None:
             print(json.dumps(daily(conn), ensure_ascii=False))
         elif args.cmd == "probes":
             probes(conn, args.days, args.csv)
+        elif args.cmd == "reach":
+            reach(conn, args.days, args.csv)
         elif args.cmd == "probe-controls":
             probe_controls(conn, args)
         elif args.cmd == "notices":
@@ -1003,6 +1012,41 @@ def probes(conn: psycopg.Connection, days: int, csv: bool) -> None:
             "-" if v is None else int(v) for v in values)
         print(f"  {day.isoformat():10}  {region:6}  {hours:5}  {packets:>9}  {shakes:>9}  {shakes_china:>7}  {sources:>7}  {china:>6}  {dropped:>7}"
               f"  {tcp:>7}  {tcp_china:>7}  {control:>7}  {control_china:>7}")
+
+
+def reach(conn: psycopg.Connection, days: int, csv: bool) -> None:
+    """How each node's hourly check of common sites came out (reach_daily), per UTC day, region and site: how many
+    checks were ok, a challenge or blocked. Without csv, the sites a node could not always open over the last N days,
+    with each region's checks first: a node checks every hour, so fewer than 24 a day are checks it missed or the
+    worker could not read. With csv, every site per day, for a report. Sites and results only."""
+    if csv:
+        print("day,region,site,ok,challenge,blocked")
+        for day, region, site, ok, challenge, blocked in conn.execute(
+            "SELECT day, region_id, site, ok, challenge, blocked FROM reach_daily "
+            "WHERE day > current_date - %s ORDER BY 1, 2, 3",
+            (days,),
+        ):
+            print(f"{day.isoformat()},{region},{site},{ok},{challenge},{blocked}")
+        return
+    print(f"checks per region, UTC, last {days} days (a node checks every site every hour; a day before today with "
+          "fewer than 24 checks had hours the node missed or the worker could not read):")
+    print(f"  {'region':6}  {'days':>4}  {'short':>5}")
+    for region, n_days, short in conn.execute(
+        "SELECT region_id, count(*), count(*) FILTER (WHERE day < current_date AND checks < 24) FROM "
+        "(SELECT region_id, day, max(ok + challenge + blocked) AS checks FROM reach_daily "
+        "WHERE day > current_date - %s GROUP BY 1, 2) d GROUP BY 1 ORDER BY 1",
+        (days,),
+    ):
+        print(f"  {region:6}  {n_days:4}  {short:5}")
+    print("sites a node could not always open (checks that were a challenge or blocked, of all its checks):")
+    print(f"  {'region':6}  {'site':12}  {'days':>4}  {'checks':>6}  {'challenge':>9}  {'blocked':>7}")
+    for region, site, n_days, checks, challenge, blocked in conn.execute(
+        "SELECT region_id, site, count(*), sum(ok + challenge + blocked), sum(challenge), sum(blocked) "
+        "FROM reach_daily WHERE day > current_date - %s GROUP BY 1, 2 "
+        "HAVING sum(challenge + blocked) > 0 ORDER BY 1, sum(blocked) DESC, sum(challenge) DESC, 2",
+        (days,),
+    ):
+        print(f"  {region:6}  {site:12}  {n_days:4}  {checks:6}  {challenge:9}  {blocked:7}")
 
 
 def probe_controls(conn: psycopg.Connection, args: argparse.Namespace) -> None:
