@@ -38,6 +38,11 @@ async function backend(page: Page, inspection: object, opts: {
       if (opts.renewed) current = opts.renewed;
       return json({ code: "NEWCODEABCDEFGHJ", url: URL_NEW, minutes: 30 });
     }
+    if (path.endsWith("/inspection/earlier")) {
+      sent.push({ method: "FORGET", body: null });
+      current = { ...current, research_earlier_until: null };
+      return json({ ok: true });
+    }
     if (path.endsWith("/inspection")) {
       if (req.method() !== "GET") {
         sent.push({ method: req.method(), body: req.postData() ? req.postDataJSON() : null });
@@ -1529,7 +1534,7 @@ test.describe("on a wide screen", () => {
 });
 
 // research inspections (toomore/anoni-net-ws#559)
-const RESEARCH = { ...BASE, research_open: true, research_consent_version: "2026-12-13r", research_report_days: 30, research_account_days: 14 };
+const RESEARCH = { ...BASE, research_open: true, research_consent_version: "2026-12-19r", research_report_days: 30, research_account_days: 14 };
 
 test("research is not offered while it is closed", async ({ page }) => {
   await backend(page, { ...BASE, status: "none", research_open: false });
@@ -1561,7 +1566,7 @@ test("research is a choice of its own, with what is kept and who reads it, and i
   await page.getByRole("button", { name: "同意並開始" }).click();
   await expect(page.getByTestId("inspect-url")).toHaveAttribute("href", URL_);
   const body = sent[0].body as { consent_version: string; research?: boolean };
-  expect(body.consent_version).toBe("2026-12-13r");
+  expect(body.consent_version).toBe("2026-12-19r");
   expect(body.research).toBe(true);
   await expect(page.getByTestId("inspect-research-note")).toBeVisible();
 });
@@ -1618,6 +1623,107 @@ test("an ended research inspection says where the research report will be, and d
   await page.getByRole("button", { name: "現在刪除報告" }).click();
   await expect.poll(() => sent.some((x) => x.method === "DELETE")).toBe(true);
   expect(asked).toContain("研究檢測保存的資料與研究報告也會一起刪除");
+});
+
+test("asking for another inspection is a choice of its own, under the research consent", async ({ page }) => {
+  const sent = await backend(page, { ...RESEARCH, status: "none", research_baseline_days: 90 },
+    { after: { ...RESEARCH, status: "confirming", research: true, research_again: true, research_baseline_days: 90 } });
+  await goto(page);
+  // only a research inspection asks it
+  await expect(page.getByTestId("inspect-research-again")).toHaveCount(0);
+  await page.getByTestId("inspect-kind-research").check();
+  const again = page.getByTestId("inspect-research-again");
+  await expect(again).not.toBeChecked();
+  // what is kept, and for how long, beside the box itself
+  const label = page.locator("label").filter({ has: again });
+  await expect(label).toContainText("90 天");
+  await expect(label).toContainText("不含封包");
+  await again.check();
+  await page.getByTestId("inspect-agree").check();
+  await page.getByRole("button", { name: "同意並開始" }).click();
+  await expect(page.getByTestId("inspect-url")).toBeVisible();
+  const body = sent[0].body as { research?: boolean; research_again?: boolean };
+  expect(body.research).toBe(true);
+  expect(body.research_again).toBe(true);
+  await expect(page.getByTestId("inspect-research-note")).toContainText("另存比較用的摘要，保存 90 天");
+});
+
+test("reading by the maintainers alone is a choice of its own, under the research consent", async ({ page }) => {
+  const sent = await backend(page, { ...RESEARCH, status: "none" },
+    { after: { ...RESEARCH, status: "confirming", research: true, research_no_claude: true } });
+  await goto(page);
+  // only a research inspection asks it
+  await expect(page.getByTestId("inspect-research-no-claude")).toHaveCount(0);
+  await page.getByTestId("inspect-kind-research").check();
+  const alone = page.getByTestId("inspect-research-no-claude");
+  await expect(alone).not.toBeChecked();
+  // what it means, beside the box itself
+  await expect(page.locator("label").filter({ has: alone })).toContainText("不會送到 Anthropic 的 API");
+  await expect(page.getByTestId("inspect-research")).toContainText("勾選「不要經 Claude 判讀」的話");
+  await alone.check();
+  await page.getByTestId("inspect-agree").check();
+  await page.getByRole("button", { name: "同意並開始" }).click();
+  await expect(page.getByTestId("inspect-url")).toBeVisible();
+  const body = sent[0].body as { research?: boolean; research_no_claude?: boolean; research_again?: boolean };
+  expect(body.research).toBe(true);
+  expect(body.research_no_claude).toBe(true);
+  expect(body.research_again).toBeUndefined();
+  await expect(page.getByTestId("inspect-research-note")).toContainText("你選了不要經 Claude 判讀");
+});
+
+test("not asking for another inspection sends nothing of it", async ({ page }) => {
+  const sent = await backend(page, { ...RESEARCH, status: "none" }, { after: { ...RESEARCH, status: "confirming", research: true } });
+  await goto(page);
+  await page.getByTestId("inspect-kind-research").check();
+  await page.getByTestId("inspect-agree").check();
+  await page.getByRole("button", { name: "同意並開始" }).click();
+  await expect(page.getByTestId("inspect-url")).toBeVisible();
+  expect((sent[0].body as { research_again?: boolean }).research_again).toBeUndefined();
+  expect((sent[0].body as { research_no_claude?: boolean }).research_no_claude).toBeUndefined();
+  await expect(page.getByTestId("inspect-research-note")).not.toContainText("比較用的摘要");
+  await expect(page.getByTestId("inspect-research-note")).not.toContainText("Claude");
+});
+
+test("a summary kept from the last research inspection says until when, and is deleted on its own", async ({ page }) => {
+  const kept = new Date(Date.now() + 60 * 86400_000).toISOString().slice(0, 10);
+  const sent = await backend(page, { ...RESEARCH, status: "none", research_earlier_until: kept });
+  await goto(page);
+  const note = page.getByTestId("inspect-earlier");
+  await expect(note).toContainText("比較摘要保存到");
+  let asked = "";
+  page.once("dialog", (d) => { asked = d.message(); void d.accept(); });
+  await note.getByTestId("inspect-earlier-delete").click();
+  await expect.poll(() => sent.some((x) => x.method === "FORGET")).toBe(true);
+  expect(asked).toContain("無法復原");
+  await expect(page.getByTestId("inspect-earlier")).toHaveCount(0);
+  // the inspection itself is untouched
+  expect(sent.some((x) => x.method === "DELETE")).toBe(false);
+});
+
+test("a summary not deleted when asked stays", async ({ page }) => {
+  const kept = new Date(Date.now() + 60 * 86400_000).toISOString().slice(0, 10);
+  const sent = await backend(page, { ...RESEARCH, status: "none", research_earlier_until: kept });
+  await goto(page);
+  page.once("dialog", (d) => void d.dismiss());
+  await page.getByTestId("inspect-earlier-delete").click();
+  await expect(page.getByTestId("inspect-earlier")).toBeVisible();
+  expect(sent).toHaveLength(0);
+});
+
+test("deleting a research report says the kept summary goes with it", async ({ page }) => {
+  const until = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+  const kept = new Date(Date.now() + 90 * 86400_000).toISOString().slice(0, 10);
+  await withKey(page);
+  const sent = await backend(page, { ...RESEARCH, status: "ended", research: true, research_early: false, research_again: true,
+    report: SEALED, report_until: until, research_earlier_until: kept, started_at: WEEK_START, ends_at: WEEK_START, stopped_at: WEEK_START },
+    { after: { ...RESEARCH, status: "none" } });
+  await goto(page);
+  await expect(page.getByTestId("inspect-earlier")).toBeVisible();
+  let asked = "";
+  page.once("dialog", (d) => { asked = d.message(); void d.accept(); });
+  await page.getByRole("button", { name: "現在刪除報告" }).click();
+  await expect.poll(() => sent.some((x) => x.method === "DELETE")).toBe(true);
+  expect(asked).toContain("比較摘要也會一起刪除");
 });
 
 const SMALL_RESEARCH = {

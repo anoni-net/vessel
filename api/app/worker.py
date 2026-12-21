@@ -1,7 +1,7 @@
 """Background worker: runs queued node jobs, expires devices, clears unfetched configs, and every few minutes
 reads the nodes' transfer counters and enforces the monthly quota. Every half hour it also reads which common sites
-each node can open, and copies each node's hourly counts of what reached its port from addresses that are not a
-device's.
+each node can open, counting each day's results per site for 400 days, and copies each node's hourly counts of what
+reached its port from addresses that are not a device's.
 Usage: python -m app.worker [--once]"""
 
 import sys
@@ -55,6 +55,7 @@ def tick(conn: psycopg.Connection, usage: bool = True) -> bool:
     step(conn, "clear_stale_results", jobs.clear_stale_results)
     step(conn, "forget_finished_jobs", jobs.forget_finished_jobs)
     step(conn, "forget_expired_invites", jobs.forget_expired_invites)
+    step(conn, "forget_expired_matrix_codes", jobs.forget_expired_matrix_codes)
     step(conn, "forget_expired_messages", jobs.forget_expired_messages)
     if failed or jobs.unreadable:
         return False

@@ -1464,11 +1464,12 @@ def spyware_rows(index_url):
     return rows
 
 
-def update_lists():
-    """Download the lists; a list that could not be downloaded keeps its previous copy. Returns the files that failed."""
+def update_lists(files=None):
+    """Download the lists (list_files, or the ones given: research.py downloads a few of them for its screening); a
+    list that could not be downloaded keeps its previous copy. Returns the files that failed."""
     (HOME / "lists").mkdir(parents=True, exist_ok=True, mode=0o700)
     failed = []
-    for name, url in list_files().items():
+    for name, url in (files or list_files()).items():
         path = HOME / "lists" / name
         part = path.with_suffix(".part")
         try:

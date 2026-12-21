@@ -8,6 +8,7 @@ import io
 import subprocess
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -22,7 +23,7 @@ import analyze
 import research
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
-from test_inspect import T0, Base, age_keypair, ip, logs, needs_age, nflog, old_age, pcap, segment
+from test_inspect import T0, Base, age_keypair, dns, ip, logs, needs_age, nflog, old_age, pcap, segment
 
 UNTIL = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 7 * 86400))
 SECRET = "secret-site.example"
@@ -504,6 +505,8 @@ class WhereItWrites(unittest.TestCase):
     def test_nothing_is_written_inside_a_repository(self):
         report = self.outside / "report.json"
         report.write_text(json.dumps(REPORT))
+        table = self.outside / "destinations.csv"
+        table.write_text(HEAD)
         _, public = keypair()
         # a worktree's .git is a file, and a path is inside from any depth
         (self.outside / "worktree").mkdir()
@@ -511,7 +514,10 @@ class WhereItWrites(unittest.TestCase):
         for inside in (self.repo, self.repo / "sub", self.outside / "worktree"):
             for argv in (("keygen", "--out", str(inside / "key")),
                          ("open", "--key", "-", "--in", str(self.outside), "--out", str(inside / "opened")),
-                         ("seal", "--to", public, "--in", str(report), "--out", str(inside / "sealed.json"))):
+                         ("seal", "--to", public, "--in", str(report), "--out", str(inside / "sealed.json")),
+                         ("diff", "--before", str(table), "--after", str(table), "--out", str(inside / "diff.csv")),
+                         ("baseline", "make", "--dir", str(self.outside), "--to", "x", "--out", str(inside / "summary.json")),
+                         ("baseline", "open", "--key", "-", "--in", str(table), "--out", str(inside / "before.json"))):
                 with self.subTest(argv=argv), self.assertRaises(SystemExit) as stopped:
                     self.run_main(*argv)
                 self.assertIn("inside the git repository", str(stopped.exception))
@@ -540,6 +546,84 @@ class WhereItWrites(unittest.TestCase):
             with redirect_stderr(io.StringIO()):
                 research.open_dir(private, source, out)
         self.assertTrue((out / research.OPENED_MARK).is_file())
+
+
+class Findings(Base):
+    """`findings` makes an ordinary inspection's checks again over what `open` wrote, with analyze.py's own code."""
+
+    def setUp(self):
+        super().setUp()
+        self.lists_dir = analyze.HOME / "lists"
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.addCleanup(os.umask, os.umask(0o022))
+        self.opened = Path(d.name) / "opened"
+        self.opened.mkdir()
+        (self.opened / research.OPENED_MARK).write_text("opened\n")
+        # two captures, as `open` writes them: the device looks a listed name up, then connects to it
+        (self.opened / "a.logs.json").write_text(json.dumps(logs(dns=[dns("x.evil.example")])))
+        (self.opened / "a.pcap").write_bytes(pcap(101, [(T0, segment("10.8.1.3", 50000, "1.1.1.1", 443, 100))]))
+        (self.opened / "b.logs.json").write_text(json.dumps(logs(
+            dns=[dns("x.evil.example", ts=T0 + 3600)],
+            conn=[{"ts": T0 + 3600, "uid": "C1", "id.orig_h": "10.8.1.3", "id.orig_p": 50001, "id.resp_h": "1.1.1.1",
+                   "id.resp_p": 443, "proto": "tcp", "history": "ShADadfF"}])))
+        # the lists are the analysis host's, there already: nothing is downloaded
+        self.update = mock.patch.object(analyze, "update_lists", side_effect=AssertionError("downloaded"))
+        self.update.start()
+        self.addCleanup(self.update.stop)
+
+    def run_main(self, *argv):
+        with mock.patch.object(sys, "argv", ["research.py", *argv]), redirect_stderr(io.StringIO()) as err:
+            research.main()
+        return err.getvalue()
+
+    def test_the_checks_are_an_ordinary_inspections(self):
+        home = analyze.HOME
+        (report,) = research.findings(self.opened, self.lists_dir)
+        self.assertEqual(report["address"], "10.8.1.3")
+        self.assertEqual({c["id"]: c["count"] for c in report["checks"]}["cti"], 2)
+        (hit,) = [f for f in report["findings"] if f["kind"] == "cti"]
+        self.assertEqual((hit["name"], hit["count"]), ("evil.example", 2))
+        # the lists' date goes with the checks, and analyze.py is left as it was
+        self.assertIsNotNone(report["lists_at"])
+        self.assertEqual(analyze.HOME, home)
+        self.assertEqual(sorted(p.name for p in self.lists_dir.iterdir()), sorted(analyze.list_files()))
+
+    def test_lists_a_day_old_are_downloaded_again(self):
+        old = time.time() - 2 * 86400
+        for path in self.lists_dir.iterdir():
+            os.utime(path, (old, old))
+        self.update.stop()
+        with mock.patch.object(analyze, "update_lists", return_value=[]) as update:
+            research.findings(self.opened, self.lists_dir)
+        update.assert_called_once()
+        self.update.start()
+
+    def test_written_next_to_the_opened_data_for_done_to_delete(self):
+        out = self.run_main("findings", "--dir", str(self.opened), "--lists", str(self.lists_dir))
+        self.assertIn("10.8.1.3: spyware 0, stalkerware 0, malware 0, cti 2", out)
+        written = self.opened / research.FINDINGS
+        self.assertEqual(json.loads(written.read_text())[0]["address"], "10.8.1.3")
+        self.assertEqual(written.stat().st_mode & 0o777, 0o600)
+        self.run_main("done", "--dir", str(self.opened))
+        self.assertFalse(self.opened.exists())
+
+    def test_a_folder_open_did_not_write_is_never_marked(self):
+        (self.opened / research.OPENED_MARK).unlink()
+        with self.assertRaises(SystemExit) as stopped:
+            self.run_main("findings", "--dir", str(self.opened), "--lists", str(self.lists_dir))
+        self.assertIn("--out", str(stopped.exception))
+        out = self.opened.parent / "findings.json"
+        self.run_main("findings", "--dir", str(self.opened), "--lists", str(self.lists_dir), "--out", str(out))
+        self.assertTrue(out.is_file())
+        self.assertFalse((self.opened / research.OPENED_MARK).exists())
+        self.assertFalse((self.opened / research.FINDINGS).exists())
+        # nor written inside a repository
+        repo = self.opened.parent / "repo"
+        (repo / ".git").mkdir(parents=True)
+        with self.assertRaises(SystemExit) as stopped:
+            self.run_main("findings", "--dir", str(self.opened), "--lists", str(self.lists_dir), "--out", str(repo / "f.json"))
+        self.assertIn("inside the git repository", str(stopped.exception))
 
 
 class ResearchReportTool(unittest.TestCase):
@@ -619,6 +703,305 @@ class ResearchReportTool(unittest.TestCase):
         with redirect_stderr(io.StringIO()):
             research.open_dir(private, self.dir, out)
         self.assertTrue((out / research.OPENED_MARK).is_file())
+
+
+HEAD = "destination,connections,up_bytes,down_bytes,first_utc,last_utc,hours,ports\n"
+
+
+class Diff(unittest.TestCase):
+    """Two inspections of one device compared, for the report's 「跟上次比較」 (tools/research/REPORT.md)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+
+    def table(self, name, rows):
+        path = self.dir / name
+        path.write_text(HEAD + "".join(",".join(map(str, r)) + "\n" for r in rows))
+        return path
+
+    def diff(self, *extra):
+        before = self.table("before.csv", [
+            # 10 hours of data: 2026-12-01 00:00 to 10:00
+            ("a.tracker.example", 40, 1000, 2000, "2026-12-01 00:00:00", "2026-12-01 10:00:00", 10, "tcp/443"),
+            ("b.tracker.example", 20, 500, 500, "2026-12-01 01:00:00", "2026-12-01 09:00:00", 8, "tcp/443"),
+            ("stalker.example.com.tw", 30, 9000, 100, "2026-12-01 00:10:00", "2026-12-01 09:50:00", 10, "tcp/443"),
+            ("mail.example.org", 10, 100, 100, "2026-12-01 02:00:00", "2026-12-01 03:00:00", 2, "tcp/993"),
+            ("cdn.photos.example", 5, 100, 5000, "2026-12-01 04:00:00", "2026-12-01 05:00:00", 2, "tcp/443"),
+            ("203.0.113.7", 2, 10, 10, "2026-12-01 05:00:00", "2026-12-01 05:00:00", 1, "udp/3478"),
+        ])
+        after = self.table("after.csv", [
+            # 20 hours of data: twice as long, so the same number of connections is half as many an hour
+            ("x.tracker.example", 120, 3000, 6000, "2026-12-20 00:00:00", "2026-12-20 20:00:00", 20, "tcp/443"),
+            ("mail.example.org", 10, 100, 100, "2026-12-20 02:00:00", "2026-12-20 03:00:00", 2, "tcp/993"),
+            ("cdn.photos.example", 20, 100, 5000, "2026-12-20 04:00:00", "2026-12-20 05:00:00", 2, "tcp/443"),
+            ("new.example.net", 3, 10, 10, "2026-12-20 06:00:00", "2026-12-20 06:00:00", 1, "tcp/443"),
+        ])
+        out = self.dir / "diff.csv"
+        run("diff", "--before", str(before), "--after", str(after), "--out", str(out), *extra)
+        return {row["site"]: row for row in csv.DictReader(out.open())}, out
+
+    def test_names_go_under_their_domain_and_each_side_is_counted_per_hour_of_data(self):
+        rows, _ = self.diff()
+        self.assertEqual(rows["tracker.example"]["names"], "a.tracker.example b.tracker.example x.tracker.example")
+        self.assertEqual((rows["tracker.example"]["before_connections"], rows["tracker.example"]["after_connections"]), ("60", "120"))
+        self.assertEqual((rows["tracker.example"]["before_per_hour"], rows["tracker.example"]["after_per_hour"]), ("6.00", "6.00"))
+        self.assertEqual(rows["tracker.example"]["change"], "remains")
+        self.assertEqual(rows["example.com.tw"]["change"], "gone")
+        self.assertEqual(rows["example.com.tw"]["after_connections"], "0")
+        # the same 10 connections in twice the hours
+        self.assertEqual(rows["example.org"]["change"], "reduced")
+        self.assertEqual(rows["photos.example"]["change"], "more")
+        self.assertEqual(rows["example.net"]["change"], "new")
+        self.assertEqual(rows["203.0.113.7"]["change"], "gone")
+        self.assertEqual(rows["tracker.example"]["before_bytes"], "4000")
+
+    def test_what_changed_comes_first(self):
+        rows, _ = self.diff()
+        self.assertEqual([r["change"] for r in rows.values()],
+                         ["gone", "gone", "reduced", "more", "new", "remains"])
+        # of two gone, the one with more bytes first
+        self.assertEqual(list(rows)[:2], ["example.com.tw", "203.0.113.7"])
+
+    def test_the_hours_of_data_given_take_the_place_of_the_span(self):
+        # 20 hours before as well: mail.example.org is as often as it was
+        rows, _ = self.diff("--before-hours", "20", "--after-hours", "20")
+        self.assertEqual(rows["example.org"]["change"], "remains")
+        self.assertEqual(rows["tracker.example"]["change"], "more")
+        with self.assertRaises(SystemExit):
+            self.diff("--before-hours", "0")
+
+    def test_the_comparison_is_the_maintainers_alone(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+        _, out = self.diff()
+        self.assertEqual(out.stat().st_mode & 0o777, 0o600)
+
+    def test_a_file_that_is_not_a_destinations_table_is_refused(self):
+        other = self.dir / "other.csv"
+        other.write_text("site,change\nexample.com,gone\n")
+        with self.assertRaises(SystemExit) as caught:
+            run("diff", "--before", str(other), "--after", str(other))
+        self.assertIn("not a destinations.csv", str(caught.exception))
+
+    def test_the_table_open_writes_is_one_diff_reads(self):
+        (self.dir / "a.logs.json").write_text(json.dumps(logs(
+            conn=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "1.1.1.1", "id.resp_p": 443, "proto": "tcp",
+                   "orig_ip_bytes": 10, "resp_ip_bytes": 20},
+                  {"ts": T0 + 5400, "uid": "C2", "id.orig_h": "10.8.1.3", "id.resp_h": "198.51.100.4", "id.resp_p": 443,
+                   "proto": "tcp", "orig_ip_bytes": 1, "resp_ip_bytes": 2}],
+            ssl=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "server_name": "api.example.com"}])))
+        research.write_table(self.dir)
+        sites, hours = research.read_destinations(self.dir / "destinations.csv")
+        self.assertEqual(hours, 2)  # an hour and a half, from the first connection to the last
+        self.assertEqual({k: (v["connections"], v["bytes"]) for k, v in sites.items()},
+                         {"example.com": (1, 30), "198.51.100.4": (1, 3)})
+
+    def test_site_of(self):
+        for name, site in [("a.b.example.com", "example.com"), ("www.example.com.tw", "example.com.tw"),
+                           ("example.co.jp", "example.co.jp"), ("a.example.io", "example.io"), ("localhost", "localhost"),
+                           ("2001:db8::1", "2001:db8::1"), ("192.0.2.1", "192.0.2.1"), ("Example.COM.", "example.com")]:
+            self.assertEqual(research.site_of(name), site)
+
+
+class Screening(Base):
+    """`ioc`: the spyware screening of an opened inspection, from lists downloaded beforehand and indicators.csv."""
+
+    def setUp(self):
+        super().setUp()
+        lists = analyze.HOME / "lists"
+        lists.mkdir(exist_ok=True)
+        (lists / "stalkerware.txt").write_text("spy.example\n")
+        (lists / "malware.txt").write_text("; RPZ\nbad.example CNAME .\n")
+        (lists / "cti.txt").write_text("# CTI\nphish.example\n")
+        (lists / "stalkerware-apps.csv").write_text("type,indicator,app\ndomain,spy.example,SpyApp\n")
+        (lists / "spyware.csv").write_text("type,indicator,app\ndomain,c2.mercenary.example,Campaign A\n"
+                                           "ipv4,203.0.113.66,Campaign A\n")
+        self.opened = analyze.HOME / "opened"
+        self.opened.mkdir()
+
+    def screen(self, ended=None, **kw):
+        (self.opened / "a.logs.json").write_text(json.dumps(logs(**kw)))
+        with redirect_stderr(io.StringIO()):
+            rows = research.write_ioc(self.opened, analyze.HOME, ended, io.StringIO())
+        return {(r["category"], r["kind"], r["indicator"]): r for r in rows}
+
+    def test_every_indicator_says_where_it_was_published(self):
+        names, addresses = research.read_indicators()
+        self.assertGreater(len(names) + len(addresses), 100)
+        for sources in [*names.values(), *addresses.values()]:
+            for source in sources:
+                self.assertRegex(source["published"], r"^\d{4}-\d\d-\d\d$")
+                self.assertTrue(source["family"] and source["source"])
+                self.assertRegex(source["url"], r"^https://")
+        # a public resolver or a shared host is not an indicator, whatever a report lists
+        self.assertNotIn("223.5.5.5", addresses)
+        self.assertFalse(any(analyze.is_local(ip) for ip in addresses))
+
+    def test_a_name_from_indicators_csv_names_its_report(self):
+        rows = self.screen(ended="2026-12-01", dns=[{"ts": T0, "id.orig_h": "10.8.1.3", "query": "www.weetogether.top",
+                                                     "answers": ["198.51.100.9"]}],
+                           conn=[{"ts": T0 + 1, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "198.51.100.9",
+                                  "id.resp_p": 443, "proto": "tcp", "conn_state": "SF"}])
+        hit = rows[("hit", "spyware", "www.weetogether.top")]
+        self.assertEqual((hit["name"], hit["published"], hit["after_end"]), ("MOONSHINE", "2025-04-09", "no"))
+        self.assertIn("NCSC UK", hit["source"])
+        self.assertEqual((hit["lookups"], hit["connections"]), (1, 1))
+        self.assertIn("198.51.100.9", hit["seen"])
+
+    def test_a_report_published_after_the_inspection_is_marked(self):
+        rows = self.screen(ended="2025-01-01", dns=[dns("vsa.ahamar.com")])
+        self.assertEqual(rows[("hit", "spyware", "vsa.ahamar.com")]["after_end"], "yes")
+        self.assertEqual(self.screen(dns=[dns("vsa.ahamar.com")])[("hit", "spyware", "vsa.ahamar.com")]["after_end"], "")
+
+    def test_an_address_alone_is_a_hit_of_its_investigation(self):
+        rows = self.screen(conn=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "203.0.113.66",
+                                  "id.resp_p": 443, "proto": "tcp", "conn_state": "SF"}])
+        hit = rows[("hit", "spyware", "203.0.113.66")]
+        self.assertEqual((hit["how"], hit["name"], hit["source"]), ("address", "Campaign A", "MVT mvt-indicators: Campaign A"))
+
+    def test_each_list_its_own_row(self):
+        rows = self.screen(dns=[dns("api.spy.example"), dns("x.bad.example"), dns("phish.example"),
+                                dns("c2.mercenary.example"), dns("example.org")])
+        self.assertEqual(rows[("hit", "stalkerware", "spy.example")]["name"], "SpyApp")
+        self.assertEqual(rows[("hit", "spyware", "c2.mercenary.example")]["name"], "Campaign A")
+        self.assertIn(("hit", "malware", "bad.example"), rows)
+        self.assertIn(("hit", "cti", "phish.example"), rows)
+        self.assertFalse(any(k[2] == "example.org" for k in rows))
+
+    def test_exclude_txt_is_left_out_as_on_the_host(self):
+        analyze.EXCLUDE.write_text("www.weetogether.top\n")
+        self.assertNotIn(("hit", "spyware", "www.weetogether.top"), self.screen(dns=[dns("www.weetogether.top")]))
+
+    def test_what_is_worth_an_experts_look(self):
+        conn = [{"ts": T0, "uid": "S1", "id.orig_h": "10.8.1.3", "id.resp_h": "198.51.100.1", "id.resp_p": 443,
+                 "proto": "tcp", "conn_state": "SF"},
+                {"ts": T0, "uid": "S2", "id.orig_h": "10.8.1.3", "id.resp_h": "198.51.100.2", "id.resp_p": 443,
+                 "proto": "tcp", "conn_state": "SF"}]
+        conn += [{"ts": T0 + 600 * i, "uid": f"T{i}", "id.orig_h": "10.8.1.3", "id.resp_h": "198.51.100.3",
+                  "id.resp_p": 5555, "proto": "tcp", "conn_state": "SF"} for i in range(10)]
+        rows = self.screen(conn=conn, ssl=[{"ts": T0, "uid": "S1", "validation_status": "self signed certificate"},
+                                           {"ts": T0, "uid": "S2", "server_name": "cdn.example", "sni_matches_cert": False}])
+        self.assertIn(("signal", "self_signed", "198.51.100.1"), rows)
+        self.assertIn(("signal", "tls_to_address", "198.51.100.1"), rows)
+        self.assertIn(("signal", "cert_mismatch", "cdn.example"), rows)
+        self.assertNotIn(("signal", "tls_to_address", "198.51.100.2"), rows)
+        self.assertEqual(rows[("signal", "address_unusual_port", "198.51.100.3")]["seen"], "tcp/5555")
+        self.assertEqual(rows[("signal", "steady", "198.51.100.3")]["seen"], "every 600 s")
+        self.assertFalse(any(k[0] == "hit" for k in rows))
+
+    def test_the_resolver_and_the_local_network_are_not_destinations(self):
+        rows = self.screen(conn=[{"ts": T0, "uid": "C1", "id.orig_h": "10.8.1.3", "id.resp_h": "10.8.1.1", "id.resp_p": 9999,
+                                  "proto": "tcp", "conn_state": "SF"}])
+        self.assertEqual(rows, {})
+
+    def test_a_missing_list_is_refused_not_read_as_no_hits(self):
+        (analyze.HOME / "lists" / "cti.txt").unlink()
+        with self.assertRaises(SystemExit) as caught:
+            self.screen(dns=[dns("vsa.ahamar.com")])
+        self.assertIn("cti.txt", str(caught.exception))
+
+    def test_the_lists_home_is_given_back(self):
+        before, other = analyze.HOME, analyze.HOME / "elsewhere"
+        shutil.copytree(analyze.HOME / "lists", other / "lists")
+        (self.opened / "a.logs.json").write_text(json.dumps(logs(dns=[dns("api.spy.example")])))
+        with redirect_stderr(io.StringIO()):
+            rows = research.write_ioc(self.opened, other, None, io.StringIO())
+        self.assertEqual(analyze.HOME, before)
+        self.assertEqual([r["indicator"] for r in rows], ["spy.example"])
+
+    def test_a_folder_not_opened_is_refused(self):
+        with self.assertRaises(SystemExit):
+            research.write_ioc(analyze.HOME / "lists", analyze.HOME, None, io.StringIO())
+
+    def test_the_screening_stays_out_of_the_repository(self):
+        (self.opened / "a.logs.json").write_text(json.dumps(logs(dns=[dns("vsa.ahamar.com")])))
+        inside = Path(__file__).resolve().parents[2] / "ioc.csv"
+        with self.assertRaises(SystemExit) as caught:
+            run("ioc", "--dir", str(self.opened), "--lists", str(analyze.HOME), "--out", str(inside))
+        self.assertIn("outside any repository", str(caught.exception))
+        self.assertFalse(inside.exists())
+
+
+class Baseline(unittest.TestCase):
+    """The comparison summary kept for a second inspection: by site, sealed to the maintainers' keys, opened for diff."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+        (self.dir / "opened").mkdir()
+        (self.dir / "opened" / "destinations.csv").write_text(HEAD + "".join(",".join(map(str, r)) + "\n" for r in [
+            ("a.tracker.example", 40, 1000, 2000, "2026-12-01 00:00:00", "2026-12-01 10:00:00", 10, "tcp/443"),
+            ("b.tracker.example", 20, 500, 500, "2026-12-01 01:00:00", "2026-12-01 09:00:00", 8, "tcp/443"),
+            ("mail.example.org", 10, 100, 100, "2026-12-01 02:00:00", "2026-12-01 03:00:00", 2, "tcp/993"),
+        ]))
+
+    def test_the_summary_holds_sites_and_counts_only(self):
+        summary = research.make_baseline(self.dir / "opened", None)
+        self.assertEqual(summary, {"hours": 10, "sites": {"example.org": {"connections": 10, "bytes": 200},
+                                                         "tracker.example": {"connections": 60, "bytes": 4000}}})
+        # no names under a site, no times, no ports
+        self.assertNotIn("a.tracker.example", json.dumps(summary))
+        self.assertEqual(research.make_baseline(self.dir / "opened", 24)["hours"], 24)
+
+    def test_a_folder_not_opened_has_no_summary(self):
+        with self.assertRaises(SystemExit) as caught:
+            research.make_baseline(self.dir, None)
+        self.assertIn("no destinations.csv", str(caught.exception))
+
+    def test_only_post_quantum_keys_are_taken(self):
+        for to in ([], ["not-a-key"], [base64.b64encode(b"k" * 32).decode()]):
+            with self.assertRaises(SystemExit):
+                research.seal_baseline({"hours": 1, "sites": {}}, to)
+
+    def test_a_summary_opened_is_a_before_diff_reads(self):
+        opened = self.dir / "before.json"
+        opened.write_text(json.dumps(research.make_baseline(self.dir / "opened", None)))
+        after = self.dir / "after.csv"
+        after.write_text(HEAD + "x.tracker.example,120,3000,6000,2026-12-20 00:00:00,2026-12-20 20:00:00,20,tcp/443\n")
+        out = self.dir / "diff.csv"
+        run("diff", "--before", str(opened), "--after", str(after), "--out", str(out))
+        rows = {row["site"]: row for row in csv.DictReader(out.open())}
+        self.assertEqual((rows["tracker.example"]["change"], rows["tracker.example"]["names"]), ("remains", "x.tracker.example"))
+        self.assertEqual(rows["example.org"]["change"], "gone")
+        # one that is not a summary is refused
+        opened.write_text(json.dumps({"hours": 0, "sites": {}}))
+        with self.assertRaises(SystemExit):
+            run("diff", "--before", str(opened), "--after", str(after))
+
+    @needs_age
+    def test_sealed_to_every_maintainer_and_opened_by_any(self):
+        (first, first_public), (second, second_public) = age_keypair(), age_keypair()
+        stranger, _ = age_keypair()
+        sealed = self.dir / "sealed.json"
+        run("baseline", "make", "--dir", str(self.dir / "opened"), "--to", first_public, second_public, "--out", str(sealed))
+        box = json.loads(sealed.read_text())
+        self.assertEqual(set(box), {"v", "age"})
+        self.assertTrue(base64.b64decode(box["age"]).startswith(b"age-encryption.org/v1\n"))
+        self.assertNotIn("tracker", sealed.read_text())
+        for i, identity in enumerate((first, second)):
+            key = self.dir / f"key{i}"
+            key.write_text(identity)
+            out = self.dir / f"opened{i}.json"
+            run("baseline", "open", "--key", str(key), "--in", str(sealed), "--out", str(out))
+            self.assertEqual(json.loads(out.read_text())["sites"]["tracker.example"], {"connections": 60, "bytes": 4000})
+            self.assertEqual(out.stat().st_mode & 0o777, 0o600)
+        (self.dir / "stranger").write_text(stranger)
+        with self.assertRaises(SystemExit) as caught:
+            run("baseline", "open", "--key", str(self.dir / "stranger"), "--in", str(sealed), "--out", str(self.dir / "x.json"))
+        self.assertIn("not sealed to this key", str(caught.exception))
+
+    @needs_age
+    def test_a_research_report_does_not_pass_for_a_summary(self):
+        identity, public = age_keypair()
+        sealed = self.dir / "report.json"
+        sealed.write_text(json.dumps(analyze.sealed_output("research", {"hours": 1, "sites": {}}, public)))
+        key = self.dir / "key"
+        key.write_text(identity)
+        with self.assertRaises(SystemExit) as caught:
+            run("baseline", "open", "--key", str(key), "--in", str(sealed), "--out", str(self.dir / "x.json"))
+        self.assertIn("not a comparison summary", str(caught.exception))
 
 
 def open_x25519(private, sealed, info):

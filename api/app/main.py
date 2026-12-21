@@ -16,6 +16,7 @@ from app import (
     inbox,
     inspections,
     invites,
+    matrix_codes,
     network,
     passkeys,
     pickups,
@@ -38,6 +39,7 @@ app = FastAPI(title="Vessel", docs_url=None, redoc_url=None, openapi_url=None, l
 app.include_router(auth.router)
 app.include_router(passkeys.router)
 app.include_router(invites.router)
+app.include_router(matrix_codes.router)
 app.include_router(pickups.router)
 app.include_router(devices.router)
 app.include_router(groups.router)

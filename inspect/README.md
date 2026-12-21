@@ -153,6 +153,39 @@ gpg -d $R/research-key.gpg | python3 tools/research/research.py open --key - --i
 
 `open` 寫出每份封包的 pcap、Zeek 的紀錄，以及 `destinations.csv`：每個目的地（SNI、HTTP 的 Host、DNS 回答的名稱，都沒有時用 IP）的連線數、上傳與下載量、第一次與最後一次的時間、出現的小時數與連接埠。`destinations.csv` 由資料夾裡已經解開的全部封包產生，兩把鑰匙解開到同一個資料夾時包含兩者。上傳與下載量跟分析主機一樣用封包的 IP 表頭加總，不用 Zeek 的計數。改版之前解開的資料夾，用 `research.py table --dir <資料夾>` 重新產生。私鑰不放到任何一台主機，解開的內容判讀完就刪除。
 
+同一台裝置再檢一次時，`research.py diff --before <上次的 destinations.csv> --after <這次的>` 把兩份表格依網域合併，比較每小時的連線數，寫出 `diff.csv`，研究報告的「跟上次比較」用它判讀，寫法見 `tools/research/REPORT.md`。`--out` 跟其他輸出一樣不能指到 git 的工作目錄裡。上次的表格在交付之後就刪除了，`--before` 用的是上次另存的比較摘要，見下面的「跟上次比較的摘要」。
+
+### 間諜軟體初篩
+
+研究報告的「已知的監控軟體」由 `research.py ioc` 比對，判讀與寫法見 `tools/research/REPORT.md` 的「間諜軟體初篩」：
+
+```bash
+python3 tools/research/research.py lists --out $R/ioc-lists
+python3 tools/research/research.py ioc --dir $R/<ID>-open --lists $R/ioc-lists --ended <檢測結束的日期，UTC> --out $R/ioc.csv
+```
+
+`lists` 用 `analyze.py` 的 `update_lists` 下載分析主機每 6 小時下載的那幾份名單（間諜軟體、跟蹤軟體、惡意網站與威脅情報，不含廣告），放到 `--out` 底下的 `lists/`，送出的請求跟分析主機相同，不含使用者的任何資料。`ioc` 讀 `open` 寫出的 Zeek 紀錄，跟名單與 `tools/research/indicators.csv` 比對，不上網查詢。名單缺了任何一份就停止，不會把比對得比較少的結果當成沒有命中。`node/exclude.txt` 列的名稱一樣不比對。`--ended` 是檢測結束的日期，報告在那之後才發布的命中，`after_end` 欄寫 `yes`。`ioc.csv` 跟其他輸出一樣只有自己能讀取，不能寫進 git 的工作目錄。
+
+`indicators.csv` 收錄 MVT 的 mvt-indicators 沒有、跟台灣的使用者有關的調查報告，欄位是 `type,indicator,family,published,source,url,note`。只收公開、查得到原文的報告，每一列寫出報告的名稱、發布日期與網址，同一個指標出現在幾份報告就寫幾列。不收的：公共 DNS 解析器、CDN 與共用主機的位址（例如 `223.5.5.5`、Cloudflare），報告註明沒有惡意活動的網域，只靠 WHOIS 或主機名稱推論出來的關聯，以及 MVT 已經收錄的調查。這些指標只用在研究檢測，由維護者確認之後才寫進報告，一般檢測的自動報告不比對。
+
+### 判讀
+
+研究資料只經社群的 Claude Console 組織交給 Claude 判讀，同意頁與隱私權政策寫的是「經 Anthropic 的 API，依商業條款」。Claude.ai 的 Pro、Max 訂閱適用消費者條款，所以維護者平常登入訂閱的 Claude Code 不能用來讀解開的資料。雲端的 Claude Code session 一律用訂閱的身分，同樣不能用。
+
+判讀在維護者自己的電腦上，另外開一個 Claude Code session，設定目錄放在解開的資料夾裡，Console 組織的 API 金鑰用 PGP 加密保存在 `$R` 底下：
+
+```bash
+python3 tools/research/research.py findings --dir $R/<ID>-open --lists $R/ioc-lists/lists   # 一般檢測的檢查項目，寫進 findings.json
+(cd $R/<ID>-open && ANTHROPIC_API_KEY=$(gpg -d $R/console-key.gpg) CLAUDE_CONFIG_DIR=$PWD/.claude-session claude)
+```
+
+- 開始讀資料之前先執行 `/status`，確認使用中的是 API 金鑰，組織是社群的 Console 組織。Claude Code 問要不要使用這把金鑰時，選擇使用
+- Claude Code 預設把對話紀錄以明文保存在 `~/.claude/` 30 天，判讀的對話裡會有使用者的資料。`CLAUDE_CONFIG_DIR` 讓這個 session 的對話紀錄與設定都寫在解開的資料夾裡，`done` 時一起刪除。新的設定目錄也不會沿用平常的訂閱登入
+- 照 `tools/research/REPORT.md` 寫成 `report.json`，檢查項目表以 `findings.json` 為準
+- `research list` 標出 `maintainers only, no Claude` 的檢測不開這個 session，`findings` 照樣執行（只在本機比對，不交給 Claude），其餘由維護者自己判讀
+
+`findings` 用 `inspect/analyze.py` 的程式，把一般檢測做的檢查重新做一次：跟蹤軟體、間諜軟體、惡意網站與威脅情報的名單，繞過 Vessel 的查詢，以固定間隔連線的目的地等。名單、連線名稱的認定與分析主機相同，例如經名稱連到的加密 DNS 位址不算繞過 Vessel 的查詢。`--lists` 指到 `lists` 下載的 `lists/` 時跟 `ioc` 共用同一份名單，資料夾裡沒有或超過一天時重新下載，沒有指定時下載到暫存資料夾、用完刪除，名單的日期寫在每份結果的 `lists_at`。結果寫進解開的資料夾的 `findings.json`，`done` 時一起刪除。沒有 `open` 標記的資料夾，要用 `--out` 指定 repo 以外的檔案，`findings` 不會替它加上標記。
+
 ### 研究報告的交付
 
 研究報告照 `tools/research/REPORT.md` 寫成 JSON，在維護者的電腦上用那次檢測的公鑰加密，入口網站只收到密文，使用者在檢測頁用自己的報告鑰匙打開（規劃見 toomore/anoni-net-ws#559）：
@@ -166,9 +199,28 @@ ssh <入口主機> 'cd ~/app/vessel/deploy && sudo docker compose exec -T api py
 python3 tools/research/research.py done --dir $R/<ID>-open --also $R/report.json $R/sealed.json
 ```
 
-`research list` 列出已經結束、資料還在保存期間的研究檢測，以及哪些已經有研究報告。`key` 印出使用者的瀏覽器產生的公鑰，公鑰本來就是公開的值。`seal` 先做 `check` 的檢查，再用跟分析主機相同的方式加密（`analyze.py` 的 `sealed_output`，種類是 `research`），後量子的公鑰需要 age 1.4.0。`deliver` 只收 `seal` 的輸出，確認跟那次檢測的鑰匙種類相符，再次執行會取代前一份。研究報告跟著那筆檢測保存與刪除，使用者的站內信箱出現「研究報告可以看了」的通知。
+`research list` 列出已經結束、資料還在保存期間的研究檢測，以及哪些已經有研究報告。標出 `maintainers only, no Claude` 的，是使用者在同意頁勾選了「不要經 Claude 判讀」：那次解開的資料、`destinations.csv`、比較摘要與報告的草稿都不交給 Claude 或其他 AI 模型，由維護者自己判讀與撰寫。`key` 印出使用者的瀏覽器產生的公鑰，公鑰本來就是公開的值。`seal` 先做 `check` 的檢查，再用跟分析主機相同的方式加密（`analyze.py` 的 `sealed_output`，種類是 `research`），後量子的公鑰需要 age 1.4.0。`deliver` 只收 `seal` 的輸出，確認跟那次檢測的鑰匙種類相符，再次執行會取代前一份。研究報告跟著那筆檢測保存與刪除，使用者的站內信箱出現「研究報告可以看了」的通知。
 
-放上檢測頁之後執行 `done`，刪除 `open` 解開的資料夾與報告的檔案。`done` 只刪除 `open` 留下標記（`.vessel-research-opened`）的資料夾，改版之前解開的資料夾沒有標記，要手動刪除。隱私權政策寫了維護者電腦上的副本在研究報告放上檢測頁之後刪除，最晚在檢測結束後 30 天內。
+放上檢測頁之後執行 `done`，刪除 `open` 解開的資料夾（包含 `findings.json` 與判讀 session 的 `.claude-session`）與報告的檔案。`done` 只刪除 `open` 留下標記（`.vessel-research-opened`）的資料夾，改版之前解開的資料夾沒有標記，要手動刪除。隱私權政策寫了維護者電腦上的副本在研究報告放上檢測頁之後刪除，最晚在檢測結束後 30 天內。
+
+### 跟上次比較的摘要
+
+使用者同意研究檢測時可以勾選「之後想再檢一次」（`device_inspections.research_again`）。勾選的話，維護者交付研究報告的同時另存一份比較用的摘要，同一台裝置下一次研究檢測的報告用它寫「跟上次比較」：
+
+```bash
+python3 tools/research/research.py baseline make --dir $R/<ID>-open --to <每位維護者的研究公鑰> --hours <有資料的小時數> --out $R/baseline.json
+ssh <入口主機> 'cd ~/app/vessel/deploy && sudo docker compose exec -T api python -m app.admin research keep <ID>' < $R/baseline.json
+# 下一次研究檢測（新的 ID）判讀時
+ssh <入口主機> 'cd ~/app/vessel/deploy && sudo docker compose exec -T api python -m app.admin research earlier <新的 ID>' > $R/earlier.json
+gpg -d $R/research-key.gpg | python3 tools/research/research.py baseline open --key - --in $R/earlier.json --out $R/earlier-open.json
+python3 tools/research/research.py diff --before $R/earlier-open.json --after $R/<新的 ID>-open/destinations.csv --after-hours <這次的小時數> --out $R/diff.csv
+```
+
+`baseline make` 從 `destinations.csv` 依網域合併，只留每個網域的連線次數、上傳與下載量，以及有資料的小時數，不含封包、時間、連接埠與子網域，用維護者的後量子公鑰加密（`analyze.py` 的 `age_seal`，種類是 `baseline`），每位維護者都能用自己的鑰匙打開。入口網站只收到密文（`research_baselines`，一台裝置一份），`keep` 只在使用者勾選了、研究檢測到期結束、研究報告還在保存時才接受，再次執行會取代前一份，保存到當天起 `policy.RESEARCH_BASELINE_DAYS`（90）天。`earlier` 印出同一台裝置上一次的摘要，`research list` 會標出哪些要另存、哪些有上次的摘要可以比較。
+
+裝置有摘要時開始的研究檢測（`device_inspections.research_retest`）是為它保存的那一次，不占 `research_slots`，同時進行的上限 `RESEARCH_AT_ONCE` 照算，`research_open` 關閉時一樣不接受。
+
+摘要跟著裝置保存，新的檢測取代那筆檢測時不刪除。以下情形會刪除：使用者在檢測頁刪除摘要、刪除研究檢測的報告、刪除裝置或帳號，或是保存期限到了（worker 每次執行時刪除過期的）。刪除一般檢測的報告不影響摘要。`baseline open` 解開的檔案跟其他解開的資料一樣放在 repo 以外，判讀完就刪除。
 
 ## 入口網站的呼叫
 

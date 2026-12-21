@@ -275,6 +275,11 @@ def forget_expired_invites(conn: psycopg.Connection) -> None:
     conn.execute("DELETE FROM invites WHERE pickup_state IS NOT NULL AND redeemed_at IS NULL AND expires_at <= now()")
 
 
+def forget_expired_matrix_codes(conn: psycopg.Connection) -> None:
+    """A Matrix registration code nobody took before it expired goes from the pool (app/matrix_codes.py)."""
+    conn.execute("DELETE FROM matrix_codes WHERE expires_at <= now()")
+
+
 def forget_expired_messages(conn: psycopg.Connection) -> None:
     """An announcement goes the day after its last (app/inbox.py)."""
     conn.execute("DELETE FROM messages WHERE expires_on < current_date")
@@ -471,6 +476,7 @@ def enforce_quota(conn: psycopg.Connection, quota: int) -> None:
 
 REACH_EVERY_MINUTES = 30
 REACH_KEEP_HOURS = 48
+REACH_DAILY_KEEP_DAYS = 400
 REACH_STATES = frozenset({"ok", "challenge", "blocked"})
 SITE_ID = re.compile(r"^[a-z0-9]{1,32}$")
 
@@ -478,7 +484,8 @@ SITE_ID = re.compile(r"^[a-z0-9]{1,32}$")
 def poll_reach(conn: psycopg.Connection) -> None:
     """Read each open region's check of the sites its node can open (node/host/vessel-reach.py) into reach. The node
     checks every hour; a region read in the last half hour is skipped. A node without the check yet, or one that
-    cannot be reached, keeps what was read before. Each check also goes into reach_history, kept for two days."""
+    cannot be reached, keeps what was read before. Each check also goes into reach_history, kept for two days, and is
+    counted in reach_daily by its UTC day, kept for 400 days."""
     node = get_node()
     due = conn.execute(
         "SELECT r.id, r.node_host FROM regions r WHERE r.is_open AND NOT EXISTS "
@@ -498,10 +505,23 @@ def poll_reach(conn: psycopg.Connection) -> None:
             for site, state in sites.items():
                 conn.execute("INSERT INTO reach (region_id, site, state, checked_at) VALUES (%s, %s, %s, %s)",
                              (region_id, site, state, checked_at))
-                # the same check read again half an hour later is already there
-                conn.execute("INSERT INTO reach_history (region_id, site, state, checked_at) VALUES (%s, %s, %s, %s) "
-                             "ON CONFLICT DO NOTHING", (region_id, site, state, checked_at))
+                # the same check read again half an hour later is already there, and is counted once
+                added = conn.execute(
+                    "INSERT INTO reach_history (region_id, site, state, checked_at) VALUES (%s, %s, %s, %s) "
+                    "ON CONFLICT DO NOTHING", (region_id, site, state, checked_at)).rowcount
+                if added:
+                    conn.execute(
+                        "INSERT INTO reach_daily (day, region_id, site, ok, challenge, blocked) "
+                        "SELECT (%(at)s::timestamptz AT TIME ZONE 'UTC')::date, %(region)s, %(site)s, "
+                        "(%(state)s = 'ok')::int, (%(state)s = 'challenge')::int, (%(state)s = 'blocked')::int "
+                        # a check older than reach_history keeps would be added and counted again every round
+                        "WHERE %(at)s::timestamptz > now() - make_interval(hours => %(keep)s) "
+                        "ON CONFLICT (day, region_id, site) DO UPDATE SET ok = reach_daily.ok + EXCLUDED.ok, "
+                        "challenge = reach_daily.challenge + EXCLUDED.challenge, "
+                        "blocked = reach_daily.blocked + EXCLUDED.blocked",
+                        {"at": checked_at, "region": region_id, "site": site, "state": state, "keep": REACH_KEEP_HOURS})
     conn.execute("DELETE FROM reach_history WHERE checked_at < now() - make_interval(hours => %s)", (REACH_KEEP_HOURS,))
+    conn.execute("DELETE FROM reach_daily WHERE day < current_date - %s", (REACH_DAILY_KEEP_DAYS,))
 
 
 PROBE_EVERY_MINUTES = 30

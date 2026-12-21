@@ -24,9 +24,8 @@ updates:
   - package-ecosystem: gomod
     directory: /node/amneziawg-deps
     schedule: { interval: weekly }
-  - package-ecosystem: docker-compose
-    directory: /deploy
-    schedule: { interval: weekly }
+  # deploy/docker-compose.yml names no image from a registry: the database's is built from deploy/postgres, which the
+  # docker entry above covers. An image added there by tag or digest needs a docker-compose entry for /deploy again
   # The portal's frontend makes the device keys in the visitor's browser (web/src/keys.ts) and vite runs on the portal's
   # host at every deploy; the backend's packages run with the SSH key for the nodes. The weekly scan (sbom.yml) lists
   # known vulnerabilities; these propose the update. One PR per ecosystem a week, so the versions move together

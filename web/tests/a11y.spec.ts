@@ -333,7 +333,7 @@ const INSPECT: Record<string, InspectState> = {
   consent: { inspection: { ...INSPECT_BASE, status: "none" }, ready: '[data-testid="inspect-consent"]' },
   // research open (toomore/anoni-net-ws#559): the choice of kind, and what research keeps and who reads it
   "consent, research chosen": {
-    inspection: { ...INSPECT_BASE, status: "none", research_open: true, research_consent_version: "2026-12-13r", research_report_days: 30 },
+    inspection: { ...INSPECT_BASE, status: "none", research_open: true, research_consent_version: "2026-12-19r", research_report_days: 30 },
     ready: '[data-testid="inspect-kind"]',
     act: async (page) => {
       await page.getByTestId("inspect-kind-research").check();

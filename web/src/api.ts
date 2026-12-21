@@ -305,6 +305,14 @@ export interface Inspection {
   research_early?: boolean;
   /** a research one's research report, sealed to the same key as the report, once the maintainers have put it here */
   research_report?: Sealed | null;
+  /** the person ticked 「之後想再檢一次」: a comparison summary is kept for the next research inspection */
+  research_again?: boolean;
+  /** the person ticked 「不要經 Claude 判讀」: the maintainers read it alone, and nothing of it goes to an AI model */
+  research_no_claude?: boolean;
+  /** how long that summary is kept */
+  research_baseline_days?: number;
+  /** a summary kept for this device, until when: the next research inspection is compared with it */
+  research_earlier_until?: string | null;
 }
 
 /** The node's answer: every config field except the private key and the preshared key. */
@@ -364,6 +372,10 @@ export interface UsageMonths {
   /** since the account was made, the last twelve months, newest first */
   months: UsageMonth[];
 }
+
+/** Why the account cannot take a Matrix registration code now, the first that applies (api/app/matrix_codes.py), or
+ * null if it can. "off" also stands for a group's accounts, which do not take codes. */
+export type MatrixCodeBlock = "off" | "taken" | "not_connected" | "none_left" | null;
 
 /** Why the account cannot make an invite now, the first that applies (api/app/invites.py), or null if it can. */
 export type InviteBlock = "off" | "full" | "too_new" | "not_connected" | "none_left" | null;
@@ -433,9 +445,11 @@ export const api = {
     }),
   deleteDevice: (id: string) => call("DELETE", `/devices/${encodeURIComponent(id)}`),
   inspection: (id: string) => call<Inspection>("GET", `/devices/${encodeURIComponent(id)}/inspection`).then((r) => r.data),
-  startInspection: (id: string, body: { consent_version: string; public_key: string; group?: boolean; research?: boolean }) =>
+  startInspection: (id: string, body: { consent_version: string; public_key: string; group?: boolean; research?: boolean; research_again?: boolean; research_no_claude?: boolean }) =>
     call<{ code: string; url: string; minutes: number }>("POST", `/devices/${encodeURIComponent(id)}/inspection`, body).then((r) => r.data),
   stopInspection: (id: string) => call("DELETE", `/devices/${encodeURIComponent(id)}/inspection`),
+  /** deletes the comparison summary kept for the device's next research inspection */
+  forgetEarlier: (id: string) => call("DELETE", `/devices/${encodeURIComponent(id)}/inspection/earlier`),
   /** says no to a leader's request; using Vessel goes on as before */
   declineInspection: (id: string) => call("POST", `/devices/${encodeURIComponent(id)}/inspection/decline`),
   renewInspection: (id: string) =>
@@ -476,6 +490,9 @@ export const api = {
   /** a new invite; its code comes back this once */
   makeInvite: () => call<{ code: string; id: number; created_at: string; expires_at: string }>("POST", "/invites").then((r) => r.data),
   withdrawInvite: (id: number) => call<Invites>("DELETE", `/invites/${id}`).then((r) => r.data),
+  matrixCode: () => call<{ reason: MatrixCodeBlock }>("GET", "/matrix-code").then((r) => r.data),
+  /** a Matrix registration code from the pool; it comes back this once, and the server no longer has it */
+  takeMatrixCode: () => call<{ code: string; expires_at: string }>("POST", "/matrix-code").then((r) => r.data),
   group: () => call<Group>("GET", "/group").then((r) => r.data),
   /** what the leaders see about this account */
   myGroupView: () => call<GroupAccount>("GET", "/group/mine").then((r) => r.data),

@@ -590,8 +590,8 @@ def start_research(client, device_id, **kw):
     return start(client, device_id, consent_version=policy.RESEARCH_CONSENT_VERSION, research=True, **kw)
 
 
-def confirm_research(client, device_id, node, db, address="10.8.1.2"):
-    code = start_research(client, device_id).json()["code"]
+def confirm_research(client, device_id, node, db, address="10.8.1.2", **kw):
+    code = start_research(client, device_id, **kw).json()["code"]
     node.confirms.append({"code": code, "address": address})
     worker.tick(db)
     return code
@@ -778,9 +778,9 @@ def test_a_deletion_the_analysis_host_missed_is_tried_again(signed_in, node, db,
     assert analysis.deleted == [rid] and queued(db) == []
 
 
-def ended_research(signed_in, node, db, research, analysis):
+def ended_research(signed_in, node, db, research, analysis, **kw):
     """A research inspection that ran to its end, its data kept: its research id."""
-    confirm_research(signed_in, research, node, db)
+    confirm_research(signed_in, research, node, db, **kw)
     (rid,) = analysis.marks
     db.execute("UPDATE device_inspections SET ends_at = now() - interval '1 minute'")
     finish_it(db)
@@ -879,6 +879,204 @@ def test_a_research_report_only_for_an_ended_research_inspection_still_kept(sign
     db.execute("UPDATE device_inspections SET report_until = current_date, research = false")
     with pytest.raises(Exception, match="device_inspections_research_report"):
         db.execute("UPDATE device_inspections SET research_report = %s", (json.dumps(LEGACY_SEALED),))
+
+
+# the comparison summary kept for a second research inspection (「之後想再檢一次」)
+
+
+def keep(monkeypatch, rid, sealed=AGE_SEALED) -> None:
+    from app import admin
+    monkeypatch.setattr("sys.stdin", io.StringIO(sealed if isinstance(sealed, str) else json.dumps(sealed)))
+    admin.main(["research", "keep", rid])
+
+
+def kept_days(n=policy.RESEARCH_BASELINE_DAYS) -> str:
+    return (dt.datetime.now(dt.UTC).date() + dt.timedelta(days=n)).isoformat()
+
+
+def test_asking_for_another_inspection_is_part_of_the_research_one(signed_in, db, research):
+    assert start(signed_in, research, research_again=True).json() == {"error": "research_again"}
+    start_research(signed_in, research, research_again=True)
+    assert db.execute("SELECT research_again FROM device_inspections").fetchone()[0] is True
+    assert read(signed_in, research)["research_again"] is True
+    assert read(signed_in, research)["research_baseline_days"] == policy.RESEARCH_BASELINE_DAYS
+    # and the database holds to it, however the row got there
+    with pytest.raises(Exception, match="device_inspections_research_again"):
+        db.execute("UPDATE device_inspections SET research = false")
+
+
+def test_reading_by_the_maintainers_alone_is_part_of_the_research_one(signed_in, db, research):
+    assert start(signed_in, research, research_no_claude=True).json() == {"error": "research_no_claude"}
+    start_research(signed_in, research, research_no_claude=True)
+    assert db.execute("SELECT research_no_claude FROM device_inspections").fetchone()[0] is True
+    assert read(signed_in, research)["research_no_claude"] is True
+    with pytest.raises(Exception, match="device_inspections_research_no_claude"):
+        db.execute("UPDATE device_inspections SET research = false")
+
+
+def test_left_unticked_the_maintainers_read_it_with_claude(signed_in, db, research):
+    start_research(signed_in, research)
+    assert db.execute("SELECT research_no_claude FROM device_inspections").fetchone()[0] is False
+    assert read(signed_in, research)["research_no_claude"] is False
+
+
+def test_the_maintainer_sees_who_asked_for_no_claude(signed_in, node, db, research, analysis, capsys):
+    from app import admin
+    rid = ended_research(signed_in, node, db, research, analysis, research_no_claude=True)
+    admin.main(["research", "list"])
+    assert f"{rid}  ended " in (out := capsys.readouterr().out) and "maintainers only, no Claude" in out
+
+
+def summary_for(db, device_id, days=30) -> None:
+    db.execute("INSERT INTO research_baselines (device_id, research_id, sealed, kept_until) "
+               "VALUES (%s, '0123456789abcdef', %s, current_date + %s)", (device_id, json.dumps(AGE_SEALED), days))
+
+
+def test_the_inspection_a_summary_was_kept_for_takes_no_place(signed_in, node, db, research, analysis):
+    db.execute("UPDATE settings SET value = '1' WHERE key = 'research_slots'")
+    other = create(signed_in, name="laptop").json()["id"]
+    db.execute("UPDATE devices SET connected = true")
+    summary_for(db, research)
+    code = start_research(signed_in, research).json()["code"]
+    assert db.execute("SELECT research_retest FROM device_inspections WHERE device_id = %s",
+                      (research,)).fetchone()[0] is True
+    # waiting for its device, it holds no place: the one place is still there for a new one
+    assert "code" in start_research(signed_in, other).json()
+    assert db.execute("SELECT research_retest FROM device_inspections WHERE device_id = %s",
+                      (other,)).fetchone()[0] is False
+    node.confirms.append({"code": code, "address": "10.8.1.2"})
+    worker.tick(db)
+    assert db.execute("SELECT status FROM device_inspections WHERE device_id = %s", (research,)).fetchone()[0] == "active"
+    assert slots(db) == 1
+    # with none left, a new one waits for a place and the one with a summary does not
+    db.execute("UPDATE settings SET value = '0' WHERE key = 'research_slots'")
+    signed_in.delete(f"/api/devices/{other}/inspection", headers=HEADERS)
+    assert start_research(signed_in, other).json() == {"error": "research_full"}
+
+
+def test_the_inspection_a_summary_was_kept_for_is_still_research(signed_in, db, research, monkeypatch):
+    db.execute("UPDATE settings SET value = '0' WHERE key = 'research_slots'")
+    other = create(signed_in, name="laptop").json()["id"]
+    db.execute("UPDATE devices SET connected = true")
+    summary_for(db, research)
+    # an ordinary one is not a retest
+    start(signed_in, research)
+    assert db.execute("SELECT research_retest FROM device_inspections").fetchone()[0] is False
+    signed_in.delete(f"/api/devices/{research}/inspection", headers=HEADERS)
+    # only so many at once, whatever the places
+    monkeypatch.setattr(policy, "RESEARCH_AT_ONCE", 1)
+    db.execute("UPDATE settings SET value = '1' WHERE key = 'research_slots'")
+    start_research(signed_in, other)
+    assert start_research(signed_in, research).json() == {"error": "research_busy"}
+    signed_in.delete(f"/api/devices/{other}/inspection", headers=HEADERS)
+    db.execute("UPDATE settings SET value = '0' WHERE key = 'research_slots'")
+    # closed is closed
+    db.execute("UPDATE settings SET value = 'false' WHERE key = 'research_open'")
+    assert start_research(signed_in, research).json() == {"error": "research_closed"}
+    db.execute("UPDATE settings SET value = 'true' WHERE key = 'research_open'")
+    # a summary past its days is none
+    db.execute("UPDATE research_baselines SET kept_until = current_date - 1")
+    assert start_research(signed_in, research).json() == {"error": "research_full"}
+    # and the database holds to it
+    with pytest.raises(Exception, match="device_inspections_research_retest"):
+        db.execute("INSERT INTO device_inspections (device_id, status, public_key, consent_version, research_retest) "
+                   "VALUES (%s, 'confirming', 'x', 'x', true)", (other,))
+
+
+def test_a_summary_is_kept_only_where_the_person_asked(signed_in, node, db, research, analysis, monkeypatch, capsys):
+    from app import admin
+    rid = ended_research(signed_in, node, db, research, analysis)
+    with pytest.raises(SystemExit, match="did not ask"):
+        keep(monkeypatch, rid)
+    assert db.execute("SELECT count(*) FROM research_baselines").fetchone()[0] == 0
+    admin.main(["research", "list"])
+    assert "summary" not in capsys.readouterr().out
+
+
+def test_the_summary_outlives_the_inspection_it_came_from(signed_in, node, db, research, analysis, monkeypatch, capsys):
+    from app import admin
+    first = ended_research(signed_in, node, db, research, analysis, research_again=True)
+    admin.main(["research", "list"])
+    assert f"{first}  ended " in (out := capsys.readouterr().out) and "summary to keep" in out
+    keep(monkeypatch, first)
+    assert f"until {kept_days()}" in capsys.readouterr().out
+    assert read(signed_in, research)["research_earlier_until"] == kept_days()
+    admin.main(["research", "list"])
+    assert "summary kept" in capsys.readouterr().out
+    # the person asks for another: the first report goes, the summary stays for the second to be compared with
+    db.execute("UPDATE settings SET value = '2' WHERE key = 'research_slots'")
+    db.execute("UPDATE device_inspections SET report = NULL")
+    second = ended_research(signed_in, node, db, research, analysis)
+    assert second != first
+    assert db.execute("SELECT count(*) FROM device_inspections").fetchone()[0] == 1
+    assert read(signed_in, research)["research_earlier_until"] == kept_days()
+    admin.main(["research", "list"])
+    assert "compare with the earlier summary" in capsys.readouterr().out
+    admin.main(["research", "earlier", second])
+    assert json.loads(capsys.readouterr().out) == AGE_SEALED
+    # the inspection it came from has no earlier one of its own
+    with pytest.raises(SystemExit, match="no comparison summary"):
+        admin.main(["research", "earlier", first])
+
+
+@pytest.mark.parametrize("sealed", ["not json", LEGACY_SEALED, {"v": 2, "age": base64.b64encode(b"plain").decode()},
+                                    {**AGE_SEALED, "kind": "baseline"}])
+def test_only_a_sealed_summary_is_kept(signed_in, node, db, research, analysis, monkeypatch, sealed):
+    rid = ended_research(signed_in, node, db, research, analysis, research_again=True)
+    with pytest.raises(SystemExit):
+        keep(monkeypatch, rid, sealed)
+    assert db.execute("SELECT count(*) FROM research_baselines").fetchone()[0] == 0
+
+
+def test_a_summary_only_while_the_report_is_kept(signed_in, node, db, research, analysis, monkeypatch):
+    rid = ended_research(signed_in, node, db, research, analysis, research_again=True)
+    db.execute("UPDATE device_inspections SET report_until = current_date - 1")
+    with pytest.raises(SystemExit, match="no ended research inspection"):
+        keep(monkeypatch, rid)
+
+
+@pytest.mark.parametrize("how", ["days", "report", "forget", "device", "account"])
+def test_the_summary_goes(signed_in, node, db, research, analysis, monkeypatch, how):
+    rid = ended_research(signed_in, node, db, research, analysis, research_again=True)
+    keep(monkeypatch, rid)
+    if how == "days":
+        db.execute("UPDATE research_baselines SET kept_until = current_date - 1")
+        # past its day it is gone from the page at once, and from the database at the next tick
+        assert read(signed_in, research)["research_earlier_until"] is None
+        worker.tick(db)
+    elif how == "report":
+        assert signed_in.delete(f"/api/devices/{research}/inspection", headers=HEADERS).status_code == 200
+    elif how == "forget":
+        assert signed_in.delete(f"/api/devices/{research}/inspection/earlier", headers=HEADERS).json() == {"ok": True}
+        # the report stays
+        assert read(signed_in, research)["status"] == "ended"
+        r = signed_in.delete(f"/api/devices/{research}/inspection/earlier", headers=HEADERS)
+        assert r.status_code == 404
+    elif how == "device":
+        signed_in.delete(f"/api/devices/{research}", headers=HEADERS)
+    else:
+        db.execute("DELETE FROM accounts")
+    assert db.execute("SELECT count(*) FROM research_baselines").fetchone()[0] == 0
+
+
+def test_an_ordinary_report_deleted_keeps_the_summary(signed_in, node, db, research, analysis, monkeypatch):
+    rid = ended_research(signed_in, node, db, research, analysis, research_again=True)
+    keep(monkeypatch, rid)
+    db.execute("UPDATE device_inspections SET report = NULL")
+    confirm(signed_in, research, node, db)
+    db.execute("UPDATE device_inspections SET ends_at = now() - interval '1 minute'")
+    finish_it(db)
+    signed_in.delete(f"/api/devices/{research}/inspection", headers=HEADERS)
+    assert read(signed_in, research)["research_earlier_until"] == kept_days()
+
+
+def test_only_the_devices_owner_deletes_its_summary(signed_in, node, db, research, analysis, monkeypatch):
+    rid = ended_research(signed_in, node, db, research, analysis, research_again=True)
+    keep(monkeypatch, rid)
+    other = TestClient(app, base_url="https://testserver")
+    other.post("/api/redeem", json={"code": make_invite(db)}, headers=HEADERS)
+    assert other.delete(f"/api/devices/{research}/inspection/earlier", headers=HEADERS).status_code == 404
+    assert db.execute("SELECT count(*) FROM research_baselines").fetchone()[0] == 1
 
 
 def test_the_settings_for_research(db, capsys):

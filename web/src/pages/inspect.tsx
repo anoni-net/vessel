@@ -269,6 +269,7 @@ export function Inspect() {
       {status === "none" && saidNo && <p class="card card--tint card--flat" data-testid="inspect-declined">{t["inspect.group.declined"]}</p>}
       {status !== "none" && state.group && <p class="card card--tint card--flat small" data-testid="inspect-group-note">{t["inspect.group.note"]}</p>}
       {status !== "none" && state.research && <ResearchNote state={state} />}
+      {state.research_earlier_until && <EarlierNote id={id} state={state} reload={load} fail={fail} />}
       {status === "confirming" && <Confirming id={id} state={state} local={local} setKept={setKept} reload={load} fail={fail} stop={stop} />}
       {status === "active" && <Running state={state} local={local} setKept={setKept} name={name} />}
       {status === "ending" && <p class="card card--tint card--flat">{t["inspect.ending"]}</p>}
@@ -289,7 +290,42 @@ function ResearchNote({ state }: { state: Inspection }) {
     : state.status === "ended" ? fmt(t[state.research_report ? "inspect.research.noteDelivered" : "inspect.research.noteEnded"],
       { date: formatDate(locale, state.report_until!) })
       : t["inspect.research.noteRunning"];
-  return <p class="card card--tint card--flat small" data-testid="inspect-research-note">{words}</p>;
+  // 「之後想再檢一次」: until the summary is here, the page says it will be
+  const again = state.research_again && !state.research_early && !state.research_earlier_until
+    ? ` ${fmt(t["inspect.research.noteAgain"], { days: state.research_baseline_days ?? 90 })}` : "";
+  const alone = state.research_no_claude ? ` ${t["inspect.research.noteNoClaude"]}` : "";
+  return <p class="card card--tint card--flat small" data-testid="inspect-research-note">{words}{again}{alone}</p>;
+}
+
+/**
+ * The comparison summary kept from a research inspection for the device's next one, whatever this one is, and a way to
+ * delete it now: it outlives the report it came from.
+ */
+function EarlierNote({ id, state, reload, fail }: { id: string; state: Inspection; reload: () => Promise<void>; fail: (x: unknown) => void }) {
+  const { t, locale } = useCtx();
+  const [busy, setBusy] = useState(false);
+  const remove = async () => {
+    if (!window.confirm(t["inspect.earlier.deleteConfirm"])) return;
+    setBusy(true);
+    try {
+      await api.forgetEarlier(id);
+      await reload();
+      announce(t["inspect.earlier.deleted"]);
+      // the button is gone with the note
+      toHeading();
+    } catch (x) {
+      fail(x);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <p class="card card--tint card--flat small" data-testid="inspect-earlier">
+      {fmt(t["inspect.earlier.note"], { date: formatDate(locale, state.research_earlier_until!) })}{" "}
+      <button class="link-button" type="button" onClick={remove} disabled={busy} aria-busy={busy} data-testid="inspect-earlier-delete">
+        {t["inspect.earlier.delete"]}</button>
+    </p>
+  );
 }
 
 /**
@@ -432,6 +468,10 @@ function Consent({ state, grouped, id, setKept, reload, fail }: {
   const [busy, setBusy] = useState(false);
   // a research inspection (toomore/anoni-net-ws#559): offered only while it is open, chosen here, and its own consent
   const [research, setResearch] = useState(false);
+  // and with it, whether to keep a comparison summary for another one later (「之後想再檢一次」)
+  const [again, setAgain] = useState(false);
+  // and whether the maintainers read it alone, with nothing of it sent to Claude (「不要經 Claude 判讀」)
+  const [noClaude, setNoClaude] = useState(false);
   const offered = !!state.research_open;
   const studied = offered && research;
   const start = async (e: Event) => {
@@ -440,7 +480,8 @@ function Consent({ state, grouped, id, setKept, reload, fail }: {
     try {
       const { key, publicKey } = await newKey();
       const r = await api.startInspection(id, studied
-        ? { consent_version: state.research_consent_version!, public_key: publicKey, research: true }
+        ? { consent_version: state.research_consent_version!, public_key: publicKey, research: true, ...(again ? { research_again: true } : {}),
+          ...(noClaude ? { research_no_claude: true } : {}) }
         : { consent_version: state.consent_version, public_key: publicKey });
       setKept({ key, url: r.url, minutes: r.minutes });
       await reload();
@@ -495,6 +536,20 @@ function Consent({ state, grouped, id, setKept, reload, fail }: {
           <p class="small"><a href={href("/privacy/#inspection")}>{t["inspect.handling.more"]}</a></p>
         </div>
       </div>
+      )}
+      {studied && (
+        <label class="check">
+          <input type="checkbox" checked={noClaude} onChange={(e) => setNoClaude(e.currentTarget.checked)} data-testid="inspect-research-no-claude" />
+          <span><strong>{t["inspect.research.noClaudeLabel"]}</strong><br />
+            <span class="small muted">{t["inspect.research.noClaudeHint"]}</span></span>
+        </label>
+      )}
+      {studied && (
+        <label class="check">
+          <input type="checkbox" checked={again} onChange={(e) => setAgain(e.currentTarget.checked)} data-testid="inspect-research-again" />
+          <span><strong>{t["inspect.research.againLabel"]}</strong><br />
+            <span class="small muted">{fmt(t["inspect.research.againHint"], { days: state.research_baseline_days ?? 90 })}</span></span>
+        </label>
       )}
       <label class="check">
         <input type="checkbox" checked={sure} onChange={(e) => setSure(e.currentTarget.checked)} data-testid="inspect-agree" />
@@ -715,7 +770,9 @@ function Ended({ id, state, local, setKept, name, stop, grouped, reload, fail }:
   // one a leader asked for: the leaders are told it was deleted, and nothing else
   // what was kept for a research one goes with the report, and the research report with it
   const kept = state.research && !state.research_early;
-  const remove = () => window.confirm(t[state.group ? "inspect.group.deleteConfirm" : kept ? "inspect.research.deleteConfirm" : "inspect.deleteConfirm"])
+  // and the comparison summary kept for the next one, whichever research inspection it came from
+  const earlier = state.research && state.research_earlier_until ? ` ${t["inspect.earlier.alsoDeleted"]}` : "";
+  const remove = () => window.confirm(t[state.group ? "inspect.group.deleteConfirm" : kept ? "inspect.research.deleteConfirm" : "inspect.deleteConfirm"] + earlier)
     && stop(t["inspect.said.deleted"]);
   const open = (theirs: boolean) => {
     setOwn(!theirs);
