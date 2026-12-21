@@ -168,6 +168,24 @@ python3 tools/research/research.py ioc --dir $R/<ID>-open --lists $R/ioc-lists -
 
 `indicators.csv` 收錄 MVT 的 mvt-indicators 沒有、跟台灣的使用者有關的調查報告，欄位是 `type,indicator,family,published,source,url,note`。只收公開、查得到原文的報告，每一列寫出報告的名稱、發布日期與網址，同一個指標出現在幾份報告就寫幾列。不收的：公共 DNS 解析器、CDN 與共用主機的位址（例如 `223.5.5.5`、Cloudflare），報告註明沒有惡意活動的網域，只靠 WHOIS 或主機名稱推論出來的關聯，以及 MVT 已經收錄的調查。這些指標只用在研究檢測，由維護者確認之後才寫進報告，一般檢測的自動報告不比對。
 
+### 判讀
+
+研究資料只經社群的 Claude Console 組織交給 Claude 判讀，同意頁與隱私權政策寫的是「經 Anthropic 的 API，依商業條款」。Claude.ai 的 Pro、Max 訂閱適用消費者條款，所以維護者平常登入訂閱的 Claude Code 不能用來讀解開的資料。雲端的 Claude Code session 一律用訂閱的身分，同樣不能用。
+
+判讀在維護者自己的電腦上，另外開一個 Claude Code session，設定目錄放在解開的資料夾裡，Console 組織的 API 金鑰用 PGP 加密保存在 `$R` 底下：
+
+```bash
+python3 tools/research/research.py findings --dir $R/<ID>-open --lists $R/ioc-lists/lists   # 一般檢測的檢查項目，寫進 findings.json
+(cd $R/<ID>-open && ANTHROPIC_API_KEY=$(gpg -d $R/console-key.gpg) CLAUDE_CONFIG_DIR=$PWD/.claude-session claude)
+```
+
+- 開始讀資料之前先執行 `/status`，確認使用中的是 API 金鑰，組織是社群的 Console 組織。Claude Code 問要不要使用這把金鑰時，選擇使用
+- Claude Code 預設把對話紀錄以明文保存在 `~/.claude/` 30 天，判讀的對話裡會有使用者的資料。`CLAUDE_CONFIG_DIR` 讓這個 session 的對話紀錄與設定都寫在解開的資料夾裡，`done` 時一起刪除。新的設定目錄也不會沿用平常的訂閱登入
+- 照 `tools/research/REPORT.md` 寫成 `report.json`，檢查項目表以 `findings.json` 為準
+- `research list` 標出 `maintainers only, no Claude` 的檢測不開這個 session，`findings` 照樣執行（只在本機比對，不交給 Claude），其餘由維護者自己判讀
+
+`findings` 用 `inspect/analyze.py` 的程式，把一般檢測做的檢查重新做一次：跟蹤軟體、間諜軟體、惡意網站與威脅情報的名單，繞過 Vessel 的查詢，以固定間隔連線的目的地等。名單、連線名稱的認定與分析主機相同，例如經名稱連到的加密 DNS 位址不算繞過 Vessel 的查詢。`--lists` 指到 `lists` 下載的 `lists/` 時跟 `ioc` 共用同一份名單，資料夾裡沒有或超過一天時重新下載，沒有指定時下載到暫存資料夾、用完刪除，名單的日期寫在每份結果的 `lists_at`。結果寫進解開的資料夾的 `findings.json`，`done` 時一起刪除。沒有 `open` 標記的資料夾，要用 `--out` 指定 repo 以外的檔案，`findings` 不會替它加上標記。
+
 ### 研究報告的交付
 
 研究報告照 `tools/research/REPORT.md` 寫成 JSON，在維護者的電腦上用那次檢測的公鑰加密，入口網站只收到密文，使用者在檢測頁用自己的報告鑰匙打開（規劃見 toomore/anoni-net-ws#559）：
@@ -183,7 +201,7 @@ python3 tools/research/research.py done --dir $R/<ID>-open --also $R/report.json
 
 `research list` 列出已經結束、資料還在保存期間的研究檢測，以及哪些已經有研究報告。標出 `maintainers only, no Claude` 的，是使用者在同意頁勾選了「不要經 Claude 判讀」：那次解開的資料、`destinations.csv`、比較摘要與報告的草稿都不交給 Claude 或其他 AI 模型，由維護者自己判讀與撰寫。`key` 印出使用者的瀏覽器產生的公鑰，公鑰本來就是公開的值。`seal` 先做 `check` 的檢查，再用跟分析主機相同的方式加密（`analyze.py` 的 `sealed_output`，種類是 `research`），後量子的公鑰需要 age 1.4.0。`deliver` 只收 `seal` 的輸出，確認跟那次檢測的鑰匙種類相符，再次執行會取代前一份。研究報告跟著那筆檢測保存與刪除，使用者的站內信箱出現「研究報告可以看了」的通知。
 
-放上檢測頁之後執行 `done`，刪除 `open` 解開的資料夾與報告的檔案。`done` 只刪除 `open` 留下標記（`.vessel-research-opened`）的資料夾，改版之前解開的資料夾沒有標記，要手動刪除。隱私權政策寫了維護者電腦上的副本在研究報告放上檢測頁之後刪除，最晚在檢測結束後 30 天內。
+放上檢測頁之後執行 `done`，刪除 `open` 解開的資料夾（包含 `findings.json` 與判讀 session 的 `.claude-session`）與報告的檔案。`done` 只刪除 `open` 留下標記（`.vessel-research-opened`）的資料夾，改版之前解開的資料夾沒有標記，要手動刪除。隱私權政策寫了維護者電腦上的副本在研究報告放上檢測頁之後刪除，最晚在檢測結束後 30 天內。
 
 ### 跟上次比較的摘要
 

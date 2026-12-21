@@ -548,6 +548,84 @@ class WhereItWrites(unittest.TestCase):
         self.assertTrue((out / research.OPENED_MARK).is_file())
 
 
+class Findings(Base):
+    """`findings` makes an ordinary inspection's checks again over what `open` wrote, with analyze.py's own code."""
+
+    def setUp(self):
+        super().setUp()
+        self.lists_dir = analyze.HOME / "lists"
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.addCleanup(os.umask, os.umask(0o022))
+        self.opened = Path(d.name) / "opened"
+        self.opened.mkdir()
+        (self.opened / research.OPENED_MARK).write_text("opened\n")
+        # two captures, as `open` writes them: the device looks a listed name up, then connects to it
+        (self.opened / "a.logs.json").write_text(json.dumps(logs(dns=[dns("x.evil.example")])))
+        (self.opened / "a.pcap").write_bytes(pcap(101, [(T0, segment("10.8.1.3", 50000, "1.1.1.1", 443, 100))]))
+        (self.opened / "b.logs.json").write_text(json.dumps(logs(
+            dns=[dns("x.evil.example", ts=T0 + 3600)],
+            conn=[{"ts": T0 + 3600, "uid": "C1", "id.orig_h": "10.8.1.3", "id.orig_p": 50001, "id.resp_h": "1.1.1.1",
+                   "id.resp_p": 443, "proto": "tcp", "history": "ShADadfF"}])))
+        # the lists are the analysis host's, there already: nothing is downloaded
+        self.update = mock.patch.object(analyze, "update_lists", side_effect=AssertionError("downloaded"))
+        self.update.start()
+        self.addCleanup(self.update.stop)
+
+    def run_main(self, *argv):
+        with mock.patch.object(sys, "argv", ["research.py", *argv]), redirect_stderr(io.StringIO()) as err:
+            research.main()
+        return err.getvalue()
+
+    def test_the_checks_are_an_ordinary_inspections(self):
+        home = analyze.HOME
+        (report,) = research.findings(self.opened, self.lists_dir)
+        self.assertEqual(report["address"], "10.8.1.3")
+        self.assertEqual({c["id"]: c["count"] for c in report["checks"]}["cti"], 2)
+        (hit,) = [f for f in report["findings"] if f["kind"] == "cti"]
+        self.assertEqual((hit["name"], hit["count"]), ("evil.example", 2))
+        # the lists' date goes with the checks, and analyze.py is left as it was
+        self.assertIsNotNone(report["lists_at"])
+        self.assertEqual(analyze.HOME, home)
+        self.assertEqual(sorted(p.name for p in self.lists_dir.iterdir()), sorted(analyze.list_files()))
+
+    def test_lists_a_day_old_are_downloaded_again(self):
+        old = time.time() - 2 * 86400
+        for path in self.lists_dir.iterdir():
+            os.utime(path, (old, old))
+        self.update.stop()
+        with mock.patch.object(analyze, "update_lists", return_value=[]) as update:
+            research.findings(self.opened, self.lists_dir)
+        update.assert_called_once()
+        self.update.start()
+
+    def test_written_next_to_the_opened_data_for_done_to_delete(self):
+        out = self.run_main("findings", "--dir", str(self.opened), "--lists", str(self.lists_dir))
+        self.assertIn("10.8.1.3: spyware 0, stalkerware 0, malware 0, cti 2", out)
+        written = self.opened / research.FINDINGS
+        self.assertEqual(json.loads(written.read_text())[0]["address"], "10.8.1.3")
+        self.assertEqual(written.stat().st_mode & 0o777, 0o600)
+        self.run_main("done", "--dir", str(self.opened))
+        self.assertFalse(self.opened.exists())
+
+    def test_a_folder_open_did_not_write_is_never_marked(self):
+        (self.opened / research.OPENED_MARK).unlink()
+        with self.assertRaises(SystemExit) as stopped:
+            self.run_main("findings", "--dir", str(self.opened), "--lists", str(self.lists_dir))
+        self.assertIn("--out", str(stopped.exception))
+        out = self.opened.parent / "findings.json"
+        self.run_main("findings", "--dir", str(self.opened), "--lists", str(self.lists_dir), "--out", str(out))
+        self.assertTrue(out.is_file())
+        self.assertFalse((self.opened / research.OPENED_MARK).exists())
+        self.assertFalse((self.opened / research.FINDINGS).exists())
+        # nor written inside a repository
+        repo = self.opened.parent / "repo"
+        (repo / ".git").mkdir(parents=True)
+        with self.assertRaises(SystemExit) as stopped:
+            self.run_main("findings", "--dir", str(self.opened), "--lists", str(self.lists_dir), "--out", str(repo / "f.json"))
+        self.assertIn("inside the git repository", str(stopped.exception))
+
+
 class ResearchReportTool(unittest.TestCase):
     """A research report as the maintainers write it: checked to have the page's shape, sealed to the person's key, and
     what `open` wrote deleted after."""
