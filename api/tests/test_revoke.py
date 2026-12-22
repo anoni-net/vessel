@@ -3,7 +3,7 @@
 import pytest
 from conftest import HEADERS, create, needs_db
 
-from app import jobs, worker
+from app import jobs, nodes, worker
 from app.nodes import NodeError, SSHNode
 
 pytestmark = needs_db
@@ -108,3 +108,19 @@ def test_only_awgctls_own_not_found_counts_as_removed(monkeypatch, stderr, gone)
         else:
             with pytest.raises(NodeError):
                 call("node", "d-abcdefghijkl")
+
+
+def test_the_preshared_key_is_not_in_the_ssh_command(monkeypatch):
+    ran = {}
+
+    def run(command, **kw):
+        ran.update(kw, command=command)
+        return nodes.subprocess.CompletedProcess(command, 0, '{"ok": true}', "")
+
+    monkeypatch.setattr(nodes.subprocess, "run", run)
+    assert SSHNode("key", "known_hosts").add_pubkey("node-sg", "d-1", "PUB", "SECRET", "ads") == {"ok": True}
+    assert ran["command"][-1] == "add-pubkey d-1 PUB - ads"
+    assert not any("SECRET" in part for part in ran["command"]) and ran["input"] == "SECRET\n"
+    # the other calls send nothing, and do not hand on whatever this process has for stdin
+    SSHNode("key", "known_hosts").usage("node-sg")
+    assert ran["input"] == ""

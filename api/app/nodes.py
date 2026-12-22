@@ -74,10 +74,10 @@ class SSHNode:
             cmd += ["-o", "ProxyCommand=" + shlex.join(["ssh", *options, "-W", "%h:%p", jump])]
         return [*cmd, f"{self.user}@{host}", " ".join(args)]
 
-    def _run(self, host: str, *args: str, jump: str | None = None) -> str:
+    def _run(self, host: str, *args: str, jump: str | None = None, stdin: str = "") -> str:
         cmd = self._command(host, *args, jump=jump)
         try:
-            done = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=self.timeout)
+            done = subprocess.run(cmd, check=False, input=stdin, capture_output=True, text=True, timeout=self.timeout)
         except subprocess.TimeoutExpired as e:
             raise NodeError("timeout") from e
         except UnicodeDecodeError as e:
@@ -87,7 +87,8 @@ class SSHNode:
         return done.stdout
 
     def add_pubkey(self, host, device_id, public_key, psk, dns_filter):
-        return json.loads(self._run(host, "add-pubkey", device_id, public_key, psk, dns_filter))
+        # the preshared key goes over stdin: arguments show in the process lists here and on the node
+        return json.loads(self._run(host, "add-pubkey", device_id, public_key, "-", dns_filter, stdin=f"{psk}\n"))
 
     def remove(self, host, device_id):
         try:
