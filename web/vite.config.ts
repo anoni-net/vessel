@@ -45,6 +45,8 @@ export default defineConfig(({ isSsrBuild }) => ({
     proxy: { "/api/": "http://127.0.0.1:8090" },
   },
   plugins: ONION ? [onionHtml()] : [],
+  // vite 8.4 allows one preview per cacheDir; the tests serve both builds side by side (playwright.config.ts)
+  cacheDir: ONION ? "node_modules/.vite-onion" : "node_modules/.vite",
   preview: {
     headers: { "Content-Security-Policy": ONION ? CSP_ONION : CSP },
     // tests/analytics.spec.ts reaches the preview as vessel.anoni.net
