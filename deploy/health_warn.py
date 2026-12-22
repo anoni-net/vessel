@@ -17,7 +17,8 @@ VESSEL_DNSBL_STATE。節點不記錄連線的目的地，有裝置寄垃圾信�
 黑名單是我們看得到的少數訊號之一。
 
 用量與節點計數也另外比對：本月上傳超過下載、照目前的速度月底前會用完額度、已經用完額度的帳號數，
-有任何一項變多時推播；節點的 BitTorrent 與連線數上限的計數從 0 變成大於 0 時推播；某個城市今天同時
+有任何一項變多時推播；節點的 BitTorrent 與連線數上限的計數從 0 變成大於 0 時推播；節點的 DNS 解析器異常
+結束時推播，之後次數每多一倍再推一次；某個城市今天同時
 連不上的裝置達到 FAILING_ALERT 台，或比上次更多時推播。都只有總數，
 沒有帳號或裝置，上一次的結果記在 VESSEL_USAGE_STATE。
 
@@ -97,6 +98,7 @@ NODE_SIGNALS = {
     "bt-handshake": "BitTorrent 握手的封包",
     "bt-tracker": "BitTorrent tracker 請求的封包",
     "over-device-limit": "裝置連線數到上限、被拒絕的新連線",
+    "resolver-exits": "DNS 解析器異常結束、自動重新啟動",
 }
 # Lists that answer through the host's resolver (checked on m6, 2026-11). Spamhaus refuses queries that come through
 # public resolvers (it answers 127.255.255.254, read here as unknown); with its free DQS key, add
@@ -358,12 +360,13 @@ def watch_dnsbl(data: dict) -> None:
 def usage_counts(data: dict) -> dict[str, int]:
     """What to compare between runs: each usage flag's count of accounts, and `region:name` set to 1 for each node
     total worth a notice that is above zero. A node total counts as present or not, so P2P that goes on is told
-    once, not every run; it goes back to 0 when the node's container restarts."""
+    once, not every run; it goes back to 0 when the node's container restarts. The resolvers' exits are told again as
+    they double (the number of binary digits), so one that keeps stopping is not a notice every run."""
     counts = {k: int(v) for k, v in data.get("usage_flags", {}).items() if k in USAGE_FLAGS}
     for region, node in data.get("node_totals", {}).items():
         for name, value in node.get("counts", {}).items():
             if name in NODE_SIGNALS and value > 0:
-                counts[f"{region}:{name}"] = 1
+                counts[f"{region}:{name}"] = int(value).bit_length() if name == "resolver-exits" else 1
     # today's most at once: told when it reaches FAILING_ALERT and each time it goes higher, back to none the next day
     for region, value in data.get("failing", {}).items():
         if value >= FAILING_ALERT:
@@ -386,6 +389,8 @@ def usage_body(data: dict, now: dict[str, int], before: dict[str, int]) -> str:
             if f"{region}:{name}" in now:
                 fresh = "，新出現" if f"{region}:{name}" not in before else ""
                 lines.append(f"- {region} 節點的{label}：{node['counts'][name]} 次（節點 {node['since'][:16]} UTC 啟動以來{fresh}）")
+                if name == "resolver-exits":
+                    lines.append("  解析器停止時，裝置連得上節點卻打不開網站。原因的查法見 node/README.md 的「解析器的自動恢復」")
         # how much those connections moved (node/start.sh, bt-up-bytes and bt-down-bytes); older nodes send none
         c = node.get("counts", {})
         if any(f"{region}:{n}" in now for n in NODE_SIGNALS if n.startswith("bt-")) and "bt-down-bytes" in c:
@@ -413,7 +418,9 @@ def watch_usage(data: dict) -> None:
     risen = sorted(k for k, v in now.items() if v > before.get(k, 0))
     if risen:
         try:
-            notify("Vessel 用量或節點計數有異常", usage_body(data, now, before), "default", "mag")
+            # without its resolvers a node opens no site: more urgent than the counts of accounts
+            priority = "high" if any(k.endswith(":resolver-exits") for k in risen) else "default"
+            notify("Vessel 用量或節點計數有異常", usage_body(data, now, before), priority, "mag")
         except Exception as err:
             print(f"vessel usage: 推播失敗：{err}", file=sys.stderr)
             return

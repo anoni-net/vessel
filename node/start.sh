@@ -127,8 +127,33 @@ unbound-anchor -a /var/lib/unbound/root.key || true
 for p in none filter; do
   cp /var/lib/unbound/root.key /var/lib/unbound/root-$p.key
   chown unbound:unbound /var/lib/unbound/root-$p.key
-  unbound -c /etc/unbound/conf.d/$p.conf
 done
 
-trap 'pkill -x unbound; awg-quick down "$CONF"; exit 0' TERM INT
+# Each resolver runs in the foreground of a loop that starts it again when it stops: after 2 seconds, then twice as long
+# each time it stops within a minute, up to a minute. A stop with an error is written to /run/resolver-<name>.exits, in
+# memory and gone with the container: how many so far, when, unbound's exit code and the reason it gave, the last 20.
+# awgctl passes the count on (node_totals) and the portal's host sends a notice. Of what unbound prints only a "fatal
+# error" is kept, which is about its files, addresses and memory; everything else is dropped unread. A stop without an
+# error was asked for (kill, unbound-control stop) and is not counted.
+resolver() { # none or filter
+  exits=0 pause=2
+  while :; do
+    began=$(date +%s)
+    end=$({ code=0; unbound -d -c "/etc/unbound/conf.d/$1.conf" || code=$?; echo "exit $code"; } 2>&1 |
+      awk '{ i = index($0, "fatal error: ") } i { why = substr($0, i + 13, 300) } /^exit [0-9]+$/ { code = $2 } END { print code, why }')
+    [ $(($(date +%s) - began)) -lt 60 ] || pause=2
+    if [ "${end%% *}" != 0 ]; then
+      exits=$((exits + 1)) log=/run/resolver-$1.exits
+      { tail -n 19 "$log" 2>/dev/null || true; echo "$exits $(date -u +%Y-%m-%dT%H:%M:%SZ) $end"; } > "$log.new" && mv "$log.new" "$log" || true
+    fi
+    sleep $pause
+    pause=$((pause * 2)); [ $pause -le 60 ] || pause=60
+  done
+}
+resolver none & loops=$!
+resolver filter & loops="$loops $!"
+
+# the loops first, or they would start the resolvers again
+# shellcheck disable=SC2086  # two process ids
+trap 'kill $loops; pkill -x unbound; awg-quick down "$CONF"; exit 0' TERM INT
 while :; do sleep 3600 & wait $!; done

@@ -30,6 +30,7 @@ case "\$*" in
   *"iptables -t filter -A"*) a="\$*"; r="\${a#*filter }"; [ ! -e "$TMP/ipt-add-fail" ] || exit 1; echo "\$r" >> "$TMP/filter" ;;
   *"iptables -t filter -D"*) a="\$*"; r="\${a#*filter }"; [ ! -e "$TMP/ipt-fail" ] || exit 1; grep -vxF -- "-A \${r#-D }" "$TMP/filter" > "$TMP/filter.new" || true; mv "$TMP/filter.new" "$TMP/filter" ;;
   *"awg show awg0 dump"*) echo "x	x	443	off"; for f in "$N"/peers/*.conf; do [ -e "\$f" ] || continue; printf '%s\t(none)\t(none)\t%s\t0\t0\t0\toff\n' "\$(awk '/^PublicKey/ {print \$3}' "\$f")" "\$(awk '/^AllowedIPs/ {print \$3 \$4}' "\$f")"; done ;;
+  *"resolver-*.exits"*) [ -e "$TMP/exits" ] || exit 1; cat "$TMP/exits" ;;
   *"iptables -nvxL VESSEL-NEW"*) printf 'Chain VESSEL-NEW (1 references)\n    pkts      bytes target     prot opt in     out     source               destination\n      40     2400 RETURN     0    --  *      *       0.0.0.0/0            0.0.0.0/0            /* new-connections */\n' ;;
   *"iptables -nvxL VESSEL-P2P-BYTES"*) [ -e "$TMP/p2p" ] || exit 1; printf 'Chain VESSEL-P2P-BYTES (1 references)\n    pkts      bytes target     prot opt in     out     source               destination\n      40     5200 RETURN     0    --  awg0   *       0.0.0.0/0            0.0.0.0/0            /* bt-up-bytes */\n      90   120000 RETURN     0    --  *      awg0    0.0.0.0/0            0.0.0.0/0            /* bt-down-bytes */\n' ;;
   *"iptables -nvxL VESSEL-P2P"*) [ -e "$TMP/p2p" ] || exit 1; printf 'Chain VESSEL-P2P (1 references)\n    pkts      bytes target     prot opt in     out     source               destination\n       3      180 CONNMARK   17   --  *      *       0.0.0.0/0            0.0.0.0/0            STRING match  "d1:ad2:id20:" ALGO name bm TO 100 CONNMARK or 0x10000\n       3      180 RETURN     17   --  *      *       0.0.0.0/0            0.0.0.0/0            STRING match  "d1:ad2:id20:" ALGO name bm TO 100 /* bt-dht */\n       0        0 RETURN     6    --  *      *       0.0.0.0/0            0.0.0.0/0            STRING match  "BitTorrent protocol" ALGO name bm TO 100 /* bt-handshake */\n' ;;
@@ -252,6 +253,12 @@ assert json.load(sys.stdin)["totals"] == {"bt-dht": 3, "bt-down-bytes": 120000, 
 awgctl list --json | python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin), list)' || fail "list with totals around"
 [ "$(awgctl p2p | tail -n +2)" = "$(printf 'bt-dht\t3\nbt-down-bytes\t120000\nbt-handshake\t0\nbt-up-bytes\t5200\nnew-connections\t40')" ] || fail "p2p"
 rm "$TMP/p2p"
+# the last line of each resolver's record: how many times it stopped, when, the exit code and the reason
+printf '2 2026-12-22T13:56:51Z 1 could not open autotrust file for writing\n1 2026-12-22T13:56:52Z 137 \n' > "$TMP/exits"
+awgctl usage --json | python3 -c '
+import json, sys
+assert json.load(sys.stdin)["totals"] == {"new-connections": 40, "resolver-exits": 3}' || fail "usage totals with resolver exits"
+rm "$TMP/exits"
 awgctl throttle on nobody 2> /dev/null && fail "throttled a device that does not exist"
 awgctl throttle on "t-1;reboot" 2> /dev/null && fail "accepted a malformed name"
 # a suspended peer keeps its address and can be throttled before it comes back

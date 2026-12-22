@@ -102,12 +102,15 @@ throttle_clear() { # ipv4
 
 # the throttled tunnel addresses, one a line; none when the chain is not there yet
 # VESSEL-NEW, VESSEL-P2P and VESSEL-LIMIT in node/start.sh, as name<TAB>packets: totals for the node since the
-# container started, nothing per device. A chain a node does not have yet is left out.
+# container started, nothing per device. A chain a node does not have yet is left out. resolver-exits is how many times
+# the resolvers stopped with an error and were started again (resolver in node/start.sh), left out while there are none.
 node_totals() {
   local chain
   # packets for each name, bytes for the names that end in -bytes (VESSEL-P2P-BYTES)
   for chain in VESSEL-NEW VESSEL-P2P VESSEL-P2P-BYTES VESSEL-LIMIT; do docker exec $C iptables -nvxL $chain 2>/dev/null || true; done |
     awk '$1 ~ /^[0-9]+$/ { for (i = 1; i < NF; i++) if ($i == "/*") n[$(i + 1)] += ($(i + 1) ~ /-bytes$/ ? $2 : $1) } END { for (k in n) print k "\t" n[k] }' | sort
+  { docker exec $C sh -c 'for f in /run/resolver-*.exits; do tail -n 1 "$f"; done' 2>/dev/null || true; } |
+    awk '$1 ~ /^[0-9]+$/ { n += $1 } END { if (n) print "resolver-exits\t" n }'
 }
 
 throttle_list() {

@@ -135,9 +135,31 @@ sleep 3
 [ "$(x sh -c 'pgrep -x unbound | wc -l')" = 2 ] || fail "a resolver went away after the HUP"
 x nslookup -timeout=3 localhost 10.8.1.253 >/dev/null || fail "no answer after the HUP"
 ok "the resolvers reload on a HUP"
+
+# a resolver that stops comes back by itself; a stop with an error is counted with its reason, one that was asked for is not
+two() { for _ in $(seq 30); do sleep 1; [ "$(x sh -c 'pgrep -x unbound | wc -l')" = 2 ] && return; done; return 1; }
+[ -z "$(x sh -c 'cat /run/resolver-*.exits 2>/dev/null')" ] || fail "a resolver stopped with an error during the test: $(x sh -c 'cat /run/resolver-*.exits')"
+x sh -c 'kill "$(cat /run/unbound-none.pid)"'; sleep 1; two || fail "the resolver did not come back after a stop"
+x test ! -e /run/resolver-none.exits || fail "a stop that was asked for was counted"
+x sh -c 'kill -9 "$(cat /run/unbound-filter.pid)"'; sleep 1; two || fail "the resolver did not come back after it was killed"
+x grep -qE '^1 [0-9TZ:-]+ 137 ?$' /run/resolver-filter.exits || fail "the killed resolver was not counted: $(x cat /run/resolver-filter.exits)"
+for _ in $(seq 10); do x nslookup -timeout=2 localhost 10.8.1.253 >/dev/null 2>&1 && break; sleep 1; done
+x nslookup -timeout=3 localhost 10.8.1.253 >/dev/null || fail "no answer from the resolver that came back"
+# as on 2026-12-22: unbound cannot write its root key
+x sh -c 'chown root:root /var/lib/unbound; kill "$(cat /run/unbound-none.pid)"'; sleep 4
+x sh -c 'for i in 1 2 3 4 5 6; do nslookup -timeout=2 -type=a example.com 10.8.1.1 >/dev/null 2>&1; [ -e /run/resolver-none.exits ] && break; sleep 1; done; true'
+if x test -e /run/resolver-none.exits; then
+  x grep -q 'could not open autotrust file' /run/resolver-none.exits || fail "the reason was not kept: $(x cat /run/resolver-none.exits)"
+  ok "the reason a resolver gave is kept"
+else echo "note  the resolver did not look up the root key (no internet?), so its reason was not checked"; fi
+x chown unbound:unbound /var/lib/unbound; two || fail "the resolver did not come back once it could write"
+ok "a resolver that stops is started again and counted"
 if [[ " ${GRANTS[*]} " == *" --read-only "* ]]; then
   for f in /usr/bin/x /etc/x /var/lib/x /opt/x; do x sh -c "touch $f" 2>/dev/null && fail "$f is writable"; done
   [ "$(x stat -c %U /var/lib/unbound/root-filter.key)" = unbound ] || fail "the filter resolver's root key is not unbound's"
   ok "the image's files are read-only; the node writes only to memory and its volumes"
 fi
+began=$(date +%s); docker stop -t 20 $NAME >/dev/null
+[ $(($(date +%s) - began)) -lt 15 ] && [ "$(docker inspect -f '{{.State.ExitCode}}' $NAME)" = 0 ] || fail "the container did not stop in order"
+ok "the container stops in order"
 echo "caps: ok"

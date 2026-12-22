@@ -255,6 +255,26 @@ def test_a_rise_in_unusual_usage_is_notified(tmp_path, monkeypatch):
     assert len(sent) == 3
 
 
+def test_resolver_exits_are_notified_as_they_double(tmp_path, monkeypatch):
+    sent = []
+    monkeypatch.setattr(health_warn, "USAGE_STATE", tmp_path / "usage.state")
+    monkeypatch.setattr(health_warn, "notify", lambda title, body, priority, tags: sent.append((priority, body)))
+
+    def run(exits):
+        counts = {"new-connections": 50} | ({"resolver-exits": exits} if exits else {})
+        health_warn.watch_usage({"usage_flags": {"upload": 0, "pace": 0, "quota": 0},
+                                 "node_totals": {"jp": {"since": "2026-12-22T13:56:22.5Z", "counts": counts}}})
+        return len(sent)
+
+    assert run(0) == 0
+    assert run(1) == 1
+    assert sent[0][0] == "high"
+    assert "- jp 節點的DNS 解析器異常結束、自動重新啟動：1 次（節點 2026-12-22T13:56 UTC 啟動以來，新出現）" in sent[0][1]
+    assert [run(n) for n in (1, 2, 3, 4, 7, 8)] == [1, 2, 2, 3, 3, 4]
+    # a container restart starts the count over
+    assert run(0) == 4 and run(1) == 5
+
+
 def test_an_older_backend_sends_no_usage_notice(tmp_path, monkeypatch):
     monkeypatch.setattr(health_warn, "USAGE_STATE", tmp_path / "usage.state")
     monkeypatch.setattr(health_warn, "notify", lambda *args: (_ for _ in ()).throw(AssertionError("sent")))

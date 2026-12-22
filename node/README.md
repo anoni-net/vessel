@@ -146,7 +146,7 @@ command="/usr/local/sbin/awgctl-remote",restrict,from="<入口網站主機的 ta
 - Quad9 看得到節點的 IP 與查詢的網域，看不到裝置的 IP。TLS 讓節點的主機商與上游業者看不到查詢的內容
 - 這個 unbound 仍做 DNSSEC 驗證。Quad9 擋下未簽章的網域時回 NXDOMAIN，擋下有簽章的網域時驗證失敗，回 SERVFAIL，兩者都打不開。拿掉驗證的話，`forward-first` 會把 Quad9 對驗證失敗的網域回的 SERVFAIL 當成故障，改由自己查詢，反而放行偽造的回應
 - Quad9 無法連線時（`forward-first`），前面 1 到 2 分鐘的新查詢會逾時，之後改由 unbound 自行遞迴查詢，名單與 DNSSEC 驗證仍然有效
-- `tls-cert-bundle` 只在 unbound 啟動時讀取，第一次加上轉發時要重啟有過濾的 unbound，`pkill -HUP` 不會生效，查詢會退回自行遞迴：`docker exec vessel-node sh -c 'kill "$(cat /run/unbound-filter.pid)"; sleep 2; unbound -c /etc/unbound/conf.d/filter.conf'`
+- `tls-cert-bundle` 只在 unbound 啟動時讀取，第一次加上轉發時要重啟有過濾的 unbound，`pkill -HUP` 不會生效，查詢會退回自行遞迴：`docker exec vessel-node sh -c 'kill "$(cat /run/unbound-filter.pid)"'`，`start.sh` 在 2 秒後重新啟動它
 - 裝置清單的擋下次數只算名單擋下的，Quad9 的 NXDOMAIN 看起來跟一般的網域不存在相同，無法分開計數
 - Quad9 誤擋時，在 `unbound/forward-quad9.conf` 替該名稱加一個 `forward-zone`，轉給不過濾的 `9.9.9.10@853#dns10.quad9.net`，並列進名單頁的排除的網域
 - 入口網站的查詢（`api/app/blocklists.py`）同時問 `9.9.9.9` 與 `9.9.9.10`，只有前者回 NXDOMAIN 時，判定為 Quad9 擋下
@@ -232,9 +232,19 @@ command="/usr/local/sbin/awgctl-remote",restrict,from="<入口網站主機的 ta
 
 有過濾的兩個位址另外對 `use-application-dns.net` 回 NXDOMAIN。這是 Firefox 的偵測網域，Firefox 每次啟動與切換網路時查詢它，查不到就關掉預設開啟的 DNS over HTTPS，查詢才會繼續經過 Vessel、讓過濾生效。不過濾的解析器不回應這個訊號，因為它的意思是「這個網路有過濾」。使用者手動指定其他安全 DNS 服務時不受影響，過濾仍然不會生效。
 
-改了 `unbound/*.conf` 之後，用 `deploy.sh` 放到節點的 `/opt/vessel-node/unbound/`，它會用 `docker exec vessel-node unbound-checkconf /etc/unbound/conf.d/filter.conf` 檢查，通過之後在節點上執行 `docker exec vessel-node pkill -HUP -x unbound` 重新載入。`filter.conf` 引用的 `vessel.zone` 與 `forward-*.conf` 由 `deploy.sh` 一起放上去，`forward.conf` 的連結由 `run.sh` 建立，還沒執行過這一版 `run.sh` 的節點先用 `ln -sfn forward-quad9.conf /opt/vessel-node/unbound/forward.conf` 補上（台北是 `forward-cloudflare.conf`）。少了其中任何一個，unbound 在 HUP 時會結束，`.253` 與 `.254` 都停止回應，`unbound-checkconf` 可以事先發現。設定檔是掛進容器的，不必重啟容器，VPN 連線不會中斷。HUP 會讓兩個解析器同時重讀名單，載入期間不回應查詢，2026-10-29 在東京實測擋廣告的解析器停了一兩分鐘，所以先寫一筆服務狀態紀錄。
+改了 `unbound/*.conf` 之後，用 `deploy.sh` 放到節點的 `/opt/vessel-node/unbound/`，它會用 `docker exec vessel-node unbound-checkconf /etc/unbound/conf.d/filter.conf` 檢查，通過之後在節點上執行 `docker exec vessel-node pkill -HUP -x unbound` 重新載入。`filter.conf` 引用的 `vessel.zone` 與 `forward-*.conf` 由 `deploy.sh` 一起放上去，`forward.conf` 的連結由 `run.sh` 建立，還沒執行過這一版 `run.sh` 的節點先用 `ln -sfn forward-quad9.conf /opt/vessel-node/unbound/forward.conf` 補上（台北是 `forward-cloudflare.conf`）。少了其中任何一個，unbound 在 HUP 時會結束，補上檔案之前無法重新啟動，`.253` 與 `.254` 都停止回應，`unbound-checkconf` 可以事先發現。設定檔是掛進容器的，不必重啟容器，VPN 連線不會中斷。HUP 會讓兩個解析器同時重讀名單，載入期間不回應查詢，2026-10-29 在東京實測擋廣告的解析器停了一兩分鐘，所以先寫一筆服務狀態紀錄。
 
 名單更新時不用 HUP。`pull-lists.sh` 先比對序號，主機比較新的名單才用 `unbound-control auth_zone_transfer` 取得變動的部分，這個指令會略過序號檢查，沒有變動的名單也照樣傳送，六份一起約中斷 10 秒。有過濾的解析器有一個只在容器內的控制 socket（`/run/unbound-filter.ctl`）。傳送期間 `.253` 與 `.254` 會暫停一下，2026-11-09 在東京實測，廣告名單增減 2,500 個網域約 0.5 秒，CTI 的一般變動約 1.8 秒，不過濾的 `.1` 照常運作。主機無法連線時，節點繼續用手上的名單，unbound 把收到的名單存在 `/var/lib/unbound-rpz`，重啟不必重新傳送。
+
+### 解析器的自動恢復
+
+兩個解析器停止時，`start.sh` 在 2 秒後重新啟動，一分鐘內又停止的話，間隔每次加倍，最長一分鐘。因為錯誤停止的次數、時間、結束碼與 unbound 給的原因記在容器裡的 `/run/resolver-none.exits` 與 `/run/resolver-filter.exits`，各留最近 20 筆，只在記憶體裡，容器重啟就消失。unbound 的輸出只保留 `fatal error` 這一種，內容是檔案、位址或記憶體的問題，其他一律丟棄，不含查詢的網域。用 `kill` 或 `unbound-control stop` 停止的不計入。
+
+```bash
+docker exec vessel-node sh -c 'cat /run/resolver-*.exits'     # 次數、時間（UTC）、結束碼、原因，結束碼 137 是被強制結束，多半是記憶體不足
+```
+
+次數由 `awgctl usage --json` 的 `totals` 帶到入口網站（`resolver-exits`），`deploy/health_warn.py` 在第一次出現時推播，之後次數每多一倍再推一次。
 
 ## 容器內的防火牆
 
