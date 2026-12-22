@@ -597,9 +597,8 @@ def messages(conn: psycopg.Connection, args: argparse.Namespace) -> None:
             (args.region, args.group, Jsonb(texts), args.days),
         ).fetchone()
         print(f"added message {row[0]}")
-    elif args.action == "delete":
-        if conn.execute("DELETE FROM messages WHERE id = %s", (args.id,)).rowcount == 0:
-            sys.exit(f"no message {args.id}")
+    elif args.action == "delete" and conn.execute("DELETE FROM messages WHERE id = %s", (args.id,)).rowcount == 0:
+        sys.exit(f"no message {args.id}")
     # what a group's leaders wrote to their group is theirs: listed, never shown here, like the rest of a group
     for mid, region, group, leader, title, created, until in conn.execute(
         "SELECT id, region_id, group_code, from_leader, texts -> 'zh-TW' ->> 'title', created_at, expires_on "
