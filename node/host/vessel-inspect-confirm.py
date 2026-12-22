@@ -8,7 +8,9 @@ Opening the link confirms nothing: the page asks, and the person presses the but
 device load an address (an image, a redirect), so the confirmation is a form sent from this page itself, with a value
 only this page was given.
 
-Runs in the container's network namespace (vessel-inspect-confirm.sh). Without a certificate it does not start."""
+Runs in the container's network namespace (vessel-inspect-confirm.sh). Without a certificate it does not start. It
+starts as root, for that namespace, port 443 and the certificate's key, and then serves as a user that owns nothing on
+the node but the directory the confirmations go to: whatever a device sends is read without root."""
 
 import hashlib
 import hmac
@@ -30,6 +32,9 @@ LISTEN = os.environ.get("VESSEL_CONFIRM_LISTEN", "10.8.1.1")
 PORT = int(os.environ.get("VESSEL_CONFIRM_PORT", "443"))
 SUBNET = os.environ.get("VESSEL_CONFIRM_SUBNET", "10.8.1.")
 CODE = re.compile(r"^/c/([A-Z0-9]{16})/?$")
+# Whom it serves as. No account goes with the number, so nothing else on the node runs as it or owns files as it; it is in
+# the range systemd leaves unused (https://systemd.io/UIDS-GIDS/). vessel-inspect-confirm.service makes CONFIRMS for it.
+UID = 61180
 # a confirmation the portal has not read by then is of no use to anybody (awgctl inspect confirms drops them too)
 KEEP_SECONDS = 3600
 # One device cannot keep the page from the others: a connection gets this long for the TLS handshake and for each
@@ -38,6 +43,8 @@ TIMEOUT = 10
 PER_ADDRESS = 4
 CONNECTIONS = 128
 MAX_BODY = 256
+# how long the page may stay open before the button is pressed
+TOKEN_SECONDS = 1800
 # a longer body is read and dropped up to this much, then the connection is closed
 MAX_DRAIN = 16 * 1024
 # made anew each time the service starts: a page open across a restart is loaded again
@@ -67,10 +74,29 @@ _open: dict[str, int] = {}
 _open_lock = threading.Lock()
 
 
-def token(code: str, address: str) -> str:
+def token(code: str, address: str, at: int | None = None) -> str:
     """What the page puts in its form: only someone who was given the page by this service, for this code and from
-    this address, has it. A page elsewhere cannot read ours, so it cannot send the form for the device."""
-    return hmac.new(SECRET, f"{code} {address}".encode(), hashlib.sha256).hexdigest()
+    this address, has it. A page elsewhere cannot read ours, so it cannot send the form for the device. It says when
+    the page was given, and is good for TOKEN_SECONDS."""
+    at = int(time.time()) if at is None else at
+    return f"{at}.{hmac.new(SECRET, f'{at} {code} {address}'.encode(), hashlib.sha256).hexdigest()}"
+
+
+def valid(sent: str, code: str, address: str) -> bool:
+    at = sent.partition(".")[0]
+    if not re.fullmatch(r"[0-9]{1,12}", at):
+        return False
+    return (hmac.compare_digest(sent.encode(), token(code, address, int(at)).encode())
+            and 0 <= time.time() - int(at) <= TOKEN_SECONDS)
+
+
+def drop_root() -> None:
+    """Give up root for good: no way back (the saved ids go too), and no capability is left."""
+    if os.getuid() != 0:
+        return
+    os.setgroups([])
+    os.setresgid(UID, UID, UID)
+    os.setresuid(UID, UID, UID)
 
 
 def record(code: str, address: str) -> None:
@@ -169,7 +195,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
             return self.reply(403, AGAIN)
         sent = urllib.parse.parse_qs(form).get("token", [""])[0]
-        if not hmac.compare_digest(sent.encode(), token(code, self.client_address[0]).encode()):
+        if not valid(sent, code, self.client_address[0]):
             return self.reply(403, AGAIN)
         record(code, self.client_address[0])
         return self.reply(200, DONE)
@@ -205,7 +231,9 @@ def main() -> None:
     if not cert.exists() or not key.exists():
         print(f"no certificate in {cert.parent}, nothing to serve", file=sys.stderr)
         return
-    serve((LISTEN, PORT), cert, key).serve_forever()
+    server = serve((LISTEN, PORT), cert, key)
+    drop_root()
+    server.serve_forever()
 
 
 if __name__ == "__main__":

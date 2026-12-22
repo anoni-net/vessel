@@ -283,7 +283,9 @@ systemctl daemon-reload && systemctl enable --now vessel-inspect-restore.timer
 
 `awgctl inspect on` 要帶確認碼，節點自行核對那台裝置的通道位址在 1 小時內確認過同一組確認碼，沒有紀錄就不開始。入口網站只負責轉達，裝置沒有確認過的檢測，從入口網站或在節點上手動執行都無法開啟。
 
-每條連線的 TLS 握手與每次讀取限時 10 秒，每個通道位址同時最多 4 條連線，全部最多 128 條。
+每條連線的 TLS 握手與每次讀取限時 10 秒，每個通道位址同時最多 4 條連線，全部最多 128 條。頁面開著超過 30 分鐘再按確認時，要重新打開連結。
+
+服務以 root 啟動，用來進入容器的網路空間、綁定 443 埠與讀取憑證的私鑰，接著換成沒有對應帳號的 UID 61180 才開始回應。裝置送來的內容都由這個使用者處理，它讀不到私鑰，在 systemd 的沙箱裡也只能寫入 `inspect-confirm/`，這個目錄由單元建立並交給它。`node/test/confirm-unit-test.sh` 在 CI 用真的 systemd 檢查這些限制。
 
 網域 `confirm.vessel.anoni.net` 由節點的解析器解析到 `10.8.1.1`，憑證放在 `/opt/vessel-node/confirm/`（`fullchain.pem`、`privkey.pem`），沒有憑證時服務不會啟動。
 
