@@ -81,6 +81,9 @@ export function Passkeys({ initial, onNewNumber, guard }: {
   const [supported, setSupported] = useState(true);
   // where focus goes after a delete took the focused button away
   const heading = useRef<HTMLHeadingElement>(null);
+  // the passkeys that stay when the number is replaced. None to begin with: someone who had the old number may have
+  // added one of theirs, and the person knows which are their own
+  const [keep, setKeep] = useState<number[]>([]);
   useEffect(() => setSupported(passkeysSupported()), []);
 
   const run = async (what: "add" | "rotate" | number, task: () => Promise<void>) => {
@@ -109,8 +112,12 @@ export function Passkeys({ initial, onNewNumber, guard }: {
     }).then(() => focusLater(() => heading.current, true));
   };
   const rotate = () => {
-    if (!window.confirm(t["passkey.rotate.confirm"])) return;
-    void run("rotate", async () => onNewNumber((await api.rotateNumber(await usePasskey(await api.rotateOptions()))).account_number));
+    const others = list && list.length > 1 && keep.length < list.length;
+    if (!window.confirm(t[others ? "passkey.rotate.confirmOthers" : "passkey.rotate.confirm"])) return;
+    void run("rotate", async () => {
+      const { account_number } = await api.rotateNumber(await usePasskey(await api.rotateOptions()), keep);
+      onNewNumber(account_number);
+    });
   };
 
   return (
@@ -167,6 +174,19 @@ export function Passkeys({ initial, onNewNumber, guard }: {
         <div class="card card--flat stack" data-testid="rotate">
           <h3>{t["passkey.rotate.title"]}</h3>
           <p>{t["passkey.rotate.body"]}</p>
+          {list.length > 1 && (
+            <fieldset class="stack-sm" aria-describedby="rotate-keep-note" disabled={busy !== null}>
+              <legend class="strong">{t["passkey.rotate.keep"]}</legend>
+              <p id="rotate-keep-note" class="small">{t["passkey.rotate.keepNote"]}</p>
+              {list.map((p) => (
+                <label class="check">
+                  <input type="checkbox" checked={keep.includes(p.id)}
+                    onChange={(e) => setKeep(e.currentTarget.checked ? [...keep, p.id] : keep.filter((id) => id !== p.id))} />
+                  <span>{p.label || t["passkey.unnamed"]} <span class="muted small">{fmt(t["passkey.added"], { date: formatDate(locale, p.created_on) })}</span></span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <button class="nb-button" type="button" onClick={rotate} disabled={busy !== null && busy !== "rotate"} aria-disabled={busy === "rotate"} aria-busy={busy === "rotate"}>
             {busy === "rotate" ? <><Spin />{t["busy.passkey"]}</> : <><Icon name="passkey" />{t["passkey.rotate.submit"]}</>}
           </button>

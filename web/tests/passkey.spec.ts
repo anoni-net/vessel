@@ -106,6 +106,48 @@ test("add a passkey on the account page, sign in with it, and get a new account 
   expect(signedWith!.response.signature).toMatch(/^[A-Za-z0-9_-]+$/);
 });
 
+test("a new number: the other passkeys go unless ticked, and the page says so", async ({ page }) => {
+  await authenticator(page);
+  let stored = [{ id: 1, label: "iPhone", created_on: "2026-10-31" }, { id: 2, label: "筆電", created_on: "2026-11-02" },
+    { id: 3, label: "", created_on: "2026-12-01" }];
+  let made: Record<string, any> | undefined;
+  let sent: Record<string, any> | undefined;
+  await backend(page, {
+    "GET /api/me": json(ME),
+    "GET /api/devices": json([]),
+    "GET /api/passkeys": (route) => route.fulfill({ json: stored }),
+    "POST /api/passkeys/options": json(creation()),
+    "POST /api/passkeys": (route) => {
+      made = route.request().postDataJSON().credential;
+      stored = [...stored, { id: 4, label: "這一把", created_on: "2026-12-22" }];
+      return route.fulfill({ json: stored });
+    },
+    "POST /api/account/number/options": (route) => route.fulfill({ json: request([made!.id]) }),
+    "POST /api/account/number": (route) => {
+      sent = route.request().postDataJSON();
+      stored = stored.filter((p) => p.id === 4 || sent!.keep.includes(p.id));
+      return route.fulfill({ json: { account_number: "1111 2222 3333 4444" } });
+    },
+  });
+  await page.goto(SITE + "/account/");
+  await page.getByTestId("passkeys").getByRole("button", { name: "加上 passkey" }).click();
+  const rotate = page.getByTestId("rotate");
+  const choices = rotate.getByRole("group", { name: "要保留哪些 passkey？" }).getByRole("checkbox");
+  await expect(choices).toHaveCount(4);
+  for (const box of await choices.all()) await expect(box).not.toBeChecked();
+  await rotate.getByRole("checkbox", { name: /筆電/ }).check();
+  let asked = "";
+  page.once("dialog", (d) => { asked = d.message(); return d.accept(); });
+  await rotate.getByRole("button", { name: "用 passkey 換一組號碼" }).click();
+  await expect(page.getByTestId("account-number")).toHaveText("1111 2222 3333 4444");
+  expect(asked).toContain("沒有勾選的 passkey 也會刪除");
+  expect(sent!.keep).toEqual([2]);
+  await page.getByLabel("我已經把號碼存在安全的地方").check();
+  await page.getByRole("button", { name: "繼續" }).click();
+  await expect(page.locator(".passkey-item")).toHaveCount(2);
+  await expect(page.locator(".passkey-list")).not.toContainText("iPhone");
+});
+
 test("right after redeeming, a passkey is offered and added", async ({ page }) => {
   await authenticator(page);
   let added = false;

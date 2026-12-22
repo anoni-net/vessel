@@ -89,6 +89,29 @@ def test_replace_the_account_number_with_a_passkey(signed_in, client, db):
     assert signed_in.post("/api/login", json={"account_number": number}, headers=HEADERS).status_code == 200
 
 
+def test_replacing_the_number_removes_the_other_passkeys_but_the_chosen_ones(signed_in, client, db):
+    keys = [add(signed_in)[0] for _ in range(3)]
+    ids = [p["id"] for p in signed_in.get("/api/passkeys").json()]
+
+    def rotate(**more):
+        options = signed_in.post("/api/account/number/options", headers=HEADERS).json()
+        r = signed_in.post("/api/account/number", json={"credential": keys[0].get(options), **more}, headers=HEADERS)
+        assert r.status_code == 200, r.json()
+        return [p["id"] for p in signed_in.get("/api/passkeys").json()]
+
+    # a page that does not know of the choice
+    assert rotate() == ids
+    # another account's passkey in the list keeps nothing and removes nothing there
+    other = client.__class__(client.app, base_url="https://testserver")
+    other.post("/api/redeem", json={"code": make_invite(db)}, headers=HEADERS)
+    add(other)
+    theirs = other.get("/api/passkeys").json()[0]["id"]
+    assert rotate(keep=[ids[2], theirs]) == [ids[0], ids[2]]
+    # the one that signed stays without being named
+    assert rotate(keep=[]) == [ids[0]]
+    assert db.execute("SELECT count(*) FROM passkeys WHERE id = %s", (theirs,)).fetchone()[0] == 1
+
+
 def test_another_accounts_passkey_cannot_replace_the_number(signed_in, client, db):
     key, _ = add(signed_in)
     signed_in.post("/api/logout", headers=HEADERS)
