@@ -69,7 +69,7 @@ class SSHNode:
             # A host that is not on the tailnet, through one that is: the same key and known_hosts for both hops. On
             # the jump host the key may only forward to that host. ssh hands ProxyCommand to a shell, so only plain
             # addresses go into it.
-            if not JUMP.match(jump) or not ADDRESS.match(host):
+            if not JUMP.fullmatch(jump) or not ADDRESS.fullmatch(host):
                 raise NodeError("jump: not an address")
             cmd += ["-o", "ProxyCommand=" + shlex.join(["ssh", *options, "-W", "%h:%p", jump])]
         return [*cmd, f"{self.user}@{host}", " ".join(args)]

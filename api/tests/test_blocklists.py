@@ -234,7 +234,7 @@ def test_a_download_leaves_out_the_excluded_name_but_not_the_names_under_it(monk
         def __exit__(self, *_):
             return False
 
-        def read(self):
+        def read(self, size=-1):
             return zone
 
     monkeypatch.setattr(blocklists, "SOURCES", {"malware": "https://lists.example/malware"})
@@ -269,7 +269,7 @@ def _serve(monkeypatch, files: dict[str, str]) -> None:
         def __exit__(self, *_):
             return False
 
-        def read(self):
+        def read(self, size=-1):
             return self.body
 
     monkeypatch.setattr(blocklists.urllib.request, "urlopen", lambda request, **_: Response(request.full_url))

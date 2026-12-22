@@ -7,7 +7,6 @@ not on a node (every visitor gets the address), unless VESSEL_STUN ("host:port")
 the UDP test off."""
 
 import datetime
-import gzip
 import ipaddress
 import json
 import os
@@ -15,12 +14,14 @@ import socket
 import threading
 import time
 import urllib.request
+import zlib
 from array import array
 from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, Request, Response
 
+from app import download
 from app.auth import client_key, error
 from app.ratelimit import Limiter
 
@@ -103,8 +104,8 @@ def _download_table() -> None:
     try:
         request = urllib.request.Request(TABLE_URL, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(request, timeout=120) as r:
-            text = gzip.decompress(r.read()).decode("utf-8", "replace")
-    except (OSError, EOFError):
+            text = download.gunzip(download.read(r)).decode("utf-8", "replace")
+    except (OSError, EOFError, ValueError, zlib.error):
         return
     table = parse_table(text)
     if len(table.ranges[4][0]) + len(table.ranges[6][0]) >= MIN_ROWS:

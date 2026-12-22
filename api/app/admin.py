@@ -357,7 +357,7 @@ def add_matrix_codes(conn: psycopg.Connection) -> None:
         if not line.strip():
             continue
         parts = line.split()
-        if len(parts) != 2 or not MATRIX_CODE.match(parts[0]):
+        if len(parts) != 2 or not MATRIX_CODE.fullmatch(parts[0]):
             sys.exit(f"line {n}: expected CODE EXPIRES_AT")
         try:
             expires_at = datetime.fromisoformat(parts[1])
@@ -381,7 +381,7 @@ ENDPOINT = re.compile(r"^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+):([0-9]{1,5})$")
 
 def relays(conn: psycopg.Connection, args: argparse.Namespace) -> None:
     if args.action == "set":
-        m = ENDPOINT.match(args.endpoint)
+        m = ENDPOINT.fullmatch(args.endpoint)
         if not m or not 0 < int(m.group(2)) < 65536:
             sys.exit(f"{args.endpoint} is not host:port")
         if not conn.execute("SELECT 1 FROM regions WHERE id = %s", (args.region,)).fetchone():
@@ -474,7 +474,7 @@ def groups(conn: psycopg.Connection, args: argparse.Namespace, hmac_key: str) ->
     if state and state[0] and (args.action == "leader-invite" or args.ends_on):
         sys.exit(f"{args.code} closes on {state[0].isoformat()}: `groups close {args.code} --cancel` first")
     if args.action == "create":
-        if not GROUP_CODE.match(args.code):
+        if not GROUP_CODE.fullmatch(args.code):
             sys.exit(f"{args.code}: a code is lowercase letters, digits and dashes, up to 32")
         if conn.execute("SELECT 1 FROM groups WHERE code = %s", (args.code,)).fetchone():
             sys.exit(f"group {args.code} already exists")
@@ -616,7 +616,7 @@ RESEARCH_BASELINE_MAX = 1_000_000  # and of a sealed comparison summary: a site 
 
 def research_row(conn: psycopg.Connection, rid: str) -> tuple[str, bool]:
     """(public key, has a research report) of the ended research inspection that kept `rid`, while its report is kept."""
-    if not RESEARCH_ID.match(rid):
+    if not RESEARCH_ID.fullmatch(rid):
         sys.exit("a research id is 16 hex digits, as in the analysis host's research/<id>/")
     row = conn.execute(
         "SELECT public_key, research_report IS NOT NULL FROM device_inspections WHERE research_id = %s AND research "
@@ -703,7 +703,7 @@ def research(conn: psycopg.Connection, args: argparse.Namespace) -> None:
         return
     if args.action == "earlier":
         # the summary kept from an earlier inspection of the same device, for research.py baseline open
-        if not RESEARCH_ID.match(args.research_id):
+        if not RESEARCH_ID.fullmatch(args.research_id):
             sys.exit("a research id is 16 hex digits, as in the analysis host's research/<id>/")
         row = conn.execute(
             "SELECT b.sealed FROM research_baselines b JOIN device_inspections i ON i.device_id = b.device_id "
@@ -1052,7 +1052,7 @@ def probe_controls(conn: psycopg.Connection, args: argparse.Namespace) -> None:
     """The hosts without Vessel that count what reaches them next to a region's node. Their addresses are in the
     database only."""
     if args.action == "set":
-        if not ADDRESS.match(args.host) or (args.jump and not JUMP.match(args.jump)):
+        if not ADDRESS.fullmatch(args.host) or (args.jump and not JUMP.fullmatch(args.jump)):
             sys.exit("the host is an address or a name, the jump host user@host")
         if not conn.execute("SELECT 1 FROM regions WHERE id = %s", (args.region,)).fetchone():
             sys.exit(f"no region {args.region}")
