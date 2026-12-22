@@ -1,7 +1,8 @@
 #!/bin/bash
 # Forced command for the portal's SSH key on a node. The key can run these awgctl calls and nothing else:
 #
-#   add-pubkey <id> <pubkey> <psk> <filter>
+#   add-pubkey <id> <pubkey> - <filter>       the preshared key on stdin; in place of - it is still taken as an argument,
+#                                             from a portal of before
 #   remove <id>
 #   suspend <id>
 #   resume <id>

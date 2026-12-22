@@ -274,4 +274,16 @@ awgctl add-pubkey t-2 "$(key)" "$(key)" none > /dev/null
 [ "$(addr t-2)" = "$ip" ] || fail "the test expected the address to be reused"
 [ "$(trules "$ip")" = 0 ] || fail "a new device got the previous holder's speed limit"
 
+# the preshared key from stdin, through the portal's forced command too, and in no process's arguments
+psk=$(key); pub=$(key)
+sed "s|/usr/local/sbin/awgctl|$TMP/awgctl|g" awgctl-remote > "$TMP/awgctl-remote"
+: > "$TMP/docker.log"
+SSH_ORIGINAL_COMMAND="add-pubkey s-1 $pub - ads" bash "$TMP/awgctl-remote" <<< "$psk" > "$TMP/s1.json" || fail "add with the key on stdin"
+grep -qxF "PresharedKey = $psk" "$N/peers/s-1.conf" || fail "the key from stdin is not the peer's"
+grep -qF "$psk" "$TMP/docker.log" "$TMP/s1.json" && fail "the preshared key was passed on or printed"
+awgctl add-pubkey s-2 "$(key)" - none < /dev/null 2> /dev/null && fail "add passed with nothing on stdin"
+awgctl add-pubkey s-2 "$(key)" - none <<< "not a key" 2> /dev/null && fail "add took something that is not a key"
+[ ! -e "$N/peers/s-2.conf" ] || fail "a refused add left a peer"
+awgctl remove s-1 > /dev/null
+
 echo "awgctl: all checks passed"

@@ -72,7 +72,7 @@ systemctl daemon-reload && systemctl enable --now vessel-net-tune.service
 ```bash
 awgctl list [--json]                          # 名稱、過濾選項、隧道 IP、最後握手、流量
 awgctl add <名稱> [none|malware|ads]          # 由節點產生金鑰，設定檔寫在 clients/
-awgctl add-pubkey <ID> <公鑰> <PSK> [過濾]     # 入口網站用，金鑰在瀏覽器產生
+awgctl add-pubkey <ID> <公鑰> - [過濾]         # 入口網站用，金鑰在瀏覽器產生，PSK 從 stdin 讀取
 awgctl usage --json                           # 流量計數與介面啟動的時間
 awgctl suspend <名稱>                         # 額度用完：peer 下線，金鑰留在節點
 awgctl resume <名稱>                          # 恢復暫停的 peer
