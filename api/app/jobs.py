@@ -289,6 +289,11 @@ def clear_stale_results(conn: psycopg.Connection) -> None:
     conn.execute("UPDATE jobs SET result = NULL WHERE result IS NOT NULL AND done_at < now() - interval '1 hour'")
 
 
+def forget_confirmations(conn: psycopg.Connection) -> None:
+    """When a confirmation ran out says to the second when the person signed in; once it is over nothing reads it."""
+    conn.execute("UPDATE sessions SET verified_until = NULL WHERE verified_until <= now()")
+
+
 def forget_finished_jobs(conn: psycopg.Connection) -> None:
     """A finished job says to the second when a device was added, removed, suspended or resumed, which the rest of the
     database keeps to the day, and its error may name a node's tailnet address. Finished jobs go after JOBS_KEEP_HOURS.

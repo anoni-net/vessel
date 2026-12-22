@@ -53,6 +53,7 @@ def tick(conn: psycopg.Connection, usage: bool = True) -> bool:
     step(conn, "inspections:usage" if usage else "inspections", inspections.tick, usage)
     step(conn, "run_due_jobs", jobs.run_due_jobs)
     step(conn, "clear_stale_results", jobs.clear_stale_results)
+    step(conn, "forget_confirmations", jobs.forget_confirmations)
     step(conn, "forget_finished_jobs", jobs.forget_finished_jobs)
     step(conn, "forget_expired_invites", jobs.forget_expired_invites)
     step(conn, "forget_expired_matrix_codes", jobs.forget_expired_matrix_codes)

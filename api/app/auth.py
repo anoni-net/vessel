@@ -74,12 +74,17 @@ def clear_session_cookie(request: Request, response: Response) -> None:
     response.delete_cookie(ONION_COOKIE if onion else COOKIE, path="/", secure=not onion, httponly=True, samesite="strict")
 
 
+# The start of the day SESSION_DAYS from now: a session ends within its last day, and the row does not say what time the
+# person was here. The other dates in the database are days too.
+SESSION_END = "date_trunc('day', now() + make_interval(days => %s), 'UTC')"
+
+
 def start_session(conn: psycopg.Connection, request: Request, response: Response, account_id: int) -> None:
     token = crypto.new_session_token()
     # signing in is a confirmation too, for VERIFY_MINUTES
     conn.execute(
         "INSERT INTO sessions (id_hmac, account_id, expires_at, verified_until) "
-        "VALUES (%s, %s, now() + make_interval(days => %s), now() + make_interval(mins => %s))",
+        f"VALUES (%s, %s, {SESSION_END}, now() + make_interval(mins => %s))",
         (crypto.keyed_hash(load().hmac_key, token), account_id, policy.SESSION_DAYS, policy.VERIFY_MINUTES),
     )
     set_session_cookie(request, response, token)
@@ -94,12 +99,12 @@ def mark_verified(conn: psycopg.Connection, request: Request) -> None:
 
 
 def extend_session(conn: psycopg.Connection, request: Request, response: Response) -> None:
-    """Move the session's expiry, and the cookie's, SESSION_DAYS past today."""
+    """Move the session's end, and the cookie's, SESSION_DAYS past today."""
     token = session_token(request)
     if not token:
         return
     conn.execute(
-        "UPDATE sessions SET expires_at = now() + make_interval(days => %s) WHERE id_hmac = %s",
+        f"UPDATE sessions SET expires_at = {SESSION_END} WHERE id_hmac = %s",
         (policy.SESSION_DAYS, crypto.keyed_hash(load().hmac_key, token)),
     )
     set_session_cookie(request, response, token)
