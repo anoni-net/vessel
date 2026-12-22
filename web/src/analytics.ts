@@ -63,7 +63,8 @@ export const EVENTS: Record<string, Record<string, readonly string[]>> = {
 
 /** The data back when it has exactly the listed fields with listed values, otherwise null. */
 export function scrub(name: string, data: Record<string, string>): Record<string, string> | null {
-  const spec = EVENTS[name];
+  // own names only: "constructor" is on every object
+  const spec = Object.hasOwn(EVENTS, name) ? EVENTS[name] : undefined;
   if (!spec) return null;
   const keys = Object.keys(spec);
   if (Object.keys(data).length !== keys.length) return null;

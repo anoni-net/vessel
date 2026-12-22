@@ -7,6 +7,7 @@ import { PasskeyOffer } from "./passkeys.tsx";
 import { Spin } from "./skeleton.tsx";
 import { errorText } from "../i18n/index.ts";
 import { INVITE, PM_USERNAME, group, groupedLength, regroup } from "../grouped.ts";
+import { hashText } from "../hash.ts";
 import { passkeysSupported } from "../passkey.ts";
 import { navigate } from "../router.ts";
 import { setSignedIn, useSignedIn } from "../session.ts";
@@ -26,7 +27,7 @@ export function Redeem() {
   // a link from a friend's account page: /redeem/#<code>. The code is after the #, so it never reached the server;
   // take it into the field and off the address bar
   useEffect(() => {
-    const fromLink = group(decodeURIComponent(location.hash.slice(1)), INVITE);
+    const fromLink = group(hashText(), INVITE);
     if (!fromLink) return;
     setCode(fromLink);
     history.replaceState(history.state, "", location.pathname + location.search);
