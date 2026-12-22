@@ -3,6 +3,8 @@
 # the backend, run migrations. Run from anywhere as the user that owns the checkout.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# the containers read these files as a user of their own: what the pull writes has to be readable, whatever the shell's umask
+umask 022
 WEB_ROOT=${VESSEL_WEB_ROOT:-/srv/vessel/web}
 # the onion build (anoni-net/vessel#147, nginx/vessel-onion.conf)
 ONION_ROOT=${VESSEL_ONION_ROOT:-/srv/vessel/web-onion}

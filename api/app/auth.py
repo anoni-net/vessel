@@ -47,14 +47,19 @@ def client_key(request: Request) -> str:
     return request.headers.get("cf-connecting-ip") or "-"
 
 
-def limit(request: Request) -> None:
-    if not sign_in_limiter.allow(client_key(request)):
-        raise error(429, "too_many_attempts")
-
-
 def on_onion(request: Request) -> bool:
     """nginx passes the Host the browser asked for; only the onion site's server block answers for .onion."""
     return (request.url.hostname or "").endswith(".onion")
+
+
+def limit(request: Request) -> None:
+    key = client_key(request)
+    if on_onion(request):
+        # every onion visitor is the same client here: a count for each thing asked for, so that a run of sign-ins
+        # leaves redeeming an invite open, and the other way round (deploy/nginx/vessel-onion.conf does the same)
+        key = f"{key} {request.url.path}"
+    if not sign_in_limiter.allow(key):
+        raise error(429, "too_many_attempts")
 
 
 def session_token(request: Request) -> str | None:

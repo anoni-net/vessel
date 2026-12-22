@@ -176,3 +176,19 @@ def test_onion_session_cookie_is_not_secure(db):
 def test_clearnet_session_cookie_stays_secure(client, db):
     cookie = redeem(client, make_invite(db)).headers["set-cookie"]
     assert cookie.startswith("__Host-vessel=") and "Secure" in cookie
+
+
+def test_on_the_onion_site_sign_in_and_redeem_have_a_count_each(db):
+    # everyone there is one client: filling one must not close the other
+    onion_headers = {**HEADERS, "cf-connecting-ip": "onion"}
+    login = {"account_number": "0000 0000 0000 0000"}
+    with TestClient(app, base_url="http://vessel.example.onion") as onion:
+        codes = [onion.post("/api/login", json=login, headers=onion_headers).status_code for _ in range(11)]
+        assert codes[9:] == [401, 429]
+        assert onion.post("/api/redeem", json={"code": make_invite(db)}, headers=onion_headers).status_code == 200
+    # elsewhere one count is for both
+    with TestClient(app, base_url="https://testserver") as clearnet:
+        for _ in range(10):
+            clearnet.post("/api/login", json=login, headers={**HEADERS, "cf-connecting-ip": "203.0.113.9"})
+        r = clearnet.post("/api/redeem", json={"code": make_invite(db)}, headers={**HEADERS, "cf-connecting-ip": "203.0.113.9"})
+        assert r.status_code == 429
