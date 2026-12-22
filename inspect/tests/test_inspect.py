@@ -435,7 +435,9 @@ class Checks(Base):
                 self.tcp("100.100.100.100", 53, "SF", proto="udp"), self.tcp("169.254.1.1", 80, "S0"), self.tcp("224.0.0.251", 5353, "S0", proto="udp"),
                 # the node's own resolvers, and another device
                 self.tcp("10.8.1.1", 53, "SF", proto="udp"), self.tcp("198.51.100.8", 6881, who="10.8.1.4")]
-        r = self.run_one(conn=rows)
+        # the state holds a random key in hex, which now and then has a port's digits in it: a fixed one here
+        with mock.patch.object(analyze.secrets, "token_hex", return_value="ab" * 32):
+            r = self.run_one(conn=rows)
         self.assertEqual((r["odd_ports"], r["local"], r["tcp"]), (2, 3, {"total": 7, "failed": 3}))
         text = json.dumps(r) + analyze.state_path("n1", "10.8.1.3").read_text()
         for port in ("6881", "25565", "4444"):
