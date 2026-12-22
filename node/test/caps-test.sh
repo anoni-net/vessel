@@ -17,7 +17,11 @@ fail() { echo "FAIL: $*" >&2; docker logs $NAME 2>&1 | tail -20 >&2 || true; exi
 docker rm -f $NAME >/dev/null 2>&1 || true
 
 # what run.sh grants: every --cap-*, --security-opt, --device and --tmpfs flag and --read-only, as written there
-mapfile -t GRANTS < <(grep -oE -- '--(cap-add|cap-drop|security-opt|device|tmpfs) [^ ]+|--read-only' "$ROOT/node/run.sh" | tr ' ' '\n')
+# (without its quotes, and with unbound's ids in this image where run.sh has $uid and $gid)
+uid=$(docker run --rm --network none --entrypoint id "$IMAGE" -u unbound)
+gid=$(docker run --rm --network none --entrypoint id "$IMAGE" -g unbound)
+mapfile -t GRANTS < <(grep -oE -- '--(cap-add|cap-drop|security-opt|device|tmpfs) [^ ]+|--read-only' "$ROOT/node/run.sh" |
+  sed "s/\"//g; s/\\\$uid/$uid/; s/\\\$gid/$gid/" | tr ' ' '\n')
 [ ${#GRANTS[@]} -gt 0 ] || fail "no capability flags in run.sh"
 echo "run.sh grants: ${GRANTS[*]}"
 
@@ -39,7 +43,7 @@ cp "$ROOT"/node/unbound/*.conf "$ROOT/node/unbound/vessel.zone" "$WORK/unbound/"
 sed "s/RPZ_PRIMARY/127.0.0.9/" "$ROOT/node/unbound/rpz-zones.conf.example" > "$WORK/unbound/rpz-zones.conf"
 ln -s forward-quad9.conf "$WORK/unbound/forward.conf"
 chmod 755 "$WORK" "$WORK/unbound" "$WORK/rpz-sub"
-docker run --rm -v "$WORK/rpz-sub:/r" alpine:3.24 chown 100:101 /r
+docker run --rm -v "$WORK/rpz-sub:/r" alpine:3.24 chown "$uid:$gid" /r
 
 docker run -d --name $NAME "${GRANTS[@]}" \
   --sysctl net.ipv4.ip_forward=1 --sysctl net.ipv4.conf.all.src_valid_mark=1 --sysctl net.ipv6.conf.all.forwarding=1 \
@@ -64,6 +68,16 @@ for a in 10.8.1.1 10.8.1.253 10.8.1.254; do
   x nslookup -timeout=3 localhost "$a" >/dev/null || fail "no answer from $a"
 done
 ok "both resolvers answer on the three addresses, as unbound"
+# unbound replaces the root key when it first looks it up and stops when it cannot write there; it writes the lists it
+# receives to the other directory. The lookups after that need the internet: without it they fail and nothing is proved,
+# with it a resolver that cannot write is gone
+for d in /var/lib/unbound /var/lib/unbound-rpz; do
+  x su -s /bin/sh unbound -c "touch $d/test && rm $d/test" || fail "unbound cannot write to $d"
+done
+for a in 10.8.1.1 10.8.1.254; do x nslookup -timeout=5 -type=a example.com "$a" >/dev/null 2>&1 || echo "note  no answer for example.com from $a"; done
+sleep 3
+[ "$(x sh -c 'pgrep -x unbound | wc -l')" = 2 ] || fail "a resolver stopped after its first lookup"
+ok "the resolvers write to their directories and are still there after a lookup"
 
 # what awgctl does to a running node from the host (node/awgctl), with docker exec
 peer=$(docker run --rm -i --entrypoint awg "$IMAGE" pubkey <<<"$(key)")
