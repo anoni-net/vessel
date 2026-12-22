@@ -49,8 +49,6 @@ export default defineConfig(({ isSsrBuild }) => ({
   cacheDir: ONION ? "node_modules/.vite-onion" : "node_modules/.vite",
   preview: {
     headers: { "Content-Security-Policy": ONION ? CSP_ONION : CSP },
-    // tests/analytics.spec.ts reaches the preview as vessel.anoni.net
-    allowedHosts: ["vessel.anoni.net"],
   },
   define: {
     __REV__: JSON.stringify(commit()),

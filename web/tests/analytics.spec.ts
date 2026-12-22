@@ -1,11 +1,14 @@
 import { type Browser, type Page, chromium, expect, test } from "@playwright/test";
 
-// Analytics only send from vessel.anoni.net, so these tests point that name at the preview server.
-const ORIGIN = "http://vessel.anoni.net:4174";
+// Analytics only send from vessel.anoni.net, so these tests open that name and answer it from the preview server. It is
+// https, as in production: Chromium takes a plain http address there itself, and the preview has no TLS.
+const ORIGIN = "https://vessel.anoni.net";
+const PREVIEW = "http://127.0.0.1:4174";
 const ME = { created_on: "2026-10-27", last_login_on: "2026-10-27", device_limit: 3, monthly_quota_bytes: 50e9, used_bytes: 0 };
 
 let browser: Browser;
 test.beforeAll(async () => {
+  // a request the tests do not answer fails on this machine instead of reaching the real site
   browser = await chromium.launch({ args: ["--host-resolver-rules=MAP vessel.anoni.net 127.0.0.1"] });
 });
 test.afterAll(() => browser.close());
@@ -23,8 +26,14 @@ const signedIn: Api = (method, path) =>
 
 async function open(init?: () => void, api: Api = signedIn, userAgent?: string): Promise<[Page, Record<string, unknown>[]]> {
   const page = await browser.newPage({ userAgent });
+  // over https the pages would offer passkeys, which these steps do not go through
+  await page.addInitScript(() => { delete (window as unknown as Record<string, unknown>).PublicKeyCredential; });
   if (init) await page.addInitScript(init);
   const sent: Record<string, unknown>[] = [];
+  await page.route(ORIGIN + "/**", async (route) => {
+    const { pathname, search } = new URL(route.request().url());
+    await route.fulfill({ response: await route.fetch({ url: PREVIEW + pathname + search }) });
+  });
   await page.route("https://aa.anoni.net/**", async (route) => {
     sent.push(route.request().postDataJSON().payload);
     await route.fulfill({ status: 200, json: {} });
