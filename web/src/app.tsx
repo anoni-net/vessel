@@ -27,6 +27,7 @@ import { loadNewDevice, loadedNewDevice } from "./pages/lazy.ts";
 import { NewDeviceSkeleton } from "./pages/skeleton.tsx";
 import { Legal, NotFound, preloadLegal } from "./pages/simple.tsx";
 import { focusHeading } from "./focus.ts";
+import { hashText } from "./hash.ts";
 import { usePath } from "./router.ts";
 import { FAVICON, LOGO, LOGO_DARK } from "./images.ts";
 import { BUILT, REV, REV_URL } from "./rev.ts";
@@ -151,7 +152,7 @@ export function App({ url }: { url?: string } = {}) {
   // (the first page loads like any other, and the browser handles that)
   const shown = useRef(false);
   useEffect(() => {
-    if (shown.current) focusHeading(decodeURIComponent(location.hash.slice(1)) || undefined);
+    if (shown.current) focusHeading(hashText() || undefined);
     shown.current = true;
   }, [locale, path]);
 

@@ -60,7 +60,7 @@ test("asking: two choices and a note, then the number shown once", async ({ page
   await expect(page.getByTestId("pickup-waiting")).toContainText("審核通過時不會另外通知");
   await expect(page.getByTestId("pickup-waiting")).toContainText("這筆申請保留到 2026/12/14");
   // this browser remembers it
-  expect(await page.evaluate(() => localStorage.getItem("vessel-pickup"))).toBe(NUMBER);
+  expect(await page.evaluate(() => localStorage.getItem("vessel-pickup"))).toMatch(new RegExp(`^${NUMBER}\\|\\d{4}-\\d\\d-\\d\\d$`));
 });
 
 test("approved: redeem it, the number after the # so it stays off the server", async ({ page }) => {
@@ -132,4 +132,33 @@ test("noindex, and left out of the sitemap", async ({ page, request }) => {
   await page.goto("/pickup/");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex");
   expect(await (await request.get("/sitemap.xml")).text()).not.toContain("/pickup/");
+});
+
+test("this browser forgets the number once the server has too, and one from before gets an end", async ({ page }) => {
+  await pickup(page, { "POST /api/pickup/status": status("waiting") });
+  await page.goto("/pickup/");
+  const stored = () => page.evaluate(() => localStorage.getItem("vessel-pickup"));
+  await page.evaluate((n) => localStorage.setItem("vessel-pickup", `${n}|2026-01-01`), NUMBER);
+  await page.reload();
+  await expect(page.getByTestId("pickup-form")).toBeVisible();
+  expect(await stored()).toBeNull();
+  await page.evaluate((n) => localStorage.setItem("vessel-pickup", n), NUMBER);
+  await page.reload();
+  await expect(page.getByTestId("pickup-waiting")).toBeVisible();
+  expect(await stored()).toMatch(/\|\d{4}-\d\d-\d\d$/);
+});
+
+test("a link cut off in the middle of a character still opens the page", async ({ page }) => {
+  await pickup(page);
+  await page.goto("/redeem/#%E4%B8");
+  await expect(page.getByLabel("邀請碼")).toHaveValue("");
+  await page.goto("/faq/");
+  await page.evaluate(() => {
+    const a = document.createElement("a");
+    a.href = "/terms/#%E4%B8";
+    a.textContent = "cut off";
+    document.querySelector("main")!.prepend(a);
+  });
+  await page.getByRole("link", { name: "cut off" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("使用條款");
 });

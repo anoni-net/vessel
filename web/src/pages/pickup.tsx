@@ -14,12 +14,23 @@ import { Spin } from "./skeleton.tsx";
 // once approved, redeems it on /redeem/, where the number is the invite. The page is linked from the newsletter only
 // for now, and marked noindex (seo.ts).
 
-// this browser remembers the number, so coming back needs nothing typed; storage can be missing or throw
+// this browser remembers the number, so coming back needs nothing typed; storage can be missing or throw. The number is
+// an invite once approved, so it is not kept longer than the server knows it: 30 days waiting and 14 more to redeem it
+// (app/policy.py, PICKUP_WAIT_DAYS and PICKUP_KEEP_DAYS)
 const KEY = "vessel-pickup";
+const KEEP_DAYS = 44;
 
 function remembered(): string {
   try {
-    return localStorage.getItem(KEY) ?? "";
+    const [number, until] = (localStorage.getItem(KEY) ?? "").split("|");
+    if (!number) return "";
+    if (until && until < new Date().toISOString().slice(0, 10)) {
+      localStorage.removeItem(KEY);
+      return "";
+    }
+    // kept before it had an end: it starts now
+    if (!until) remember(number);
+    return number;
   } catch {
     return "";
   }
@@ -27,7 +38,8 @@ function remembered(): string {
 
 function remember(number: string) {
   try {
-    if (number) localStorage.setItem(KEY, number);
+    const until = new Date(Date.now() + KEEP_DAYS * 86_400_000).toISOString().slice(0, 10);
+    if (number) localStorage.setItem(KEY, `${number}|${until}`);
     else localStorage.removeItem(KEY);
   } catch {
     // no storage: the person has the number they saved
