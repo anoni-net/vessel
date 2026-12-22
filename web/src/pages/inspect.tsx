@@ -37,6 +37,8 @@ export interface Report {
   last?: number;
   hours?: { hour: string; up: number; down: number; mark: "x" | "!" | null }[];
   coverage?: { active_hours: number; total_hours: number };
+  /** UTC hours (`YYYY-MM-DDTHH`) with traffic that could not be analysed and is in none of the numbers; absent when all was. */
+  missed?: string[];
   dns?: { total: number; nx_share: number; ads_share: number };
   /** Reports made before 2026-11-12 also have `idle_share`, counted on Taiwan's clock; the share is now counted here. */
   checks?: { id: string; count: number }[];
@@ -909,7 +911,7 @@ function Opened({ state, local, setKept, name, partial, aside }: {
     saveFile(partial ? `vessel-inspection-${day}-${at}-in-progress.html` : `vessel-inspection-${day}.html`,
       new Blob([`<!doctype html>${doc.documentElement.outerHTML}`], { type: "text/html" }));
   };
-  if (report.empty) return <><p class="muted" data-testid="inspect-empty">{t["inspect.noneYet"]}</p>{aside}</>;
+  if (report.empty) return <><p class="muted" data-testid="inspect-empty">{t["inspect.noneYet"]}</p><Missed report={report} />{aside}</>;
   return (
     <div class="stack inspect-wide">
       {!partial && <button class="nb-button nb-button--primary" type="button" onClick={download} data-testid="inspect-download">{t["inspect.download"]}</button>}
@@ -1082,6 +1084,21 @@ export const QUIET_HOURS = 6;
 export const TOP_ROWS = 3;
 /** At most this many sites of a kind: analyze.py's MAX_FINDINGS, and older reports, still stored, list all of theirs. */
 const MAX_LISTED = 30;
+
+/** The hours part of which could not be analysed: without this a report would look whole, and a finding could be missing. */
+function Missed({ report }: { report: Report }) {
+  const { t, locale } = useCtx();
+  const missed = report.missed ?? [];
+  if (!missed.length) return null;
+  const shown = missed.slice(-MISSED_SHOWN).map((h) => withDay(locale, `${h}:00:00Z`));
+  return (
+    <p class="card card--warn card--flat small" data-testid="inspect-missed">
+      {fmt(t[missed.length > MISSED_SHOWN ? "inspect.report.missedMany" : "inspect.report.missed"],
+        { n: missed.length, hours: shown.join(t["inspect.report.missedSep"]) })}
+    </p>
+  );
+}
+const MISSED_SHOWN = 6;
 
 /**
  * Lists older than this when the report was made are said to be old: they are downloaded every 6 hours, and a capture is
@@ -1630,6 +1647,7 @@ export function ReportView({ report, locale, span, limits = true, sample, notes 
         {mark}
         <h2>{t["inspect.report.hours"]}</h2>
         <p class="muted small">{phrased(fmt(t["inspect.report.coverage"], { active: coverage.active_hours, total: coverage.total_hours }))}</p>
+        <Missed report={report} />
         <div class="tiles" aria-hidden="true" data-testid="inspect-tiles">
           {hourDays.map((day) => !cells.has(day) ? (
             <div class="tiles__row tiles__row--off" data-day={day}>

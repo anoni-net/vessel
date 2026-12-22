@@ -1785,7 +1785,7 @@ class Leftovers(Base):
         analyze.batch()
         self.stopped.assert_called_once()
 
-    def test_a_capture_zeek_does_not_finish_is_tried_a_few_times_then_left_for_purge(self):
+    def test_a_capture_zeek_does_not_finish_is_tried_a_few_times_then_deleted(self):
         spool = self.spooled("a.pcap", "b.pcap")
         calls = []
 
@@ -1801,17 +1801,42 @@ class Leftovers(Base):
                 analyze.batch()
         self.assertEqual(calls.count("a.pcap"), analyze.CAPTURE_TRIES)
         self.assertEqual(calls.count("b.pcap"), analyze.CAPTURE_TRIES + 2)
-        self.assertTrue((spool / "a.pcap").exists())
-        self.assertEqual(analyze.status()["given_up"], 1)
-        self.assertEqual(analyze.status()["waiting"], 1)
-
-        # purge deletes it when it is a day old, and its count with it
-        old = time.time() - 2 * 86400
-        for path in spool.iterdir():
-            os.utime(path, (old, old))
-        analyze.purge(8)
         self.assertEqual(list(spool.iterdir()), [])
+        self.assertEqual(analyze.status()["given_up"], 1)
+        self.assertEqual(analyze.status()["waiting"], 0)
+        # counted for a day
+        (analyze.HOME / "given-up").write_text(f"{time.time() - 2 * 86400:.0f}\n")
         self.assertEqual(analyze.status()["given_up"], 0)
+
+    def test_a_capture_that_was_given_up_leaves_its_hours_in_the_report_and_not_in_the_summary(self):
+        spool = self.spooled("a.pcap")
+        (spool / "a.pcap").write_bytes(pcap(239, [(T0, nflog(segment("10.8.1.3", 50000, "198.51.100.1", 443, 60)))]))
+        (spool / "a.tries").write_text(str(analyze.CAPTURE_TRIES - 1))
+        with mock.patch.object(analyze, "zeek_logs", side_effect=analyze.ZeekFailed("Zeek ended with 1")), \
+                redirect_stderr(io.StringIO()):
+            analyze.batch()
+        self.assertEqual(list(spool.iterdir()), [])
+        node = spool.name
+        r = analyze.report(node, "10.8.1.3")
+        self.assertEqual((r["empty"], r["missed"]), (True, [analyze.hour_of(T0)]))
+        # nothing the device connected to is kept with them, and a leader is not told the hours
+        self.assertNotIn("198.51.100.1", analyze.state_path(node, "10.8.1.3").read_text())
+        self.assertNotIn("missed", analyze.summary(node, "10.8.1.3"))
+        self.assertNotIn("missed", analyze.report(node, "10.8.1.4"))
+
+    def test_a_run_killed_while_on_a_capture_counts_and_docker_failing_does_not(self):
+        spool = self.spooled("a.pcap")
+        with mock.patch.object(analyze, "zeek_logs", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            analyze.batch()
+        self.assertEqual(analyze.tries(spool / "a.pcap"), 1)
+        failed = analyze.subprocess.CalledProcessError
+        for code, want in ((125, failed), (127, failed), (1, analyze.ZeekFailed), (137, analyze.ZeekFailed)):
+            def fake(cmd, code=code, **kw):
+                if "zeek" in cmd:
+                    raise failed(code, cmd)
+                return analyze.subprocess.CompletedProcess(cmd, 0)
+            with mock.patch.object(analyze.subprocess, "run", fake), self.assertRaises(want):
+                ZEEK_LOGS(spool / "a.pcap")
 
     def test_a_failure_that_is_not_time_running_out_is_tried_again_every_run(self):
         spool = self.spooled("a.pcap")

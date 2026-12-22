@@ -25,7 +25,7 @@
 
 | 留下 | 不留下 |
 |---|---|
-| 每小時的上傳與下載量 | 封包（分析後刪除，失敗的 1 天後刪除） |
+| 每小時的上傳與下載量 | 封包（分析後刪除，失敗 3 次的當下刪除，最多留 1 天） |
 | 每個目的地最近 48 次連線的時間，目的地以檢測專用的鑰匙雜湊，鑰匙只在狀態檔，檢測結束時一起刪除 | 明文的目的地，以及鑰匙以外的任何還原方式 |
 | 連往廣告與追蹤服務的流量總數 | 是哪些服務、什麼時候 |
 | DNS 查詢的總數、查無此網域（節點的名單擋下的不算）與廣告追蹤的比例 | 造訪過的網站與查詢過的網域 |
@@ -277,7 +277,7 @@ systemctl daemon-reload && systemctl enable --now vessel-inspect-stream.service
 
 ## 名單的更新
 
-`vessel-inspect-batch.timer` 每 5 分鐘執行一次 `analyze.py batch`，一份封包是一個節點 5 分鐘的流量，Zeek 幾秒就分析完。Zeek 限制用一個 CPU，10 分鐘（`ZEEK_SECONDS`）沒有完成就停止它的容器，封包留到下一次，接著分析後面的封包。同一份封包逾時 3 次（`CAPTURE_TRIES`）之後不再分析，放滿一天由 `purge` 刪除，`analyze.py status` 的 `given_up` 是這種封包的數量。逾時當下 Docker 也沒有回應時不計次數，其他的失敗也一樣，每次都重試。整次執行超過 45 分鐘時 systemd 會結束它，下一次執行先停掉留下的 Zeek 容器、清掉 `work/`，再從等待中的封包繼續。
+`vessel-inspect-batch.timer` 每 5 分鐘執行一次 `analyze.py batch`，一份封包是一個節點 5 分鐘的流量，Zeek 幾秒就分析完。Zeek 限制用一個 CPU，10 分鐘（`ZEEK_SECONDS`）沒有完成就停止它的容器，封包留到下一次，接著分析後面的封包。同一份封包失敗 3 次（`CAPTURE_TRIES`）就刪除，包含逾時、Zeek 以錯誤結束、紀錄太長，以及批次在分析它的時候被終止。刪除之前，把封包裡每台裝置有流量的小時記進它的狀態檔（`missed`），報告頁寫出這些小時的資料不完整，負責人的摘要不包含。`analyze.py status` 的 `given_up` 是最近一天刪除的數量，入口網站據此告警。Docker 沒有回應或映像不存在時不計次數，每次都重試，仍沒有分析成功的放滿一天由 `purge` 刪除。整次執行超過 45 分鐘時 systemd 會結束它，下一次執行先停掉留下的 Zeek 容器、清掉 `work/`，再從等待中的封包繼續。
 
 `vessel-inspect-purge.timer` 每小時執行一次 `analyze.py purge --days 8`，刪除到期的狀態檔、放滿一天的封包與到期的研究資料。它有自己的計時器，分析受阻或失敗時，到期的資料照樣刪除。已經在運作的分析主機更新時，複製 `inspect/systemd/` 的單元之後執行 `systemctl daemon-reload` 與 `systemctl enable --now vessel-inspect-purge.timer`。
 

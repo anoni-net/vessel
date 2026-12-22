@@ -691,6 +691,23 @@ test.describe("the report says what it comes to, and when each site was seen", (
     await expect(page.getByTestId("inspect-reason")).toHaveText("名單上的網站集中出現在 11/10 凌晨，比較像瀏覽網頁時遇到的廣告或轉址。之後幾天也出現的話，就可能是某個 App 在固定連線。");
   });
 
+  test("hours part of which could not be analysed are said, few by name and many by count, and not when there are none", async ({ page }) => {
+    await open(page, endedWith(WEEK_REPORT));
+    await expect(verdict(page)).toBeVisible();
+    await expect(page.getByTestId("inspect-missed")).toHaveCount(0);
+    await open(page, endedWith({ ...WEEK_REPORT, missed: ["2026-11-03T02", "2026-11-03T03"] }));
+    await expect(page.getByTestId("inspect-missed")).toHaveText(/^有 2 個小時的部分流量無法分析，已經刪除，沒有算進這份報告：.*11.*、.*11.*。$/);
+    const many = Array.from({ length: 9 }, (_, i) => `2026-11-03T0${i}`);
+    await open(page, endedWith({ ...WEEK_REPORT, missed: many }));
+    await expect(page.getByTestId("inspect-missed")).toContainText("有 9 個小時");
+    await expect(page.getByTestId("inspect-missed")).toContainText("最近的是");
+    // nothing else came in yet: said there too
+    await backend(page, endedWith({ empty: true, missed: ["2026-11-03T02"] }));
+    await goto(page);
+    await expect(page.getByTestId("inspect-empty")).toBeVisible();
+    await expect(page.getByTestId("inspect-missed")).toBeVisible();
+  });
+
   test("a site seen day after day: on how many days, and a suggestion to look at the apps", async ({ page }) => {
     await open(page, endedWith(WEEK_REPORT));
     await expect(verdict(page)).toHaveAttribute("data-state", "check");
