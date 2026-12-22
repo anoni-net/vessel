@@ -64,6 +64,8 @@ def ask(pid: str, resolv: str, url: str, expect: str) -> str:
         command = ["nsenter", "-t", pid, "-n", "unshare", "-m", "--", "sh", "-c",
                    'mount --bind "$0" /etc/resolv.conf && exec "$@"', resolv,
                    "curl", "-4", "-sS", "-L", "--max-redirs", "8", "--max-time", str(TIMEOUT), "--compressed",
+                   # curl runs as root here and a site chooses where it redirects: https only, no other scheme
+                   "--proto", "=https", "--proto-redir", "=https",
                    "-A", UA, "-H", "Accept-Language: zh-TW,zh;q=0.9,en;q=0.8",
                    "-H", "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                    "-D", headers, "-o", body, "-w", "%{http_code}", url]

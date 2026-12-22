@@ -41,3 +41,17 @@ def test_the_site_list_is_what_the_portal_accepts():
     assert len(ids) == len(set(ids)) >= 20
     assert all(SITE_ID.match(site) and url.startswith("https://") and expect for site, url, expect in rows)
     assert {"ok", "challenge", "blocked"} == REACH_STATES
+
+
+def test_a_site_cannot_send_curl_to_anything_but_https(monkeypatch):
+    ran = []
+
+    def run(command, **_):
+        ran.append(command)
+        return reach.subprocess.CompletedProcess(command, 0, "200", "")
+
+    monkeypatch.setattr(reach.subprocess, "run", run)
+    reach.ask("1", "/etc/resolv.conf", "https://a.example/", "x")
+    curl = ran[0][ran[0].index("curl"):]
+    for flag in ("--proto", "--proto-redir"):
+        assert curl[curl.index(flag) + 1] == "=https"
