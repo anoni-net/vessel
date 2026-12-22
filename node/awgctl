@@ -6,7 +6,8 @@
 #                                               print the path of its client config
 #   awgctl add-pubkey <id> <pubkey> <psk> [filter]
 #                                               create a peer from a browser-generated key; print JSON with
-#                                               everything the client config needs except the private key
+#                                               everything the client config needs except the private key. <psk> as
+#                                               - is read from stdin: an argument shows in the process list
 #   awgctl remove <name>                        revoke a peer immediately (suspended ones too)
 #   awgctl suspend <name>                       take a peer offline but keep its keys on the node (quota used up)
 #   awgctl resume <name>                        bring a suspended peer back
@@ -416,6 +417,11 @@ peer_table() { # name<TAB>filter<TAB>pubkey for every peer file
 }
 
 cmd=${1:-}; name=${2:-}
+# read before the lock is taken: a caller that sends nothing must not keep the others waiting
+stdin_psk=
+if [ "$cmd" = add-pubkey ] && [ "${4:-}" = - ]; then
+  IFS= read -r -t 10 stdin_psk || [ -n "$stdin_psk" ] || die "no preshared key on stdin"
+fi
 case $cmd in
   add|add-pubkey|remove|suspend|resume|apply|inspect|throttle)
     # one change at a time: the portal and its worker can call at once, and two changes together could give two
@@ -504,6 +510,7 @@ else:
   add-pubkey)
     valid_name "$name"
     pub=${3:-}; psk=${4:-}; filter=${5:-none}
+    [ "$psk" = - ] && psk=$stdin_psk
     valid_key "$pub" "public key"; valid_key "$psk" "preshared key"; valid_filter "$filter"
     exists "$name" && die "$name already exists"
     grep -qxF "PublicKey = $pub" $D/peers/*.conf $D/suspended/*.conf 2>/dev/null && die "public key already in use"
