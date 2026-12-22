@@ -5,7 +5,7 @@ from conftest import HEADERS, make_invite, needs_db
 from softkey import SoftKey
 from test_passkeys import add
 
-from app import policy
+from app import jobs, policy
 
 pytestmark = needs_db
 
@@ -88,3 +88,25 @@ def test_sessions_from_before_the_change_ask_first(client, db):
     redeem(client, db)
     db.execute("UPDATE sessions SET verified_until = NULL")
     assert client.post("/api/passkeys/options", headers=HEADERS).json() == {"error": "verify_required"}
+
+
+def test_a_session_does_not_say_what_time_the_person_was_here(client, db):
+    redeem(client, db)
+    day = "SELECT expires_at = date_trunc('day', expires_at, 'UTC'), expires_at - now() FROM sessions"
+    whole, left = db.execute(day).fetchone()
+    assert whole and policy.SESSION_DAYS - 1 <= left.total_seconds() / 86400 <= policy.SESSION_DAYS
+    # a visit on a later day moves it, to a day again
+    db.execute("UPDATE sessions SET expires_at = now() + interval '2 days'")
+    db.execute("UPDATE accounts SET last_login_on = current_date - 5")
+    assert client.get("/api/me").status_code == 200
+    whole, left = db.execute(day).fetchone()
+    assert whole and left.days >= policy.SESSION_DAYS - 1
+
+
+def test_the_worker_clears_a_confirmation_that_is_over_and_leaves_one_that_is_not(client, db):
+    number = redeem(client, db)
+    age(db)
+    client.post("/api/login", json={"account_number": number}, headers=HEADERS)
+    jobs.forget_confirmations(db)
+    assert sorted(r[0] is None for r in db.execute("SELECT verified_until FROM sessions")) == [False, True]
+    assert client.post("/api/passkeys/options", headers=HEADERS).status_code == 200
