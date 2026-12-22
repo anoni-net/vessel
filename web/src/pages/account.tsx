@@ -189,7 +189,12 @@ export function Account() {
           <GroupView me={me} />
         </div>
         <div class="account-col">
-          <Passkeys initial={passkeys} guard={guard} onNewNumber={(n) => { setNewNumber(n); window.scrollTo(0, 0); }} />
+          <Passkeys initial={passkeys} guard={guard} onNewNumber={(n) => {
+            setNewNumber(n);
+            window.scrollTo(0, 0);
+            // some may have gone with the old number
+            api.passkeys().then(setPasskeys).catch(() => setPasskeys(null));
+          }} />
         </div>
       </div>
       <div class="account-section account-delete">

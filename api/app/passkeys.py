@@ -62,6 +62,12 @@ class NewPasskey(Credential):
     label: Annotated[str, Field(max_length=40)] = ""
 
 
+class Rotation(Credential):
+    # the account's other passkeys to keep, by id; the rest go with the old number. A page from before the choice does
+    # not send it, and says nothing about passkeys: none go then
+    keep: Annotated[list[int], Field(max_length=50)] | None = None
+
+
 class Confirmation(BaseModel):
     # one of the two: this account's number, or an answer signed by one of its passkeys
     account_number: str | None = None
@@ -244,7 +250,7 @@ def rotate_options(account_id: Account, conn: Conn) -> dict:
 
 
 @router.post("/account/number", dependencies=[Depends(require_app_header)])
-def rotate_number(body: Credential, request: Request) -> dict[str, str]:
+def rotate_number(body: Rotation, request: Request) -> dict[str, str]:
     settings = load()
     # The new number is hashed with no connection held: the hash may wait its turn (app/crypto.py), and the pool is
     # small. So the passkey's answer is checked first, on a connection of its own, and the number is written in a
@@ -281,6 +287,13 @@ def rotate_number(body: Credential, request: Request) -> dict[str, str]:
                 "DELETE FROM sessions WHERE account_id = %s AND id_hmac <> %s",
                 (account_id, crypto.keyed_hash(settings.hmac_key, session_token(request) or "")),
             )
+            # and so is whoever added a passkey of their own while they had the old number: only the one that signed
+            # and the ones the person chose stay
+            if body.keep is not None:
+                conn.execute(
+                    "DELETE FROM passkeys WHERE account_id = %s AND credential_id <> %s AND id <> ALL(%s)",
+                    (account_id, credential_id(body.credential), body.keep),
+                )
         break
     return {"account_number": crypto.format_account_number(number)}
 

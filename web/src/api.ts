@@ -472,10 +472,11 @@ export const api = {
   /** sign-in with a passkey: needs no session and no account number */
   passkeyLoginOptions: () => call<WebAuthnJson>("POST", "/passkeys/login/options").then((r) => r.data),
   passkeyLogin: (credential: WebAuthnJson) => call("POST", "/passkeys/login", { credential }),
-  /** a new account number, confirmed with one of the account's passkeys; shown once */
+  /** a new account number, confirmed with one of the account's passkeys; shown once. That passkey stays, and so do the
+   *  ones in `keep`; the account's others are removed */
   rotateOptions: () => call<WebAuthnJson>("POST", "/account/number/options").then((r) => r.data),
-  rotateNumber: (credential: WebAuthnJson) =>
-    call<{ account_number: string }>("POST", "/account/number", { credential }).then((r) => r.data),
+  rotateNumber: (credential: WebAuthnJson, keep: number[]) =>
+    call<{ account_number: string }>("POST", "/account/number", { credential, keep }).then((r) => r.data),
   /** confirming it is the person, before a step that needs a recent sign-in (pages/reverify.tsx) */
   verifyOptions: () => call<WebAuthnJson>("POST", "/account/verify/options").then((r) => r.data),
   verify: (proof: { account_number: string } | { credential: WebAuthnJson }) => call("POST", "/account/verify", proof),
