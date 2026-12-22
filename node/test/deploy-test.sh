@@ -9,7 +9,10 @@ set -euo pipefail
 fail() { echo "FAIL: $*" >&2; exit 1; }
 command -v git >/dev/null || { apt-get -qq update >/dev/null && apt-get -qq install -y git >/dev/null; }
 git config --global --add safe.directory '*'
-git clone -q "${1:-/repo}" /work
+# a remote of its own with a main, which CI's checkout does not have
+git clone -q --bare "${1:-/repo}" /origin.git
+git -C /origin.git branch -f main HEAD
+git clone -q -b main /origin.git /work
 fake=$(mktemp -d)
 printf '#!/bin/bash\nshift; [ "$1" = sudo ] && shift; exec "$@"\n' > "$fake/ssh"
 printf '#!/bin/bash\necho "docker $*" >> /tmp/calls; [ ! -f /tmp/checkconf-fails ]\n' > "$fake/docker"
@@ -18,6 +21,14 @@ chmod +x "$fake"/*
 export PATH=$fake:$PATH
 cd /work
 D=/opt/vessel-node
+
+# a commit that is not merged goes nowhere, though a dry run may look at it
+git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m unmerged
+if out=$(node/deploy.sh node 2>&1); then fail "deploy.sh put an unmerged commit on a node"; fi
+grep -q 'is not on origin/main' <<< "$out" || fail "the unmerged commit was refused for another reason: $out"
+[ ! -e $D/REVISION ] || fail "something was written for an unmerged commit"
+node/deploy.sh --dry-run node >/dev/null || fail "a dry run of an unmerged commit failed"
+git push -q origin main  # merged
 
 out=$(node/deploy.sh node)
 [ "$(cut -d' ' -f1 $D/REVISION)" = "$(git rev-parse HEAD)" ] || fail "REVISION is not the commit"

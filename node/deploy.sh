@@ -15,6 +15,12 @@ dry=0
 # a node gets committed files only, so that REVISION says what it runs
 git diff --quiet HEAD -- . && [ -z "$(git ls-files --others --exclude-standard .)" ] \
   || { echo "deploy.sh: node/ has uncommitted changes; commit them or stash them first" >&2; exit 1; }
+# and only what is merged, like image.sh push; a dry run may look at a branch
+if [ "$dry" = 0 ]; then
+  git fetch -q origin main
+  git merge-base --is-ancestor HEAD origin/main \
+    || { echo "deploy.sh: $(git rev-parse --short=12 HEAD) is not on origin/main; deploy only what is merged" >&2; exit 1; }
+fi
 rev="$(git rev-parse HEAD) $(git log -1 --format=%cs)"
 
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }

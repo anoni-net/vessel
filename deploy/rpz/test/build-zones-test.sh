@@ -37,6 +37,8 @@ set +e; python3 -I dedupe.py "$TMP/d/raw" "$TMP/d/out" first third > /dev/null 2
 # --- build-zones.sh ---
 R=$TMP/rpz; mkdir -p "$R" "$TMP/bin" "$TMP/up"
 cp build-zones.sh lists.sh dedupe.py "$R"/
+# the lists made up below are short: only lists-test.sh checks the real lower limits
+sed -i 's/\[malware\]=100000 \[ads\]=200000 \[tw165\]=50000 //' "$R/lists.sh"
 printf 'kept-out.example\n' > "$R/exclude.txt"
 python3 -I - "$TMP/up" <<'PY'
 import json, sys
