@@ -4,8 +4,12 @@ set -euo pipefail
 D=/opt/vessel-node
 # shellcheck source=/dev/null
 . $D/node.env
-# where unbound keeps the zones it subscribes to; the uid and gid of unbound in the container
-mkdir -p $D/rpz-sub; chown 100:101 $D/rpz-sub
+# unbound's uid and gid in this image: they depend on the order Alpine's packages add their users, and moved from 100:101
+# to 101:102 with Alpine 3.25.1. unbound writes the DNSSEC root key beside itself (RFC 5011) and stops when it cannot, so
+# its directories have to be its own. Asked before the old container goes, so a failure leaves the node running
+ids=$(docker run --rm --network none --entrypoint sh vessel-node:latest -c 'echo "$(id -u unbound):$(id -g unbound)"')
+if [[ ! $ids =~ ^[0-9]+:[0-9]+$ ]]; then echo "run.sh: vessel-node:latest has no user unbound" >&2; exit 1; fi
+uid=${ids%:*} gid=${ids#*:}
 # the filter resolver's upstream, one of unbound/forward-*.conf: filter.conf includes the link. Checked before the old
 # container goes, so a wrong DNS_FORWARD leaves the node running as it was
 forward=${DNS_FORWARD:-quad9}
@@ -14,6 +18,8 @@ if [[ ! $forward =~ ^[a-z0-9]+$ ]] || [ ! -f $D/unbound/forward-$forward.conf ];
 fi
 ln -sfn "forward-$forward.conf" $D/unbound/forward.conf
 docker rm -f vessel-node >/dev/null 2>&1 || true
+# where unbound keeps the zones it subscribes to, with what it saved there under an earlier image
+mkdir -p $D/rpz-sub; chown -R "$uid:$gid" $D/rpz-sub
 # The memory limit leaves the host room if something in the container runs away: the resolvers peak around 1.25 GB while
 # the lists load, and the sshd, Tailscale and Beszel outside it have to keep working on a 2 GB host.
 # Only the capabilities the node uses, not Docker's default set: the network (NET_ADMIN for the tunnel, iptables, tc and
@@ -29,7 +35,7 @@ docker run -d --name vessel-node --restart unless-stopped --log-driver none \
   --cap-add CHOWN --cap-add DAC_OVERRIDE \
   --security-opt no-new-privileges:true --device /dev/net/tun \
   --read-only --tmpfs /run:size=16m,mode=755,noexec,nosuid,nodev --tmpfs /tmp:size=16m,mode=1777,noexec,nosuid,nodev \
-  --tmpfs /var/lib/unbound:size=8m,uid=100,gid=101,mode=755,noexec,nosuid,nodev \
+  --tmpfs "/var/lib/unbound:size=8m,uid=$uid,gid=$gid,mode=755,noexec,nosuid,nodev" \
   --memory 1600m --memory-swap 1600m --pids-limit 256 \
   --sysctl net.ipv4.ip_forward=1 --sysctl net.ipv4.conf.all.src_valid_mark=1 \
   --sysctl net.ipv6.conf.all.forwarding=1 \
