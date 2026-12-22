@@ -18,7 +18,7 @@ spec.loader.exec_module(confirm)
 CODE = "ABCDEFGH23456789"
 
 
-TOKEN = re.compile(r'name="token" value="([0-9a-f]{64})"')
+TOKEN = re.compile(r'name="token" value="([0-9]+\.[0-9a-f]{64})"')
 
 
 class Page(unittest.TestCase):
@@ -81,6 +81,15 @@ class Page(unittest.TestCase):
         for body in ("", "token=", "token=" + "0" * 64, f"token={other}", "x=1"):
             self.assertEqual(self.request("POST", f"/c/{CODE}", body)[0], 403, body)
         self.assertEqual(self.written(), {})
+
+    def test_a_page_open_for_too_long_is_loaded_again(self):
+        now = int(time.time())
+        for at, want in ((now - confirm.TOKEN_SECONDS + 60, 200), (now - confirm.TOKEN_SECONDS - 5, 403), (now + 600, 403)):
+            sent = confirm.token(CODE, "127.0.0.1", at)
+            self.assertEqual(self.request("POST", f"/c/{CODE}", f"token={sent}")[0], want, at)
+        # the time cannot be moved without the service's key
+        self.assertEqual(self.request("POST", f"/c/{CODE}", f"token={now}.{'0' * 64}")[0], 403)
+        self.assertEqual(self.request("POST", f"/c/{CODE}", "token=x.y")[0], 403)
 
     def test_a_token_for_another_address_writes_nothing(self):
         self.assertEqual(self.request("POST", f"/c/{CODE}", f"token={confirm.token(CODE, '10.8.1.9')}")[0], 403)

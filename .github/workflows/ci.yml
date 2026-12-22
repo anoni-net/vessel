@@ -118,6 +118,9 @@ jobs:
       # the stream follows a recreated container instead of staying in its old network namespace
       - name: inspect stream
         run: bash node/test/inspect-stream-test.sh
+      # the confirmation page under its real unit: in its sandbox, not as root, and still doing its work
+      - name: inspect confirm unit
+        run: sudo bash node/test/confirm-unit-test.sh
       # the values that stay clear of two open upstream defects
       - name: AmneziaWG parameters
         run: bash node/test/awg-params-test.sh
