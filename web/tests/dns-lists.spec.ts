@@ -89,7 +89,8 @@ test("the details are folded away, and the page says who runs it and what it doe
   await openMore(page);
   await expect(page.getByTestId("lists-chart-overlap")).toBeVisible();
   await expect(page.getByTestId("lists-share")).toContainText("約 80% 來自 HaGeZi");
-  await expect(page.getByTestId("lists-more")).toContainText("2026 年底前");
+  // what was not checked one by one is said, with the counts
+  await expect(page.getByTestId("lists-more")).toContainText("其他的沒有逐一檢查");
 });
 
 test("the rest of the page stays when the numbers cannot be read", async ({ page }) => {
