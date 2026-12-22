@@ -88,6 +88,34 @@ ok "awg syncconf applies the configuration file"
 x unbound-control -c /etc/unbound/conf.d/filter.conf status >/dev/null || fail "unbound-control cannot reach the filter resolver"
 for c in filter none; do x unbound-checkconf /etc/unbound/conf.d/$c.conf >/dev/null || fail "unbound-checkconf $c.conf"; done
 ok "unbound-control and unbound-checkconf work"
+# a device of its own, over the real tunnel: what it may reach in the container, and what nobody may. Its own network
+# namespace on the same bridge stands in for the internet
+CLIENT=$NAME-client
+trap 'docker rm -f $CLIENT >/dev/null 2>&1 || true; cleanup' EXIT
+[ "$(x iptables -S INPUT | head -1)" = "-P INPUT DROP" ] && [ "$(x ip6tables -S INPUT | head -1)" = "-P INPUT DROP" ] || fail "INPUT is not closed"
+srv=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $NAME)
+priv=$(key)
+x awg set awg0 peer "$(docker run --rm -i --entrypoint awg "$IMAGE" pubkey <<<"$priv")" allowed-ips 10.8.1.8/32
+mkdir -p "$WORK/client"
+{ printf '[Interface]\nPrivateKey = %s\nAddress = 10.8.1.8/32\n' "$priv"
+  sed -n '/^Jc = /,/^$/p' "$WORK/conf/awg0.conf" | grep -vE '^(PostUp|PostDown|$)'
+  printf '[Peer]\nPublicKey = %s\nAllowedIPs = 10.8.1.0/24\nEndpoint = %s:51820\n' "$(x awg show awg0 public-key)" "$srv"
+} > "$WORK/client/awg0.conf"
+chmod 600 "$WORK/client/awg0.conf"
+docker run -d --name $CLIENT --cap-add NET_ADMIN --device /dev/net/tun -v "$WORK/client:/etc/amnezia/amneziawg" \
+  --entrypoint sh "$IMAGE" -c 'awg-quick up /etc/amnezia/amneziawg/awg0.conf && sleep 300' >/dev/null
+c() { docker exec $CLIENT "$@"; }
+for _ in $(seq 20); do c nslookup -timeout=2 localhost 10.8.1.253 >/dev/null 2>&1 && break; sleep 1; done
+c nslookup -timeout=3 localhost 10.8.1.253 >/dev/null || fail "a device cannot connect, or gets no DNS through the tunnel"
+ok "a device connects through the closed INPUT and gets DNS"
+x sh -c 'nc -lk -p 8088 -e true >/dev/null 2>&1 & nc -lk -p 443 -e true >/dev/null 2>&1 &'; sleep 1
+c nc -z -w 3 10.8.1.1 443 || fail "a device cannot reach the confirmation page's port"
+if c nc -z -w 3 10.8.1.1 8088; then fail "a device reaches another port of the node"; fi
+for p in 443 8088; do if c nc -z -w 3 "$srv" $p; then fail "port $p is open from outside the tunnel"; fi; done
+x nc -z -w 3 127.0.0.1 8088 || fail "the container cannot reach itself"
+ok "from the tunnel only DNS and the confirmation page answer, from outside nothing but the tunnel's port"
+docker rm -f $CLIENT >/dev/null
+
 x pkill -HUP -x unbound || fail "the resolvers could not be sent a HUP"
 sleep 3
 [ "$(x sh -c 'pgrep -x unbound | wc -l')" = 2 ] || fail "a resolver went away after the HUP"
