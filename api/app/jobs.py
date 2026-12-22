@@ -497,7 +497,7 @@ def poll_reach(conn: psycopg.Connection) -> None:
             data = node.reach(host)
             checked_at = datetime.fromisoformat(data["checked_at"])
             sites = {site: state for site, state in data["sites"].items()
-                     if isinstance(site, str) and SITE_ID.match(site) and state in REACH_STATES}
+                     if isinstance(site, str) and SITE_ID.fullmatch(site) and state in REACH_STATES}
         except (NodeError, KeyError, TypeError, ValueError, AttributeError):
             continue
         with conn.transaction():
@@ -545,10 +545,10 @@ def probe_rows(text: str) -> list[tuple]:
     now, rows = datetime.now(UTC), []
     for line in lines[1:]:
         field = dict(zip(header, line.split(","), strict=False))
-        if not PROBE_HOUR.match(field["hour"]):
+        if not PROBE_HOUR.fullmatch(field["hour"]):
             continue
         values = [field.get(column) or None for column in PROBE_COLUMNS]
-        if values[0] is None or values[1] is None or not all(v is None or PROBE_COUNT.match(v) for v in values):
+        if values[0] is None or values[1] is None or not all(v is None or PROBE_COUNT.fullmatch(v) for v in values):
             continue
         try:
             hour = datetime.strptime(field["hour"], "%Y-%m-%dT%H:00Z").replace(tzinfo=UTC)

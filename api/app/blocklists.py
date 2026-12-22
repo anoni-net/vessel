@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
+from app import download
 from app.auth import client_key, error, require_app_header
 from app.ratelimit import Limiter
 
@@ -238,7 +239,7 @@ def set_lists(lists: dict[str, frozenset[str]], at: float | None = None) -> None
 def _read(url: str, name: str) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=120, context=tls_context(name)) as r:
-        return r.read().decode("utf-8", "replace")
+        return download.read(r).decode("utf-8", "replace")
 
 
 def listed_file(text: str, src: str, fmt: str) -> str | None:
@@ -325,7 +326,7 @@ def normalize(raw: str) -> str | None:
     except UnicodeError:
         return None
     labels = host.split(".")
-    if len(host) > 253 or len(labels) < 2 or not all(LABEL.match(label) for label in labels):
+    if len(host) > 253 or len(labels) < 2 or not all(LABEL.fullmatch(label) for label in labels):
         return None
     return host
 
