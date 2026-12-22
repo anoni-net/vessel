@@ -136,6 +136,10 @@ def internal_health(conn: Conn, authorization: str | None = Header(default=None)
         "analysis_disk": (conn.execute("SELECT used FROM analysis_disk").fetchone() or (None,))[0] if conn.execute(
             "SELECT 1 FROM device_inspections WHERE status = 'active' LIMIT 1"
         ).fetchone() else None,
+        # captures of the last day the analysis host could not analyse, as last read with the disk
+        "analysis_given_up": (conn.execute("SELECT given_up FROM analysis_disk").fetchone() or (None,))[0] if conn.execute(
+            "SELECT 1 FROM device_inspections WHERE status = 'active' LIMIT 1"
+        ).fetchone() else None,
         # seconds since each node with a device under inspection was last seen connected to the analysis host
         "stream_age": {r[0]: ages.get(f"stream:{r[0]}") for r in conn.execute(
             "SELECT DISTINCT d.region_id FROM device_inspections i JOIN devices d ON d.id = i.device_id WHERE i.status = 'active'"

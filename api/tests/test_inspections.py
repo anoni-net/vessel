@@ -34,6 +34,7 @@ class FakeAnalysis:
         self.stopped: list[str] = []
         self.deleted: list[str] = []
         self.research_down = False
+        self.given_up: object = 0
         self.disk_used: float | None = 0.1  # None: an analysis host from before it said how full its disk is
         self.keys: dict[tuple, tuple] = {}  # (node, address): the keys given at the start
 
@@ -73,6 +74,7 @@ class FakeAnalysis:
         status = {"last_batch": 1, "waiting": self.waiting, "connected": self.connected, "research": self.research}
         if self.disk_used is not None:
             status["disk_used"] = self.disk_used
+            status["given_up"] = self.given_up
         # an analysis host from before it said how old its lists are has no "lists_at" at all
         return status if self.lists_at is False else {**status, "lists_at": self.lists_at}
 
@@ -558,6 +560,24 @@ def test_health_warns_when_the_analysis_hosts_disk_fills(client, signed_in, node
     # with nothing being inspected nothing is written there, and nothing is said
     db.execute("UPDATE device_inspections SET status = 'ended'")
     assert client.get("/internal/health").json()["analysis_disk"] is None
+
+
+def test_health_warns_of_captures_that_could_not_be_analysed(client, signed_in, node, db, device, analysis):
+    assert client.get("/internal/health").json()["analysis_given_up"] is None
+    confirm(signed_in, device, node, db)
+    analysis.given_up = 2
+    worker.tick(db, usage=True)
+    state, lines = health_warn.evaluate(client.get("/internal/health").json())
+    assert state == "given-up" and "2 份封包分析失敗" in lines[0]
+    assert "vessel-inspect-batch" in health_warn.check(client.get("/internal/health").json())[1]
+    # none any more, or an answer that is no count
+    for value in (0, "2", True, -1, None):
+        analysis.given_up = value
+        worker.tick(db, usage=True)
+        data = client.get("/internal/health").json()
+        assert data["analysis_given_up"] == 0 and health_warn.evaluate(data)[0] == "ok"
+    db.execute("UPDATE device_inspections SET status = 'ended'")
+    assert client.get("/internal/health").json()["analysis_given_up"] is None
 
 
 def test_an_older_analysis_host_says_nothing_about_its_disk(client, signed_in, node, db, device, analysis):

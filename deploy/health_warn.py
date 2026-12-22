@@ -152,6 +152,9 @@ def evaluate(data: dict) -> tuple[str, list[str]]:
     if disk is not None and disk >= DISK_FULL:
         problems.append("disk")
         lines.append(f"- 分析主機的磁碟用了 {disk:.0%}，滿了之後檢測複製的封包與研究檢測的資料都寫不進去")
+    if data.get("analysis_given_up"):
+        problems.append("given-up")
+        lines.append(f"- 分析主機最近一天有 {data['analysis_given_up']} 份封包分析失敗、已經刪除，那段時間的檢測資料不完整")
     for region, age in sorted(data.get("stream_age", {}).items()):
         if age is None or age > STREAM_STALE:
             problems.append(f"stream:{region}")
@@ -185,6 +188,8 @@ def check(data: dict | str) -> tuple[str, str]:
     elif state == "disk":
         hint = ("在分析主機上看 du -sh /var/lib/vessel-inspect/*，研究檢測的資料用 analyze.py research list 看各自的大小。"
                 "先暫停新的研究檢測（settings research_open false），再決定要不要加大磁碟。")
+    elif state == "given-up":
+        hint = "在分析主機上用 journalctl -u vessel-inspect-batch 看是逾時、記憶體不足還是 Zeek 的錯誤。一整天沒有新的失敗就會恢復。"
     elif state == "lists":
         hint = "在分析主機上看 systemctl status vessel-inspect-lists.timer vessel-inspect-lists.service，手動更新用 analyze.py update-lists。"
     elif "usage:" in state or "jobs" in state:

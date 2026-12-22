@@ -560,10 +560,13 @@ def tick(conn, usage: bool) -> None:
         )
     # how full its disk is: deploy/health_warn.py warns before research data fills it
     if isinstance(status.get("disk_used"), (int, float)):
+        # and how many captures of the last day it could not analyse; an older analysis host does not say
+        lost = status.get("given_up")
+        lost = lost if isinstance(lost, int) and not isinstance(lost, bool) and 0 <= lost < 2**31 else 0
         conn.execute(
-            "INSERT INTO analysis_disk (used, at) VALUES (%s, now()) "
-            "ON CONFLICT (only_row) DO UPDATE SET used = EXCLUDED.used, at = EXCLUDED.at",
-            (min(max(float(status["disk_used"]), 0.0), 1.0),),
+            "INSERT INTO analysis_disk (used, given_up, at) VALUES (%s, %s, now()) "
+            "ON CONFLICT (only_row) DO UPDATE SET used = EXCLUDED.used, given_up = EXCLUDED.given_up, at = EXCLUDED.at",
+            (min(max(float(status["disk_used"]), 0.0), 1.0), lost),
         )
     # deploy/health_warn.py warns when a node with a device under inspection has stopped sending
     for region in regions:

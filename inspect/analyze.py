@@ -512,9 +512,13 @@ ZEEK_RUN = ["docker", "run", "--rm", "-i", "--network", "none", "--user", f"{ZEE
             "--memory", "1536m", "--memory-swap", "1536m", "--pids-limit", "64", "--cpus", "1", "--label", ZEEK_LABEL]
 # A capture is five minutes of a node's inspected devices and takes Zeek seconds. One it has not finished in this long
 # is given up for this run, so the captures after it, every node's, are still analysed and deleted. After
-# CAPTURE_TRIES such runs it is left alone until purge deletes it: tried forever, it would take this long of every run.
+# CAPTURE_TRIES such runs, or as many that ended in Zeek's own error, it is deleted: the next try would go the same way,
+# and what it holds is not kept for longer than it takes to find that out. The devices in it have the hour noted.
 ZEEK_SECONDS = 600
 CAPTURE_TRIES = 3
+# `docker run` ends with these when it could not run Zeek at all (no image, Docker in trouble): not the capture's doing
+DOCKER_FAILED = (125, 126, 127)
+GIVEN_UP_SECONDS = 86400  # how long status() counts a capture that was given up
 
 
 class ZeekTimeout(Exception):
@@ -545,6 +549,11 @@ def tries(path):
         return int(tries_path(path).read_text())
     except (OSError, ValueError):
         return 0
+
+
+class ZeekFailed(ZeekTimeout):
+    """Zeek ran and ended with an error, or was stopped at its memory limit. Counted like a capture it did not finish:
+    the same capture ends the same way the next time."""
 
 
 class ZeekTooMuch(ZeekTimeout):
@@ -599,6 +608,10 @@ def zeek_logs(path):
             if stop_zeek():
                 raise ZeekTimeout(f"Zeek did not finish in {ZEEK_SECONDS} seconds") from None
             raise
+        except subprocess.CalledProcessError as e:
+            if e.returncode in DOCKER_FAILED:
+                raise
+            raise ZeekFailed(f"Zeek ended with {e.returncode}") from None
         finally:
             # what Zeek wrote is its user's; that user deletes it, then the directory goes. What this leaves, the next
             # batch clears: it does not change what the analysis gave
@@ -1013,6 +1026,35 @@ def batch():
         run_batch()
 
 
+def given_up():
+    """When each capture of the last day was given up, epoch seconds."""
+    try:
+        times = [float(line) for line in (HOME / "given-up").read_text().split()]
+    except (OSError, ValueError):
+        return []
+    return [t for t in times if t > time.time() - GIVEN_UP_SECONDS]
+
+
+def give_up(node, path):
+    """Delete a capture that cannot be analysed, and note in each device's counts which hours it had something in: the
+    report then says that part of those hours is missing, instead of looking whole."""
+    try:
+        hours = collections.defaultdict(set)
+        for address, hour in traffic(path):
+            if is_device(address):
+                hours[address].add(hour)
+        for address, found in hours.items():
+            state = load_state(node, address)
+            state["missed"] = sorted(found.union(state.get("missed", [])))
+            save_state(state)
+    except Exception as e:  # noqa: BLE001 - whatever is in it, the capture goes
+        print(f"{path.name}: its hours could not be read: {e}", file=sys.stderr)
+    path.unlink(missing_ok=True)
+    tries_path(path).unlink(missing_ok=True)
+    write_atomic(HOME / "given-up", "".join(f"{t:.0f}\n" for t in [*given_up(), time.time()]))
+    print(f"{path.name}: given up and deleted", file=sys.stderr)
+
+
 def run_batch():
     # one batch at a time (the lock, and the systemd unit), so whatever is in work/ now, and any Zeek still running,
     # was left by one that did not finish
@@ -1021,18 +1063,29 @@ def run_batch():
     lists = load_lists()
     for path in sorted((HOME / "spool").glob("*/*.pcap")):
         node = path.parent.name
+        # counted out by a version that left it for purge
         if tries(path) >= CAPTURE_TRIES:
+            give_up(node, path)
             continue
+        # counted before it starts: a run that is killed while on it (out of memory, systemd's time limit) counts too,
+        # or the same capture would hold up the ones after it in every run
+        before = tries(path)
+        tries_path(path).write_text(str(before + 1))
         try:
             flows = flow_bytes(path)
             logs = borne_out(zeek_logs(path), flows)
             merge(node, traffic(path), {**logs, "blocked": blocked_answers(path), "flows": flows}, lists)
         except ZeekTimeout as e:
-            tries_path(path).write_text(str(tries(path) + 1))
             print(f"{path.name}: {e} (time {tries(path)} of {CAPTURE_TRIES})", file=sys.stderr)
+            if tries(path) >= CAPTURE_TRIES:
+                give_up(node, path)
             continue
         except Exception as e:  # noqa: BLE001 - whatever one capture does wrong, the ones after it are still analysed
-            # left in place for the next run; purge deletes what never succeeds
+            # left in place for the next run, and not counted; purge deletes what is still here after a day
+            if before:
+                tries_path(path).write_text(str(before))
+            else:
+                tries_path(path).unlink(missing_ok=True)
             print(f"{path.name}: {e}", file=sys.stderr)
             continue
         try:
@@ -1047,8 +1100,10 @@ def run_batch():
 
 def report(node, address):
     state = load_state(node, address)
+    # hours a capture that could not be analysed had something in; absent in a state from before they were noted
+    missed = {"missed": state["missed"]} if state.get("missed") else {}
     if not state["hours"] and not state["first"]:
-        return {"node": node, "address": address, "empty": True}
+        return {"node": node, "address": address, "empty": True, **missed}
     hours = []
     # the hours stay in UTC: the share of the night is counted in the reader's browser, on the reader's clock
     for hour, (up, down) in sorted(state["hours"].items()):
@@ -1080,6 +1135,7 @@ def report(node, address):
     return {
         "node": node, "address": address, "first": state["first"], "last": state["last"], "hours": hours,
         "coverage": {"active_hours": len(hours), "total_hours": span},
+        **missed,
         "dns": {"total": dns["total"], "nx_share": dns["nx"] / dns["total"] if dns["total"] else 0,
                 "ads_share": dns["ads"] / dns["total"] if dns["total"] else 0},
         "lists_at": lists_at(),
@@ -1421,8 +1477,8 @@ def status():
     connected = HOME / "connected"
     return {"last_batch": stamp.stat().st_mtime if stamp.exists() else None, "disk_used": usage.used / usage.total,
             "waiting": sum(1 for _ in (HOME / "spool").glob("*/*.pcap")),
-            # captures whose analysis ran out of time CAPTURE_TRIES times: not tried again, deleted by purge
-            "given_up": sum(1 for p in (HOME / "spool").glob("*/*.pcap") if tries(p) >= CAPTURE_TRIES),
+            # captures of the last day that could not be analysed and were deleted
+            "given_up": len(given_up()),
             "connected": connected.read_text().split() if connected.exists() else [],
             "lists_at": lists_at(), "research": research_ready()}
 
@@ -1504,7 +1560,7 @@ def purge(days):
     for path in (HOME / "state").glob("*/*.keys"):
         if path.stat().st_mtime < limit and not path.with_suffix(".json").exists():
             path.unlink()
-    # a capture that could not be analysed does not stay around for long
+    # a capture still waiting after a day: nothing could be analysed in all that time (Docker, the image)
     for path in (HOME / "spool").glob("*/*"):
         if path.stat().st_mtime < time.time() - 86400:
             path.unlink()
