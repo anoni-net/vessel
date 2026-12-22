@@ -24,7 +24,7 @@
     "axe-core": "4.10.2",
     "preact-render-to-string": "6.8.0",
     "typescript": "7.0.2",
-    "vite": "8.3.4"
+    "vite": "8.3.7"
   },
   "engines": {
     "node": ">=22.12.0"
