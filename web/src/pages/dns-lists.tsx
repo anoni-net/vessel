@@ -72,6 +72,18 @@ export const EXCLUDED = [
   ["maroc.ma", "site"],
   ["kasneb.or.ke", "site"],
   ["breaknews.com", "site"],
+  ["unibet.com", "gambling"],
+  ["casinotropez.com", "gambling"],
+  ["playamo.com", "gambling"],
+  ["sportsinteraction.com", "gambling"],
+  ["adultfriendfinder.com", "content"],
+  ["asiafriendfinder.com", "content"],
+  ["hidemy.name", "vpn"],
+  ["hide.mn", "vpn"],
+  ["tudou.com", "general"],
+  ["covidtracking.com", "general"],
+  ["pingomatic.com", "general"],
+  ["cgigc.com.cn", "general"],
 ] as const;
 /** The names by reason, the reasons with the most names first, the names in alphabetical order. */
 const EXCLUDED_GROUPS = (() => {
@@ -100,6 +112,7 @@ const QUESTIONS = ["log", "speed", "sites", "ads", "allow"] as const;
 // newest first; every change to the lists adds a line, and so does every note on sites added or taken out
 // (src/data/site-notes.json)
 const LOG = [
+  ["2026-12-22", "20261222"],
   ["2026-12-01", "20261201"],
   ["2026-11-17", "20261117"],
   ["2026-11-12", "20261112cti"],

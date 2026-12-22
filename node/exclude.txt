@@ -45,3 +45,15 @@ orbsrv.com  # an ad network (ExoClick): ads are blocked only for those who chose
 maroc.ma  # a government portal: the whole site is not blocked on a list's entry alone, on DNSBunker's CTI list
 kasneb.or.ke  # a public examinations body: the whole site is not blocked on a list's entry alone, on DNSBunker's CTI list
 breaknews.com  # a news site: the whole site is not blocked on a list's entry alone, on DNSBunker's CTI list
+unibet.com  # a gambling site: content is not a reason to block, on HaGeZi Multi PRO
+casinotropez.com  # a gambling site: content is not a reason to block, on HaGeZi Multi PRO
+playamo.com  # a gambling site: content is not a reason to block, on HaGeZi Multi PRO
+sportsinteraction.com  # a gambling site: content is not a reason to block, on HaGeZi Multi PRO
+adultfriendfinder.com  # an adult dating site: content is not a reason to block, on HaGeZi Multi PRO
+asiafriendfinder.com  # an adult dating site: content is not a reason to block, on HaGeZi Multi PRO
+hidemy.name  # a VPN service: ways around blocking are not a reason to block, on HaGeZi Multi PRO
+hide.mn  # hidemy.name's other address, on HaGeZi Multi PRO
+tudou.com  # a video site run by Youku, not an ad or a tracker, on HaGeZi Multi PRO
+covidtracking.com  # The Atlantic's archive of COVID-19 data, not an ad or a tracker, on HaGeZi Multi PRO
+pingomatic.com  # WordPress's service that tells search engines about new posts, not an ad or a tracker, on HaGeZi Multi PRO
+cgigc.com.cn  # a Chinese game industry body's site, not an ad or a tracker, on HaGeZi Multi PRO
