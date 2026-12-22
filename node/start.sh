@@ -75,8 +75,14 @@ iptables -I FORWARD 1 -i awg0 -m connbytes --connbytes 0:4 --connbytes-dir origi
 # for scale: every new connection from the tunnel
 iptables -I FORWARD 1 -i awg0 -m conntrack --ctstate NEW -j VESSEL-NEW
 
-# --- traffic to the node itself from clients: DNS, and the inspection confirm page ---
+# --- traffic to the node itself: the tunnel's own port, and from clients DNS and the inspection confirm page ---
+# Anything else is dropped, from outside as from the tunnel: a service that came to listen in this namespace, or another
+# container on the host's bridge, gets no further than here. Replies to what the node asks for are ESTABLISHED.
+LISTEN_PORT=$(sed -n 's/^ListenPort *= *\([0-9][0-9]*\) *$/\1/p' "$CONF")
+: "${LISTEN_PORT:?no ListenPort in $CONF}"
+iptables -A INPUT -i lo -j ACCEPT
 iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+iptables -A INPUT ! -i awg0 -p udp --dport "$LISTEN_PORT" -j ACCEPT
 iptables -A INPUT -i awg0 -p udp --dport 53 -j ACCEPT
 iptables -A INPUT -i awg0 -p tcp --dport 53 -j ACCEPT
 # the page a device opens to confirm an inspection (host/vessel-inspect-confirm.py). It listens on 10.8.1.1 only
@@ -84,6 +90,7 @@ iptables -A INPUT -i awg0 -p tcp --dport 53 -j ACCEPT
 # namespace, such as a filter resolver's, stays behind the DROP below.
 iptables -A INPUT -i awg0 -d 10.8.1.1 -p tcp --dport 443 -j ACCEPT
 iptables -A INPUT -i awg0 -j DROP
+iptables -P INPUT DROP
 
 # --- IPv6: the node has no IPv6 way out, so IPv6 from clients is refused ---
 # Each peer also gets an address in SUBNET6. Without one, iOS does not send IPv6 into the tunnel even with ::/0 in
@@ -93,6 +100,8 @@ iptables -A INPUT -i awg0 -j DROP
 ip6tables -P FORWARD DROP
 ip6tables -A FORWARD -i awg0 -j REJECT --reject-with icmp6-adm-prohibited
 ip6tables -A INPUT -i awg0 -j REJECT --reject-with icmp6-adm-prohibited
+ip6tables -A INPUT -i lo -j ACCEPT
+ip6tables -P INPUT DROP
 
 # --- blocked lookups, counted per tunnel address ---
 # The malware list answers with an NXDOMAIN whose RA flag is cleared (rpz-signal-nxdomain-ra), which no other
