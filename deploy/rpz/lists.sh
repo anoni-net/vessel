@@ -82,11 +82,12 @@ PY
   return $rc
 }
 
-# fewer lines than this means the download went wrong (Echap's list has about 1,300 lines once turned into a zone)
-declare -A MIN_LINES=([stalkerware]=500 [cti]=100000 [twmoda]=100)
-# more lines than this and the list stays as it was: CTI takes about 1.3 KB of memory a name, grew by 420,000 names in
+# fewer lines than this means the download went wrong, or the list lost more than half of itself at once (December 2026:
+# malware 251,000 lines, ads 479,000, tw165 141,000, stalkerware 1,300, twmoda 800)
+declare -A MIN_LINES=([malware]=100000 [ads]=200000 [tw165]=50000 [stalkerware]=500 [cti]=100000 [twmoda]=100)
+# more lines than this and the list stays as it was: a node holds them all in memory. CTI takes about 1.3 KB of memory a name, grew by 420,000 names in
 # three days in November 2026, and a node has room for about 450,000 (two lines a name)
-declare -A MAX_LINES=([cti]=900000)
+declare -A MAX_LINES=([malware]=500000 [ads]=900000 [tw165]=400000 [stalkerware]=20000 [cti]=900000 [twmoda]=20000)
 # 0: only CTI's names on hosting platforms. A number: the whole list while it has no more names than this (a node has
 # room for about 450,000), and the names on hosting platforms once it is longer
 CTI_MAX_NAMES=${CTI_MAX_NAMES:-0}

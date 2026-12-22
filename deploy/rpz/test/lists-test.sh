@@ -125,7 +125,12 @@ seq 1 100000 > "$TMP/n"
 if size_ok cti "$TMP/n"; then fail "a list that is too short was accepted"; fi
 seq 1 900001 > "$TMP/n"
 if size_ok cti "$TMP/n"; then fail "a list over the limit was accepted"; fi
-seq 1 2000 > "$TMP/n"
-size_ok malware "$TMP/n" || fail "a list with no upper limit was refused"
+# every list has both, and what each had in December 2026 is between them
+for l in malware:250692 ads:478923 tw165:141320 stalkerware:1282 cti:235268 twmoda:812; do
+  seq 1 "${l#*:}" > "$TMP/n"
+  size_ok "${l%%:*}" "$TMP/n" || fail "${l%%:*} was refused at its normal size"
+  seq 1 "$((${MAX_LINES[${l%%:*}]} + 1))" > "$TMP/n"
+  if size_ok "${l%%:*}" "$TMP/n"; then fail "${l%%:*} was accepted over its limit"; fi
+done
 
 echo "lists: all checks passed"

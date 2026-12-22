@@ -244,6 +244,7 @@ sudo docker compose exec api python -m app.admin probe-controls          # 讀�
 - 對這個主機名稱關掉自動注入的 Web Analytics 與 JS Detections，頁面的 CSP 也會擋下它們
 - 不快取
 - 連到主機時驗證主機的憑證（SSL 模式 Full (strict)），用 Configuration Rule 只對 Vessel 的主機名稱設定
+- zone 開著「Add security headers」（Managed Transform），它把 nginx 送的 `Referrer-Policy: no-referrer` 換成 `same-origin`、`X-Frame-Options: DENY` 換成 `SAMEORIGIN`。這個開關不能只對一個主機名稱關掉，關掉會影響同一個 zone 的其他網站，所以維持開啟。頁面的 `<meta name="referrer">` 與 CSP 的 `frame-ancestors 'none'` 不受影響，仍以較嚴格的為準
 - 頻率限制不在 Cloudflare 上，由 nginx 與後端負責，見「第一次安裝」
 - `/dns/` 的即時檢測另外用到四個主機名稱 `vessel-dns-0` 到 `vessel-dns-3.anoni.net`，都是經代理、CNAME 到同一台主機的紀錄，nginx 的設定照 `nginx/vessel-dns.anoni.net.conf`。只回應 `/check`，只允許 `https://vessel.anoni.net` 讀取，不記存取紀錄。入口網站 CSP 的 `connect-src` 要列出這四個主機名稱
 
