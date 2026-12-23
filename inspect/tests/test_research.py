@@ -1047,6 +1047,7 @@ class Apps(Base):
         self.capture("a", self.conn("C1", T0, "api.one.example"))
         good = used("com.one.app", "api.one.example", T0)
         bad = [{**good, "bundleID": "=HYPERLINK(1)"}, {**good, "bundleID": ["x"]}, {**good, "domain": "a b.example"}, {**good, "hits": True},
+               {**good, "firstTimeStamp": "0001-01-01T00:00:00+08:00"}, {**good, "timeStamp": "9999-12-31T23:59:59-08:00"},
                {**good, "timeStamp": "2026-12-23T10:00:00"}, {**good, "timeStamp": 5}, {**good, "firstTimeStamp": phone_time(T0 + 60)},
                {"type": "access", "accessor": "x", "category": "photos", "kind": "event", "timeStamp": phone_time(T0)},
                access("com.one.app", "=1+1", "event", T0), {"type": "something new"}]
@@ -1054,6 +1055,12 @@ class Apps(Base):
         self.assertEqual((len(domains), len(accesses), domains[0]["website"]), (1, 0, ""))
         self.assertIn(f"{len(bad)} lines left out", said)
         self.assertNotIn("=", "".join(p.read_text() for p in self.opened.glob("app*.csv")))
+
+    def test_a_line_ends_at_its_newline_alone(self):
+        line = json.dumps({**used("com.one.app", "api.one.example", T0), "domainOwner": "One\u2028Two\u0085"}, ensure_ascii=False)
+        self.report.write_text(line + "\r\n" + line, encoding="utf-8", newline="")
+        network, _, left_out = research.read_app_report(self.report)
+        self.assertEqual((len(network), left_out), (2, 0))
 
     def test_what_is_not_a_report_is_refused_and_not_shown(self):
         for text in ("", "secret words\n", "[1]\n", '{"type": "other"}\n', "\ufffe"):

@@ -766,10 +766,10 @@ APP_ACCESS_FIELDS = ("app", "kind", "begin_utc", "end_utc", "seconds", "was", "a
 
 
 def moment(value):
-    """A time of the App Privacy Report in seconds: ISO 8601 with its offset, or None."""
+    """A time of the App Privacy Report in seconds: ISO 8601 with its offset, in this century, or None."""
     try:
         t = dt.datetime.fromisoformat(value)
-        return t.timestamp() if t.tzinfo else None
+        return t.timestamp() if t.tzinfo and 2000 < t.year < 2100 else None
     except (TypeError, ValueError, OverflowError):
         return None
 
@@ -792,7 +792,8 @@ def read_app_report(path):
     are two lines with one identifier; one without its end, or a single event, has no end here."""
     network, accesses, begun, left_out = [], [], {}, 0
     try:
-        lines = path.read_text(encoding="utf-8-sig").splitlines()
+        # not splitlines(): JSON may hold U+2028 and U+0085 as they are, in a name, and it would end the line there
+        lines = path.read_text(encoding="utf-8-sig").split("\n")
     except UnicodeDecodeError:
         raise SystemExit(f"research: {path} is not an App Privacy Report: not text") from None
     for number, line in enumerate(lines, 1):
