@@ -51,6 +51,7 @@ export function SampleReport() {
           <a class="nb-button nb-button--primary" href={href("/devices/")}>{t["home.devices"]}</a>
           <a class="nb-button" href={href("/for-groups/")}>{t["home.groups.link"]}</a>
         </div>
+        <p class="small"><a href={href("/inspection/")}>{t["method.link"]}</a></p>
         <p class="small"><a href={href("/privacy/#inspection")}>{t["sample.start.privacy"]}</a></p>
         <p class="small"><a href={href("/sample-report/research/")} data-testid="sample-research-link">{t["sample.start.research"]}</a></p>
       </div>

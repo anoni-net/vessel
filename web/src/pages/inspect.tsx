@@ -566,39 +566,47 @@ function Consent({ state, grouped, id, setKept, reload, fail }: {
 
 const COMPARE = ["packets", "readers", "plain", "report", "keep", "who"] as const;
 
-/**
- * The two kinds of inspection side by side, under the choice, folded away until asked for: what is kept, who reads it
- * and for how long. On a phone each row is a card, the kind's name over each value.
- */
+/** The two kinds of inspection side by side, under the choice, folded away until asked for. */
 export function InspectCompare({ state }: { state: Inspection }) {
   const { t } = useCtx();
   const days = { days: state.report_days, research: state.research_report_days ?? 30, account: state.research_account_days ?? 14 };
-  const kinds = [t["inspect.research.normal"], t["inspect.research.research"]];
   return (
     <details class="inspect-compare-more inspect-wide" data-testid="inspect-compare">
       <summary>{t["inspect.compare.title"]}</summary>
-      {/* as wide as the cards below it: three columns of sentences do not fit the text's width */}
-      <div class="table-wrap inspect-wide">
-        {/* explicit roles: on phones the CSS makes the rows blocks, and browsers then drop the table's semantics */}
-        <table role="table" class="inspect-compare inspect-wide">
-          <thead role="rowgroup">
-            <tr role="row">
-              <th role="columnheader" scope="col">{t["inspect.compare.item"]}</th>
-              {kinds.map((k) => <th role="columnheader" scope="col">{k}</th>)}
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            {COMPARE.map((row) => (
-              <tr role="row">
-                <th role="rowheader" scope="row">{t[`inspect.compare.${row}`]}</th>
-                <td role="cell" data-label={kinds[0]}>{fmt(t[`inspect.compare.${row}.normal`], days)}</td>
-                <td role="cell" data-label={kinds[1]}>{fmt(t[`inspect.compare.${row}.research`], days)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <InspectKinds days={days} />
     </details>
+  );
+}
+
+/**
+ * What each kind of inspection keeps, who reads it and for how long, here and on the page about how inspection works
+ * (method.tsx). On a phone each row is a card, the kind's name over each value.
+ */
+export function InspectKinds({ days }: { days: { days: number; research: number; account: number } }) {
+  const { t } = useCtx();
+  const kinds = [t["inspect.research.normal"], t["inspect.research.research"]];
+  return (
+    /* as wide as the cards below it: three columns of sentences do not fit the text's width */
+    <div class="table-wrap inspect-wide">
+      {/* explicit roles: on phones the CSS makes the rows blocks, and browsers then drop the table's semantics */}
+      <table role="table" class="inspect-compare inspect-wide">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">{t["inspect.compare.item"]}</th>
+            {kinds.map((k) => <th role="columnheader" scope="col">{k}</th>)}
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {COMPARE.map((row) => (
+            <tr role="row">
+              <th role="rowheader" scope="row">{t[`inspect.compare.${row}`]}</th>
+              <td role="cell" data-label={kinds[0]}>{fmt(t[`inspect.compare.${row}.normal`], days)}</td>
+              <td role="cell" data-label={kinds[1]}>{fmt(t[`inspect.compare.${row}.research`], days)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

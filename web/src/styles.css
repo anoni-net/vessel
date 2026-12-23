@@ -478,6 +478,11 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
   .gi-flow--3 > li, .gi-flow--3 > li:last-child { margin: 0; padding: 44px 0 0; border: 0; }
   .gi-flow--3 .gi-flow__n { inset-inline-start: 0; top: -15px; }
 }
+@media (min-width: 960px) {
+  .gi-flow--4 { gap: 0 28px; margin-top: 44px; border-top: 1.5px solid var(--ink); grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .gi-flow--4 > li, .gi-flow--4 > li:last-child { margin: 0; padding: 44px 0 0; border: 0; }
+  .gi-flow--4 .gi-flow__n { inset-inline-start: 0; top: -15px; }
+}
 /* the inspection's steps run down beside the drawing of where the connections go; on a phone the drawing comes first */
 .gi-flow-layout { display: grid; gap: 32px; align-items: center; }
 .gi-flow-layout .hero-fig { margin: 0; background: var(--paper); }
@@ -509,6 +514,52 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
 .gi-points li::before { content: ""; position: absolute; inset-inline-start: 0; top: 1.15em; width: 8px; height: 8px; background: var(--ink); }
 .gi-actions { margin-top: 32px; }
 .gi-other { margin-top: 12px; }
+/* how inspection works (pages/method.tsx). Where the data goes: on a phone a list from top to bottom, a line with an
+   arrowhead and its words between two boxes; from 900px the way down is on the left, the reports come in from the side
+   and go back up on the right. A dashed line is what only a research inspection does. */
+.method-lead { max-width: 46em; margin-top: 16px; text-wrap: pretty; }
+.method-after { max-width: 46em; margin-top: 24px; }
+.method-together { margin-top: 0; }
+.method-links { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: 16px; }
+.method-checks { display: grid; gap: 40px 48px; }
+@media (min-width: 860px) { .method-checks { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.flowmap { background: var(--paper); }
+.flowmap__path { padding: 16px; }
+.flowmap__box { padding: 16px 18px; border: var(--border); border-radius: var(--radius); background: var(--paper); }
+.flowmap__box .flowmap__title { margin-bottom: 6px; color: var(--ink); font-size: 18px; font-weight: 700; }
+.flowmap__box p { font-size: 15px; text-wrap: pretty; }
+.flowmap__keep { margin-top: 8px; color: var(--ink); font-weight: 700; }
+.flowmap__maintainer .flowmap__box { border-style: dashed; }
+.flowmap__by { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 60px; padding: 8px 0 14px 36px; color: var(--muted); font-size: 14px; }
+.flowmap__by::before { content: ""; position: absolute; inset-inline-start: 17px; top: 0; bottom: 6px; border-inline-start: 1.5px solid var(--ink); }
+.flowmap__by::after { content: ""; position: absolute; inset-inline-start: 11.75px; bottom: 0; border: 6px solid transparent; border-top: 9px solid var(--ink); border-bottom: 0; }
+.flowmap__by--research::before { border-inline-start-style: dashed; }
+@media (min-width: 900px) {
+  .flowmap__path { display: grid; grid-template-columns: minmax(0, 1fr) 148px minmax(0, 320px); padding: 24px; }
+  /* the boxes and the lines between them are the grid's own cells */
+  .flowmap__path > li, .flowmap__by--in { display: contents; }
+  .flowmap__device .flowmap__box { grid-area: 1 / 1; }
+  .flowmap__node .flowmap__by { grid-area: 2 / 1; }
+  .flowmap__node .flowmap__box { grid-area: 3 / 1; }
+  .flowmap__host .flowmap__by { grid-area: 4 / 1; }
+  .flowmap__host .flowmap__box { grid-area: 5 / 1; }
+  .flowmap__maintainer .flowmap__by { grid-area: 6 / 1; }
+  .flowmap__maintainer .flowmap__box { grid-area: 7 / 1; }
+  .flowmap__portal .flowmap__box { grid-area: 5 / 3 / 8 / 4; display: flex; flex-direction: column; justify-content: center; }
+  .flowmap__browser .flowmap__by { grid-area: 2 / 3 / 5 / 4; }
+  .flowmap__browser .flowmap__box { grid-area: 1 / 3; }
+  .flowmap__auto { grid-area: 5 / 2; }
+  .flowmap__report { grid-area: 7 / 2; }
+  /* in from the side, the words over the line; where each comes from is what it starts at */
+  .flowmap__by--in::before, .flowmap__by--in::after { content: none; }
+  .flowmap__auto, .flowmap__report { position: relative; align-self: center; padding: 0 14px 8px 8px; border-bottom: 1.5px solid var(--ink); color: var(--muted); font-size: 14px; text-align: center; }
+  .flowmap__report { border-bottom-style: dashed; }
+  .flowmap__auto::after, .flowmap__report::after { content: ""; position: absolute; inset-inline-end: 0; bottom: -6.75px; border: 6px solid transparent; border-left: 9px solid var(--ink); border-right: 0; }
+  .flowmap__from { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* back up to the browser: the same line, its arrowhead at the top */
+  .flowmap__by--back::before { top: 6px; bottom: 0; }
+  .flowmap__by--back::after { top: 0; bottom: auto; border: 6px solid transparent; border-bottom: 9px solid var(--ink); border-top: 0; }
+}
 .card__head h3 { text-wrap: balance; }
 .card > p { text-wrap: pretty; }
 .card--flat { box-shadow: none; }

@@ -105,6 +105,7 @@ export function ForGroups() {
               ))}
             </ol>
           </div>
+          <p class="small gi-other"><a href={href("/inspection/")}>{t["method.link"]}</a></p>
         </div>
       </section>
 
