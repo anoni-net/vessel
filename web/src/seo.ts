@@ -7,9 +7,9 @@ import { IS_ONION } from "./site.ts";
 export const SITE = "https://vessel.anoni.net";
 
 // pages worth finding; the rest need a session, or (/pickup/, toomore/anoni-net-ws#441) are linked from the newsletter
-// only for now, and are marked noindex and left out of the sitemap
+// only for now, or (/inspection/brief/, toomore/anoni-net-ws#582) are sent to those they are for, and are marked noindex and left out of the sitemap
 export const PUBLIC_PAGES = ["/", "/learn/", "/for-groups/", "/inspection/", "/sample-report/", "/sample-report/research/", "/research/", "/faq/", "/dns/", "/dns/lists/", "/check/", "/feedback/", "/status/", "/redeem/", "/login/", "/terms/", "/privacy/"] as const;
-export const PRIVATE_PAGES = ["/devices/", "/devices/new/", "/devices/inspect/", "/account/", "/group/", "/inbox/", "/pickup/", "/for-groups/apply/"] as const;
+export const PRIVATE_PAGES = ["/devices/", "/devices/new/", "/devices/inspect/", "/account/", "/group/", "/inbox/", "/pickup/", "/for-groups/apply/", "/inspection/brief/"] as const;
 
 const TITLES: Record<string, MessageKey> = {
   "/redeem/": "redeem.title",
@@ -29,6 +29,7 @@ const TITLES: Record<string, MessageKey> = {
   "/for-groups/": "forGroups.title",
   "/for-groups/apply/": "groupApply.title",
   "/inspection/": "method.title",
+  "/inspection/brief/": "brief.title",
   "/sample-report/": "sample.title",
   "/sample-report/research/": "sampleResearch.title",
   "/research/": "researchPage.title",
@@ -46,6 +47,7 @@ const DESCRIPTIONS: Record<string, MessageKey> = {
   "/learn/": "meta.learn",
   "/for-groups/": "meta.forGroups",
   "/inspection/": "meta.method",
+  "/inspection/brief/": "meta.brief",
   "/sample-report/": "meta.sample",
   "/sample-report/research/": "meta.sampleResearch",
   "/research/": "meta.research",

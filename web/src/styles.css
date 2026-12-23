@@ -514,6 +514,7 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
 .gi-points li::before { content: ""; position: absolute; inset-inline-start: 0; top: 1.15em; width: 8px; height: 8px; background: var(--ink); }
 .gi-actions { margin-top: 32px; }
 .gi-other { margin-top: 12px; }
+.gi-not { margin-top: 40px; }
 /* how inspection works (pages/method.tsx). Where the data goes: on a phone a list from top to bottom, a line with an
    arrowhead and its words between two boxes; from 900px the way down is on the left, the reports come in from the side
    and go back up on the right. A dashed line is what only a research inspection does. */
@@ -1070,6 +1071,126 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
   body * { visibility: hidden; }
   .printable, .printable * { visibility: visible; }
   .printable { position: absolute; inset: 0 auto auto 0; box-shadow: none; }
+}
+
+/* the brief on device inspection (pages/brief.tsx): slides under one another, every size in em of the slide's own type,
+   so that one shown alone (.brief--show) grows with the window and keeps its layout */
+.brief { background: var(--paper); }
+.brief:focus { outline: none; }
+.brief__bar { display: flex; flex-wrap: wrap; gap: 12px; padding-block: 16px; }
+.brief__slide { font-size: 16px; border-top: 1px solid var(--line); }
+.brief__page { max-width: 1120px; margin-inline: auto; padding: 48px 20px; }
+.brief :is(h1, h2, h3, p, dl, dd, ul) { margin: 0; }
+.brief h2 { margin-bottom: .3em; font-size: 2.1em; line-height: 1.25; text-wrap: balance; }
+.brief h3 { font-size: 1.2em; line-height: 1.4; }
+.brief p, .brief dd, .brief li { text-wrap: pretty; }
+.brief ul:not(.plain) { gap: .5em; }
+.brief__lead { max-width: 46em; margin-bottom: 1.6em !important; color: var(--muted); font-size: 1.1em; }
+.brief__foot { margin-top: 1.8em !important; color: var(--muted); font-size: .9em; }
+.brief__box { padding: 1em 1.2em; border: var(--border); border-radius: var(--radius); background: var(--paper); }
+.brief__box h3 { margin-bottom: .2em; }
+.brief__box--research { border-style: dashed; }
+/* the first slide on the footer's blue, in both schemes */
+.brief__slide--first { background: var(--footer); color: var(--footer-text); }
+.brief__cover { display: grid; gap: 2em; }
+.brief__cover h1 { margin-block: .3em .5em; color: #fff; font-size: 2.6em; line-height: 1.2; text-wrap: balance; }
+.brief__cover .brief__lead, .brief__cover .brief__foot, .brief__kicker { color: var(--footer-text); }
+.brief__cover .brief__foot { margin-top: 0 !important; }
+.brief__kicker { font-weight: 700; }
+.brief__cover .brief__box { border-color: var(--footer-field); background: none; }
+.brief__cover .brief__box h3 { color: #fff; }
+.brief__cover .brief__box:nth-child(2) { border-color: #fff; background: #fff; color: #17295e; }
+.brief__cover .brief__box:nth-child(2) h3 { color: #0b3ca8; }
+/* boxes joined by arrows: down the page, or across where there is room */
+.brief__boxes { display: grid; gap: 2em; }
+.brief__boxes > li { position: relative; }
+.brief__boxes > li + li { margin: 0; }
+.brief__boxes > li + li::before { content: ""; position: absolute; left: 1.6em; top: -2em; height: 1.55em; border-left: 1.5px solid currentColor; color: var(--ink); }
+.brief__boxes > li + li::after { content: ""; position: absolute; left: calc(1.6em - .33em + .75px); top: -.62em; border: .33em solid transparent; border-top: .5em solid var(--ink); border-bottom: 0; }
+.brief__cover .brief__boxes > li + li::before { color: var(--footer-text); }
+.brief__cover .brief__boxes > li + li::after { border-top-color: var(--footer-text); }
+.brief__cards { display: grid; gap: 1em; }
+.brief__not { margin-top: 1.4em; padding: 1em 1.4em; border-inline-start: .4em solid var(--caution); background: var(--tint); color: var(--text); }
+.brief__not h3 { color: var(--warn-ink); }
+.brief__not--plain { border-color: var(--ink); }
+.brief__nots { display: grid; gap: .9em 1.6em; margin-top: .5em !important; }
+.brief__nots dt { font-weight: 700; }
+.brief__nots dd { font-size: .95em; }
+.brief__not--plain h3 { margin-bottom: .4em; color: var(--ink); }
+.brief__flow { display: grid; gap: 1.6em; }
+.brief__notes { color: var(--muted); }
+.brief__down, .brief__up { display: none; }
+.brief__table { width: 100%; border-collapse: collapse; }
+.brief__table :is(th, td) { padding: .6em .8em .6em 0; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
+.brief__table thead th { border-bottom: 2px solid var(--ink); color: var(--ink); }
+.brief__table tbody th { width: 9em; }
+.brief__lists { display: grid; gap: 2em 2.4em; }
+.brief__lists > div { padding-top: .8em; border-top: 3px solid var(--ink); }
+.brief__lists > div:last-child { border-color: var(--caution); }
+.brief__lists h3 { margin-bottom: .6em; }
+.brief__sample { padding: 1.2em 1.4em; background: var(--tint); }
+.brief__rows > div { padding-block: .6em; border-bottom: 1px solid var(--line); }
+.brief__rows > div:last-child { border-bottom: 0; }
+.brief__rows dt, .brief__asks dt { color: var(--ink); font-weight: 700; }
+.brief__rows--big { font-size: 1.1em; }
+.brief__sample h3 { margin-bottom: .3em; }
+.brief__sample code { overflow-wrap: anywhere; }
+.brief__ask { margin-block: 1.5em .7em !important; }
+.brief__asks { display: grid; gap: 1.2em 1.6em; }
+.brief__asks > div { padding-top: .6em; border-top: 3px solid var(--ink); }
+/* paper is narrower than a window in px, and always gets the wide layout */
+@media screen and (max-width: 859px) {
+  .brief__present { display: none; }
+  .brief__table thead { display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .brief__table, .brief__table :is(tbody, tr, th, td) { display: block; }
+  .brief__table tbody th { width: auto; padding-block: 1em 0; border: 0; color: var(--ink); font-size: 1.1em; }
+  .brief__table td { padding-block: .2em; border: 0; }
+  .brief__table td::before { content: attr(data-label) / ""; display: block; color: var(--muted); font-size: 13px; font-weight: 700; }
+  .brief__table tr { padding-bottom: 1em; border-bottom: 1px solid var(--line); }
+}
+@media print, (min-width: 860px) {
+  .brief__cover { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 2em 3.5em; align-items: center; }
+  .brief__cover .brief__foot { grid-column: 1 / -1; }
+  .brief__cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .brief__lists { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .brief__asks, .brief__nots { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .brief__rows > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 1em; }
+  .brief__boxes--three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3em; }
+  .brief__boxes--across { grid-column: 1 / -1; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2em; }
+  .brief__boxes--across .brief__box { padding: .9em; }
+  :is(.brief__boxes--three, .brief__boxes--across) > li + li::before { left: auto; right: calc(100% + .45em); top: 50%; width: 1.4em; height: 0; border: 0; border-top: 1.5px solid currentColor; }
+  .brief__boxes--three > li + li::before { width: 2.4em; }
+  :is(.brief__boxes--three, .brief__boxes--across) > li + li::after { left: auto; right: calc(100% + .12em); top: calc(50% - .33em + .75px); border: .33em solid transparent; border-left: .5em solid var(--ink); border-right: 0; }
+  /* five columns, as the boxes above: the research box under the third and the fourth */
+  .brief__flow { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 2em; }
+  .brief__down, .brief__up { display: block; position: relative; height: 3em; margin-inline: auto; width: 1.5px; background: repeating-linear-gradient(to bottom, var(--ink) 0 4px, transparent 4px 7px); }
+  .brief__down { grid-area: 2 / 3; }
+  .brief__up { grid-area: 2 / 4; }
+  .brief__down::after, .brief__up::after { content: ""; position: absolute; left: calc(.75px - .33em); border: .33em solid transparent; }
+  .brief__down::after { bottom: 0; border-top: .5em solid var(--ink); border-bottom: 0; }
+  .brief__up::after { top: 0; border-bottom: .5em solid var(--ink); border-top: 0; }
+  .brief__box--research { grid-area: 3 / 3 / 4 / 5; }
+  .brief__notes { grid-area: 3 / 1 / 4 / 3; align-self: center; }
+}
+/* one slide over the page, its type set by the window: 16:9 fills it, any other shape keeps the whole slide in view */
+.brief--show { position: fixed; inset: 0; z-index: 20; overflow: auto; }
+.brief--show .brief__bar, .brief--show .brief__slide { display: none; }
+.brief--show .brief__slide--on { display: flex; min-height: 100%; border: 0; font-size: min(1.24vw, 2.2vh); }
+.brief--show .brief__lead { max-width: 58em; }
+.brief--show .brief__page { width: min(100%, 76em); max-width: none; margin: auto; padding: 2em 2em 3.4em; }
+.brief__controls { position: fixed; right: 16px; bottom: 12px; display: flex; align-items: center; gap: 4px; padding: 4px 8px; border: 1px solid var(--ink); border-radius: var(--radius); background: var(--paper); color: var(--text); font-size: 14px; }
+.brief__controls button { min-height: 32px; padding: 0 10px; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.brief__controls button:disabled { color: var(--muted); font-weight: 400; cursor: default; }
+@page brief { size: A4 landscape; margin: 0; }
+@media print {
+  /* a slide to a page, with the first one's blue; the rest of the site stays out */
+  body:has(.brief) :is(.site-header, .site-footer, .lang-hint, .skip-link, .brief__bar, .brief__controls) { display: none; }
+  .brief, .brief * { visibility: visible; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .brief--show { position: static; overflow: visible; }
+  .brief .brief__slide { page: brief; display: flex; height: 209.8mm; break-after: page; break-inside: avoid; border: 0; font-size: 15px; }
+  .brief .brief__lead { max-width: 58em; }
+  .brief .brief__slide:last-of-type { break-after: auto; }
+  .brief .brief__page { width: 100%; max-width: none; margin: auto; padding: 10mm 16mm; }
 }
 
 /* the account page's monthly record: one card, a month per row, newest first */

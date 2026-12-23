@@ -3,6 +3,7 @@ import { LocaleContext, useCtx } from "./context.ts";
 import { HTML_LANG, LANGUAGE_NAME, LANGUAGE_SHORT, LOCALES, type Locale, type MessageKey, PREFIX, messagesOf, splitLocale } from "./i18n/index.ts";
 import { normalizePath } from "./pages.ts";
 import { Account } from "./pages/account.tsx";
+import { Brief } from "./pages/brief.tsx";
 import { GroupPage } from "./pages/group.tsx";
 import { Check } from "./pages/check.tsx";
 import { Devices } from "./pages/devices.tsx";
@@ -119,6 +120,7 @@ const ROUTES: Record<string, [MessageKey, () => preact.JSX.Element]> = {
   "/for-groups/": ["forGroups.title", () => <ForGroups />],
   "/for-groups/apply/": ["groupApply.title", () => <GroupApply />],
   "/inspection/": ["method.title", () => <Method />],
+  "/inspection/brief/": ["brief.title", () => <Brief />],
   "/sample-report/": ["sample.title", () => <SampleReport />],
   "/sample-report/research/": ["sampleResearch.title", () => <SampleResearch />],
   "/research/": ["researchPage.title", () => <Research />],
