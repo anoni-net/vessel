@@ -16,9 +16,9 @@ test("from the sample report to a research report, every part of it marked as a 
   await expect(page).toHaveURL(/\/sample-report\/research\/$/);
   await expect(page).toHaveTitle("研究檢測報告範例 · Vessel");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("研究檢測報告範例");
-  // who writes it, and that a maintainer reads it first during the pilot
+  // that Claude is used, and that a human reads it first during the pilot
   await expect(page.locator(".research-page > .lead")).toContainText("Claude");
-  await expect(page.locator(".research-page > .lead")).toContainText("維護者讀過之後");
+  await expect(page.locator(".research-page > .lead")).toContainText("經人工讀過");
   await expect(page.getByTestId("sample-fake")).toContainText("虛構的範例");
   const report = page.getByTestId("research-report");
   await expect(report.locator(".spec")).toContainText("小明的 iPhone");
