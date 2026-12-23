@@ -1878,7 +1878,7 @@ test("the two kinds are compared under the choice, folded until asked for", asyn
 test("either consent links to how inspection works, in a new tab so that what is ticked stays", async ({ page }) => {
   await backend(page, { ...RESEARCH, status: "none" });
   await goto(page);
-  const link = page.getByTestId("inspect-consent").getByRole("link", { name: "檢測的做法：資料去哪裡、誰看得到" });
+  const link = page.getByTestId("inspect-consent").getByRole("link", { name: "檢測的做法與資料去向" });
   for (const kind of ["normal", "research"]) {
     await page.getByTestId(`inspect-kind-${kind}`).check();
     await expect(link).toHaveCount(1);
