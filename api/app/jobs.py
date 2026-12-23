@@ -12,6 +12,10 @@ from app import auth, clientconfig
 from app.nodes import NodeError, get_node
 
 MAX_ATTEMPTS = 10
+# How long a request waits for the node before it leaves the job to the worker. A call takes one or two seconds (December
+# 2026); a request that waits holds one of the few database connections (app/db.py), so with a slow node a handful of
+# them would keep everyone else waiting too
+REQUEST_SECONDS = 6
 # Taking a device off the node is never given up: a deleted device that stays on the node keeps working, which matters
 # most when the phone was lost or taken. These retry every ten minutes at most until the node answers; while they
 # wait, /internal/health counts them as stuck.
@@ -96,8 +100,14 @@ def failing(handshake: int, received: int, previous_read: float | None) -> bool:
     return previous_read is not None and received > 0 and handshake < previous_read - SESSION_SECONDS
 
 
-def run_job(conn: psycopg.Connection, job_id: int) -> str:
-    """Try one queued job. Returns its status afterwards: done, queued or failed."""
+def try_now(conn: psycopg.Connection, job_id: int) -> str:
+    """Try a job inside a request, for the person waiting: briefly, and if the node does not answer in time the worker
+    takes it over in its next round, with more patience."""
+    return run_job(conn, job_id, within=REQUEST_SECONDS)
+
+
+def run_job(conn: psycopg.Connection, job_id: int, within: float | None = None) -> str:
+    """Try one queued job. Returns its status afterwards: done, queued or failed. `within` is for try_now."""
     with conn.transaction():
         row = conn.execute(
             "SELECT j.action, j.device_id, j.payload, j.attempts, r.node_host FROM jobs j "
@@ -108,7 +118,7 @@ def run_job(conn: psycopg.Connection, job_id: int) -> str:
             status = conn.execute("SELECT status FROM jobs WHERE id = %s", (job_id,)).fetchone()
             return status[0] if status else "done"
         action, device_id, payload, attempts, host = row
-        node = get_node()
+        node = get_node() if within is None else get_node().within(within)
         if action != "remove":
             device = conn.execute("SELECT status, throttled FROM devices WHERE id = %s", (device_id,)).fetchone()
             # an add for a device still waiting for it; a suspend or resume for a device still suspended; a throttle or
@@ -173,8 +183,9 @@ def run_job(conn: psycopg.Connection, job_id: int) -> str:
                 "UPDATE jobs SET attempts = attempts + 1, last_error = %s, updated_at = now(), "
                 "status = CASE WHEN %s THEN 'failed' ELSE 'queued' END, "
                 "payload = CASE WHEN %s THEN NULL ELSE payload END, "
-                "next_try_at = now() + make_interval(secs => least(600, 15 * power(2, attempts))) WHERE id = %s",
-                (str(e)[:500].replace("\0", ""), failed, failed, job_id),
+                "next_try_at = now() + make_interval(secs => CASE WHEN %s THEN 0 ELSE least(600, 15 * power(2, attempts)) END) "
+                "WHERE id = %s",
+                (str(e)[:500].replace("\0", ""), failed, failed, within is not None, job_id),
             )
             return "failed" if failed else "queued"
 

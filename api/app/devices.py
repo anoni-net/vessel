@@ -187,7 +187,7 @@ def create_device(body: NewDevice, account_id: Account, conn: Conn, response: Re
              Jsonb({"public_key": body.public_key, "psk": body.preshared_key, "dns_filter": body.dns_filter})),
         ).fetchone()[0]
     # try right away; if the node is slow or down, the worker retries and the browser polls for the config
-    jobs.run_job(conn, job_id)
+    jobs.try_now(conn, job_id)
     config = take_config(conn, account_id, device_id)
     if config is None:
         response.status_code = 202
@@ -262,5 +262,5 @@ def delete_device(device_id: str, account_id: Account, conn: Conn) -> dict[str, 
             # already on its way off the node; its remove job keeps trying
             return {"ok": True}
         job_id = queue_revoke(conn, device_id, row[0])
-    jobs.run_job(conn, job_id)
+    jobs.try_now(conn, job_id)
     return {"ok": True}
