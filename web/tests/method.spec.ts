@@ -56,8 +56,20 @@ test("how inspection works: the reports come back up beside the way down, one co
   }
 });
 
+test("how inspection works: the dashed lines are drawn, not a one-sided dashed border, which an iPhone leaves out", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/inspection/");
+  for (const line of [".flowmap__by--research", ".flowmap__report"]) {
+    const drawn = await page.locator(line).evaluate((e) => {
+      const s = getComputedStyle(e, "::before");
+      return [s.backgroundImage.startsWith("repeating-linear-gradient"), parseFloat(s.width) > 0, parseFloat(s.height) > 0];
+    });
+    expect(drawn, line).toEqual([true, true, true]);
+  }
+});
+
 test("how inspection works is linked from where someone would ask", async ({ page }) => {
-  for (const path of ["/for-groups/", "/sample-report/", "/research/"]) {
+  for (const path of ["/", "/for-groups/", "/sample-report/", "/sample-report/research/", "/research/"]) {
     await page.goto(path);
     await expect(page.locator("main").getByRole("link", { name: "檢測的做法：資料去哪裡、誰看得到" }), path).toHaveAttribute("href", "/inspection/");
   }

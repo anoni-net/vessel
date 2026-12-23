@@ -69,6 +69,7 @@ test("agreeing says what the leaders see, and starts the group's inspection", as
   // what a report shows, before agreeing: the sample, in a tab of its own so the form stays
   await expect(form.getByTestId("inspect-sample")).toHaveAttribute("href", "/sample-report/");
   const sees = page.getByTestId("inspect-group-sees");
+  await expect(sees.getByRole("link", { name: "檢測的做法：資料去哪裡、誰看得到" })).toHaveAttribute("href", "/inspection/");
   await expect(sees).toContainText("判斷結果");
   await expect(sees).toContainText("命中的類別");
   await expect(sees).toContainText("看不到你連往的網站");

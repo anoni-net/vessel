@@ -533,7 +533,9 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
 .flowmap__by { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 60px; padding: 8px 0 14px 36px; color: var(--muted); font-size: 14px; }
 .flowmap__by::before { content: ""; position: absolute; inset-inline-start: 17px; top: 0; bottom: 6px; border-inline-start: 1.5px solid var(--ink); }
 .flowmap__by::after { content: ""; position: absolute; inset-inline-start: 11.75px; bottom: 0; border: 6px solid transparent; border-top: 9px solid var(--ink); border-bottom: 0; }
-.flowmap__by--research::before { border-inline-start-style: dashed; }
+/* dashes as a gradient: at 3x, WebKit (every browser on an iPhone) draws no dashed border at all on an element with only
+   one side, once 1.5px comes to a fraction of its pixels */
+.flowmap__by--research::before { width: 1.5px; border: 0; background: repeating-linear-gradient(to bottom, var(--ink) 0 4px, transparent 4px 7px); }
 @media (min-width: 900px) {
   .flowmap__path { display: grid; grid-template-columns: minmax(0, 1fr) 148px minmax(0, 320px); padding: 24px; }
   /* the boxes and the lines between them are the grid's own cells */
@@ -553,7 +555,8 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
   /* in from the side, the words over the line; where each comes from is what it starts at */
   .flowmap__by--in::before, .flowmap__by--in::after { content: none; }
   .flowmap__auto, .flowmap__report { position: relative; align-self: center; padding: 0 14px 8px 8px; border-bottom: 1.5px solid var(--ink); color: var(--muted); font-size: 14px; text-align: center; }
-  .flowmap__report { border-bottom-style: dashed; }
+  .flowmap__report { border-bottom-color: transparent; }
+  .flowmap__report::before { content: ""; position: absolute; inset-inline: 0; bottom: -1.5px; height: 1.5px; background: repeating-linear-gradient(to right, var(--ink) 0 4px, transparent 4px 7px); }
   .flowmap__auto::after, .flowmap__report::after { content: ""; position: absolute; inset-inline-end: 0; bottom: -6.75px; border: 6px solid transparent; border-left: 9px solid var(--ink); border-right: 0; }
   .flowmap__from { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* back up to the browser: the same line, its arrowhead at the top */

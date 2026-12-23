@@ -443,6 +443,7 @@ function GroupConsent({ state, id, setKept, reload, fail, own, declined }: {
           <ul class="inspect-list">{sees.map((x) => <li>{x}</li>)}</ul>
           <p class="small">{t["inspect.group.notSee"]}</p>
           <p class="small">{fmt(t["inspect.group.yours"], { days: state.report_days })}</p>
+          <p class="small"><a href={href("/inspection/")} target="_blank" rel="noopener">{t["method.link"]}</a></p>
           <p class="small"><a href={href("/privacy/#inspection")}>{t["inspect.handling.more"]}</a></p>
         </div>
       </div>
@@ -535,6 +536,7 @@ function Consent({ state, grouped, id, setKept, reload, fail }: {
             <dt>{t["inspect.handling.stop"]}</dt><dd>{t["inspect.handling.stopValue"]}</dd>
           </dl>
           {grouped && <p class="small" data-testid="inspect-group">{t["inspect.handling.group"]}</p>}
+          <p class="small"><a href={href("/inspection/")} target="_blank" rel="noopener">{t["method.link"]}</a></p>
           <p class="small"><a href={href("/privacy/#inspection")}>{t["inspect.handling.more"]}</a></p>
         </div>
       </div>
@@ -639,6 +641,7 @@ function ResearchTerms({ state, grouped }: { state: Inspection; grouped: boolean
             <dt>{t["inspect.handling.stop"]}</dt><dd>{fmt(t["inspect.research.stopValue"], { days: state.report_days })}</dd>
           </dl>
           {grouped && <p class="small" data-testid="inspect-group">{t["inspect.handling.group"]}</p>}
+          <p class="small"><a href={href("/inspection/")} target="_blank" rel="noopener">{t["method.link"]}</a></p>
           <p class="small"><a href={href("/privacy/#research")}>{t["inspect.handling.more"]}</a></p>
         </div>
       </div>
