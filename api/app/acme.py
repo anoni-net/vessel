@@ -76,7 +76,7 @@ class Client:
         self.nonce = headers.get("Replay-Nonce") or self.nonce
         return status, body, headers
 
-    def post(self, url: str, payload: dict | None, again: bool = True) -> tuple[int, bytes, dict]:
+    def post(self, url: str, payload: dict | None, tries: int = 5) -> tuple[int, bytes, dict]:
         """A signed request; without a payload it only reads (POST-as-GET)."""
         if self.nonce is None:
             self._open(urllib.request.Request(self.directory["newNonce"], method="HEAD"))
@@ -92,9 +92,9 @@ class Client:
                 problem = json.loads(answer)
             except ValueError:
                 problem = {}
-            # a nonce can go stale on their side; the answer brought a new one
-            if again and problem.get("type") == "urn:ietf:params:acme:error:badNonce":
-                return self.post(url, payload, again=False)
+            # a nonce can go stale on their side, more than once in a row; each such answer brings a new one
+            if tries > 1 and problem.get("type") == "urn:ietf:params:acme:error:badNonce":
+                return self.post(url, payload, tries - 1)
             raise AcmeError(f"{status} {problem.get('type', '')} {problem.get('detail', '')}".strip()[:300])
         return status, answer, headers
 
