@@ -98,7 +98,7 @@ Zeek 的一列紀錄算在哪台裝置，除了看紀錄裡發起連線的位址
 
 團體的負責人提出、成員同意的檢測，另外替每位負責人產生一份摘要（`summary --seal`，規劃見 toomore/anoni-net-ws#483），用負責人瀏覽器產生的公鑰加密，格式跟報告一樣依公鑰的種類決定。摘要只有判定（`clean`、`check`、`threat`，跟報告頁的判定相同）、命中的類別與嚴重程度，以及涵蓋率（有連線的小時數與總小時數），不含網域、次數、出現的時段、第一筆與最後一筆資料的時間，以及流量。後量子格式用明文的 `"kind": "summary"` 區分，瀏覽器解開之後要確認 `kind`。舊格式的 HKDF `info` 用 `vessel-inspection-summary`，跟報告分開。兩種格式的摘要都無法被當成報告打開。
 
-檢測開始時，入口網站用 `start` 交出這次檢測的公鑰：報告的一把，以及每位負責人摘要的各一把（最多 16 把）。`start` 先刪除那個通道位址原本的結果，再把公鑰存在狀態檔旁邊的 `<位址>.keys`。之後 `report --seal` 與 `summary --seal` 只接受當時交出的公鑰，報告的公鑰不能用來取摘要，負責人的公鑰也不能用來取報告，其他的公鑰一律拒絕。公鑰只有再一次 `start` 才會更換，而 `start` 會清掉已經累計的結果。沒有 `.keys` 的結果照原本的方式，用指令帶的公鑰加密：改版之前開始的檢測，以及入口網站改用 `start` 之前開始的檢測都是這樣。入口網站改用 `start` 滿 8 天之後，在 `/etc/vessel-inspect.env` 加上 `VESSEL_INSPECT_REQUIRE_KEYS=1`，沒有 `.keys` 的結果就不再加密給任何公鑰。
+檢測開始時，入口網站用 `start` 交出這次檢測的公鑰：報告的一把，以及每位負責人摘要的各一把（最多 16 把）。`start` 先刪除那個通道位址原本的結果，再把公鑰存在狀態檔旁邊的 `<位址>.keys`。之後 `report --seal` 與 `summary --seal` 只接受當時交出的公鑰，報告的公鑰不能用來取摘要，負責人的公鑰也不能用來取報告，其他的公鑰一律拒絕。公鑰只有再一次 `start` 才會更換，而 `start` 會清掉已經累計的結果。`/etc/vessel-inspect.env` 的 `VESSEL_INSPECT_REQUIRE_KEYS=1` 讓沒有 `.keys` 的結果不加密給任何公鑰，例如 `clear` 之後又收到封包時。分析主機都要設定這一項（正式的分析主機在 2026-12-23 打開），沒有設定時，沒有 `.keys` 的結果用指令帶的公鑰加密，那是入口網站改用 `start` 之前的做法。
 
 `clear` 刪除某台裝置的結果與公鑰，通道位址重複使用時，新的檢測要從空的開始。
 
@@ -262,7 +262,7 @@ tar -xzf /tmp/age.tar.gz -C /tmp age/age && install -m 755 /tmp/age/age /usr/loc
 install -d /opt/vessel-inspect-app; cp inspect/recv.py inspect/analyze.py inspect/inspect-remote node/exclude.txt /opt/vessel-inspect-app/
 install -d /opt/vessel-inspect-app/zeek && cp inspect/zeek/Dockerfile /opt/vessel-inspect-app/zeek/
 docker build --pull --no-cache -t localhost/vessel-zeek /opt/vessel-inspect-app/zeek
-printf 'VESSEL_INSPECT_LISTEN=<tailnet IP>:9400\nVESSEL_INSPECT_NODES=sg=<sg 節點的 tailnet IP> jp=<jp 節點的 tailnet IP>\nVESSEL_INSPECT_HOME=/var/lib/vessel-inspect\nVESSEL_INSPECT_EXCLUDE=/opt/vessel-inspect-app/exclude.txt\nVESSEL_INSPECT_AGE=/usr/local/bin/age\n' > /etc/vessel-inspect.env
+printf 'VESSEL_INSPECT_LISTEN=<tailnet IP>:9400\nVESSEL_INSPECT_NODES=sg=<sg 節點的 tailnet IP> jp=<jp 節點的 tailnet IP>\nVESSEL_INSPECT_HOME=/var/lib/vessel-inspect\nVESSEL_INSPECT_EXCLUDE=/opt/vessel-inspect-app/exclude.txt\nVESSEL_INSPECT_AGE=/usr/local/bin/age\nVESSEL_INSPECT_REQUIRE_KEYS=1\n' > /etc/vessel-inspect.env
 install -d -m 700 /var/lib/vessel-inspect
 python3 -I /opt/vessel-inspect-app/analyze.py update-lists
 cp inspect/systemd/* /etc/systemd/system/ && systemctl daemon-reload
