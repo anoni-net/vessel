@@ -11,6 +11,7 @@ test("the brief: eight slides under one another, in every language, wider than n
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(h1);
     await expect(page.locator(".brief__slide")).toHaveCount(8);
     await expect(page.locator("main").getByRole("heading", { level: 2 })).toHaveCount(7);
+    await expect(page.locator(".brief__nots dt")).toHaveCount(4);
     await expect(page.locator("main")).not.toContainText(/\{\w+\}|`/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBe(true);
   }

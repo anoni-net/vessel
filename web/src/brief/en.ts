@@ -13,15 +13,23 @@ export default {
     foot: "Access Now's helpline works in 10 languages, and Chinese is not one of them. The documentation of MVT, a forensic tool, says it is not intended for end-user self-assessment. Checked on 2026-12-23.",
   },
   situations: {
-    title: "Four situations an inspection suits",
-    lead: "In each, nobody knows yet whether anything is wrong, and there is nowhere else to ask first.",
+    title: "When an inspection suits, and when it does not",
+    lead: "It suits when nobody knows yet whether anything is wrong, and there is nowhere else to ask first.",
     cards: [
       ["Suspected stalkerware", "Stalkerware mostly sends data back at intervals, and the public lists of it are fairly complete, so its connections are easier to find."],
       ["Suspicious links and apps", "Someone opened a link from an unknown sender or installed an app from an unknown source, and is not sure it calls for forensics."],
       ["Regular checks in a group", "Many devices at once, each inspected in its owner's hands, with none to collect."],
       ["Before and after a trip or event", "One inspection before leaving and one on return, to compare the two reports."],
     ],
-    not: ["Not suited to a seized device", "Data copied while a device was held leaves no network connections, and an inspection needs the device to stay in use. Its owner should stop using it and contact a professional digital security organisation."],
+    not: {
+      title: "Situations it does not suit",
+      items: [
+        ["Clear signs of compromise", "After an attack warning from Apple or Google, or when evidence matters, go straight to forensics and leave the device as it is."],
+        ["A phone someone else can use", "They could see the VPN and the report. Where safety is at stake, contact a support organisation from another device first."],
+        ["Monitoring that bypasses the phone", "Leaked passwords, location sharing and trackers are found in accounts and settings."],
+        ["A device that cannot stay connected", "One that needs another VPN, or that an employer manages, gives too little data to judge."],
+      ],
+    },
   },
   process: {
     title: "Seven days of inspection",
@@ -95,7 +103,7 @@ export default {
       ["Taking a case", "Who you help, in which languages, and how soon you reply"],
       ["What you need", "The fields in a report, whether you need the original packets, and for how long"],
       ["When to refer", "Which signs call for forensics, and which can wait"],
-      ["Seized devices", "Whether to stop using one once it is back, and not to reset it"],
+      ["Before forensics", "What the owner should avoid doing, so as not to affect the examination"],
     ],
     contact: "Contact",
     method: "How device inspection works",

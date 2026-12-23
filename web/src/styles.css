@@ -1112,6 +1112,9 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
 .brief__not { margin-top: 1.4em; padding: 1em 1.4em; border-inline-start: .4em solid var(--caution); background: var(--tint); color: var(--text); }
 .brief__not h3 { color: var(--warn-ink); }
 .brief__not--plain { border-color: var(--ink); }
+.brief__nots { display: grid; gap: .9em 1.6em; margin-top: .5em !important; }
+.brief__nots dt { font-weight: 700; }
+.brief__nots dd { font-size: .95em; }
 .brief__not--plain h3 { margin-bottom: .4em; color: var(--ink); }
 .brief__flow { display: grid; gap: 1.6em; }
 .brief__notes { color: var(--muted); }
@@ -1149,7 +1152,7 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
   .brief__cover .brief__foot { grid-column: 1 / -1; }
   .brief__cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .brief__lists { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .brief__asks { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .brief__asks, .brief__nots { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .brief__rows > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 1em; }
   .brief__boxes--three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3em; }
   .brief__boxes--across { grid-column: 1 / -1; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2em; }

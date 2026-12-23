@@ -43,7 +43,10 @@ function slides(b: Text, href: (p: string) => string) {
     <>
       {head(b.situations)}
       <ul class="plain brief__cards">{b.situations.cards.map(([title, body]) => <li class="brief__box"><h3>{title}</h3><p>{body}</p></li>)}</ul>
-      <div class="brief__not"><h3>{b.situations.not[0]}</h3><p>{b.situations.not[1]}</p></div>
+      <div class="brief__not">
+        <h3>{b.situations.not.title}</h3>
+        <dl class="brief__nots">{b.situations.not.items.map(([k, v]) => <div><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      </div>
     </>,
     <>
       {head(b.process)}

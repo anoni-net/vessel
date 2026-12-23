@@ -7,7 +7,7 @@ export type Pair = readonly [title: string, body: string];
 
 export interface Brief {
   first: { kicker: string; title: string; lead: string; steps: readonly [Pair, Pair, Pair]; foot: string };
-  situations: { title: string; lead: string; cards: readonly Pair[]; not: Pair };
+  situations: { title: string; lead: string; cards: readonly Pair[]; not: { title: string; items: readonly Pair[] } };
   process: { title: string; lead: string; path: readonly [Pair, Pair, Pair, Pair, Pair]; research: Pair; notes: readonly string[] };
   access: { title: string; lead: string; head: readonly string[]; rows: readonly (readonly string[])[]; foot: string };
   limits: { title: string; lead: string; lists: readonly { title: string; items: readonly string[] }[]; foot: string };
