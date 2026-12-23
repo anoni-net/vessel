@@ -35,12 +35,12 @@ ip netns exec vr-node python3 -I "$TMP/node.py" 443 & NODE443=$!
 ip netns exec vr-node python3 -I "$TMP/node.py" 8443 & NODE8443=$!
 sleep 0.5
 
-ask() { # port message
+ask() { # port message [host]
   ip netns exec vr-dev python3 -I -c "
 import socket, sys
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(3)
-s.sendto(sys.argv[2].encode(), ('192.0.2.1', int(sys.argv[1])))
-print(s.recvfrom(2048)[0].decode())" "$1" "$2"
+s.sendto(sys.argv[2].encode(), (sys.argv[3], int(sys.argv[1])))
+print(s.recvfrom(2048)[0].decode())" "$1" "$2" "${3:-192.0.2.1}"
 }
 fail() { echo "FAIL: $*" >&2; kill $NODE443 $NODE8443 2>/dev/null; exit 1; }
 
@@ -56,6 +56,27 @@ ip netns exec vr-entry "$RELAY" apply
 [ "$(ask 51002 two)" = "198.51.100.1 two" ] || fail "second route"
 [ "$(ask 51001 again)" = "198.51.100.1 again" ] || fail "first route after apply"
 echo "ok: a second route, applied again without a gap in the first"
+
+# What only passes through the entry is not a route's, whatever its port. The node answers on the route's own port, and
+# has a way back to the device's network
+ip -n vr-node route add 192.0.2.0/24 via 198.51.100.1
+ip netns exec vr-node python3 -I "$TMP/node.py" 51001 & PASSED=$!
+ip netns exec vr-node python3 -I -c "
+import socketserver
+class H(socketserver.BaseRequestHandler):
+    def handle(self): self.request.sendall(self.client_address[0].encode())
+socketserver.TCPServer(('0.0.0.0', 8080), H).serve_forever()" & TCP=$!
+sleep 0.5
+got=$(ask 51001 passing 198.51.100.10) || fail "UDP passing through the entry got no answer"
+[ "$got" = "192.0.2.2 passing" ] || fail "the entry took UDP meant for another host: '$got'"
+ip netns exec vr-entry nft -f - <<< 'table ip other { chain pre { type nat hook prerouting priority dstnat; tcp dport 51001 dnat to 198.51.100.10:8080; }; }'
+got=$(ip netns exec vr-dev python3 -I -c "
+import socket
+s = socket.create_connection(('192.0.2.1', 51001), 3); print(s.recv(100).decode())") || fail "TCP forwarded by something else got no answer"
+[ "$got" = 192.0.2.2 ] || fail "the entry put its address on a TCP connection that is not its: '$got'"
+ip netns exec vr-entry nft delete table ip other
+kill $PASSED $TCP; ip -n vr-node route del 192.0.2.0/24
+echo "ok: UDP to other hosts and TCP on the same port are left alone"
 
 ask 51003 none 2>/dev/null && fail "a port with no route answered"
 echo "ok: a port without a route is not forwarded"
