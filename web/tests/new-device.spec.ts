@@ -188,6 +188,13 @@ test("errors on create are shown", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveText("這個帳號的裝置已經到上限。");
 });
 
+test("making too many devices in an hour says how long to wait", async ({ page }) => {
+  await mock(page, { createError: "device_rate" });
+  await throughToFilter(page);
+  await page.getByRole("button", { name: "產生設定檔" }).click();
+  await expect(page.getByRole("alert")).toContainText("請過一小時再試");
+});
+
 test("a config with fields a node may not add is refused", async ({ page }) => {
   for (const node of [
     { ...NODE, interface: { ...NODE.interface, PostUp: "id" } },

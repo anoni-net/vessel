@@ -506,6 +506,7 @@
   "errors.invalid_key": "That key is not in the right format. Please reload this page.",
   "errors.key_in_use": "This key is already in use. Please reload the page and try again.",
   "errors.quota_exceeded": "This month's allowance is used up. You can add devices again next month.",
+  "errors.device_rate": "This account has added too many devices in the last hour. Please try again in an hour. Your current devices keep working, and you can still delete them.",
   "errors.node_failed": "The node could not add this device. Delete it and try again.",
   "errors.not_found": "Device not found.",
   "errors.config_gone": "This config was already shown and cannot be fetched again. Delete the device and create it again.",

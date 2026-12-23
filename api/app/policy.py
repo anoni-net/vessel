@@ -4,6 +4,10 @@ from dataclasses import dataclass
 from datetime import date
 
 DEVICE_LIMIT = 3
+# Devices an account may make within an hour, or twice as many as it may have when that is more (groups): each one made,
+# and later removed, is work on a node with one CPU. Removing is never refused: a lost phone has to go at once, and there
+# is nothing to remove beyond what was made (app/devices.py)
+DEVICE_CREATES_PER_HOUR = 10
 NODE_PEER_LIMIT = 248       # a node hands out 10.8.1.2 to .249 (node/awgctl, next_ip); a suspended peer keeps its address
 # personal accounts' monthly quota while the setting monthly_quota_gb is missing or not a positive number (personal_quota)
 MONTHLY_QUOTA_BYTES = 50 * 10**9

@@ -1,4 +1,5 @@
-"""In-memory rate limits. Nothing is written to disk, and the keys (IPs) are dropped once their window ends."""
+"""In-memory rate limits. Nothing is written to disk, and the keys (IPs, account ids) are dropped once their window
+ends."""
 
 import ipaddress
 import threading
@@ -29,14 +30,15 @@ class Limiter:
         # requests run in threads: the sweep walks the whole table while others add to it
         self._lock = threading.Lock()
 
-    def allow(self, key: str) -> bool:
+    def allow(self, key: str, limit: int | None = None) -> bool:
+        """Count this one, or refuse it. `limit` stands in for the usual one, for a key that has its own."""
         key = bucket(key)
         now = time.monotonic()
         with self._lock:
             hits = self._hits[key]
             while hits and now - hits[0] > self.window:
                 hits.popleft()
-            if len(hits) >= self.limit:
+            if len(hits) >= (self.limit if limit is None else limit):
                 return False
             hits.append(now)
             if len(self._hits) > 10_000:

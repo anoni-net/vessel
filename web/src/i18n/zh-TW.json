@@ -506,6 +506,7 @@
   "errors.invalid_key": "鑰匙格式不正確，請重新載入這頁。",
   "errors.key_in_use": "這把金鑰已經有裝置在用，請重新整理頁面之後再試。",
   "errors.quota_exceeded": "本月額度已經用完，下個月才能新增裝置。",
+  "errors.device_rate": "這個帳號一小時內新增裝置的次數太多，請過一小時再試。現有的裝置不受影響，也可以照常刪除。",
   "errors.node_failed": "節點暫時無法加入這台裝置，請刪除它之後再試一次。",
   "errors.not_found": "找不到這台裝置。",
   "errors.config_gone": "這份設定檔已經顯示過，無法再取得。請刪除這台裝置之後重新建立。",
