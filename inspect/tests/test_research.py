@@ -922,6 +922,180 @@ class Screening(Base):
         self.assertIn("outside any repository", str(caught.exception))
         self.assertFalse(inside.exists())
 
+def used(app, domain, first, last=None, hits=1, **kw):
+    """A network line of an App Privacy Report, its times in seconds, written as an iPhone in Taipei writes them."""
+    return {"type": "networkActivity", "bundleID": app, "domain": domain, "firstTimeStamp": phone_time(first),
+            "timeStamp": phone_time(last if last is not None else first), "hits": hits, "context": "", "domainOwner": "",
+            "domainType": 2, "initiatedType": "AppInitiated", **kw}
+
+
+def phone_time(ts):
+    return dt.datetime.fromtimestamp(ts, dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="milliseconds")
+
+
+def access(app, kind, step, ts, which="A1"):
+    return {"type": "access", "accessor": {"identifier": app, "identifierType": "bundleID"}, "category": kind,
+            "identifier": which, "kind": step, "timeStamp": phone_time(ts)}
+
+
+class Apps(Base):
+    """`apps`: which app reached what, from an App Privacy Report next to an opened inspection."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.umask, os.umask(0o022))
+        self.opened = analyze.HOME / "opened"
+        self.opened.mkdir()
+        (self.opened / research.OPENED_MARK).write_text("")
+        self.report = analyze.HOME / "App_Privacy_Report.ndjson"
+
+    def conn(self, uid, ts, host, ip="198.51.100.1", port=50000, up=100, **kw):
+        """A connection and its hello, as one capture's rows."""
+        return ({"ts": ts, "uid": uid, "id.orig_h": "10.8.1.3", "id.orig_p": port, "id.resp_h": ip, "id.resp_p": 443,
+                 "proto": "tcp", "history": "ShADad", "orig_ip_bytes": up, "resp_ip_bytes": 10, **kw},
+                {"ts": ts, "uid": uid, "id.orig_h": "10.8.1.3", "server_name": host})
+
+    def capture(self, name, *pairs, **kw):
+        (self.opened / f"{name}.logs.json").write_text(json.dumps(logs(
+            conn=[c for c, _ in pairs], ssl=[s for _, s in pairs if s], **kw)))
+
+    def apps(self, *lines):
+        """The three tables, apps.csv by destination, and what was printed."""
+        self.report.write_text("".join(json.dumps(line) + "\n" for line in lines))
+        said = io.StringIO()
+        with redirect_stderr(said), mock.patch.object(sys, "argv", ["research.py", "apps", "--dir", str(self.opened),
+                                                                    "--report", str(self.report)]):
+            research.main()
+        tables = {}
+        for name in ("apps", "app-domains", "app-access"):
+            with (self.opened / f"{name}.csv").open(newline="") as f:
+                tables[name] = list(csv.DictReader(f))
+        return {r["destination"]: r for r in tables["apps"]}, tables["app-domains"], tables["app-access"], said.getvalue()
+
+    def test_a_destination_has_the_apps_that_reached_it(self):
+        self.capture("a", self.conn("C1", T0, "api.one.example"), self.conn("C2", T0, "shared.example"),
+                     self.conn("C3", T0, "unknown.example"))
+        rows, *_, said = self.apps(used("com.one.app", "api.one.example", T0), used("com.one.app", "shared.example", T0),
+                                   used("com.two.app", "Shared.example.", T0))
+        self.assertEqual((rows["api.one.example"]["match"], rows["api.one.example"]["apps"]), ("one", "com.one.app"))
+        self.assertEqual((rows["shared.example"]["match"], rows["shared.example"]["apps"]), ("several", "com.one.app com.two.app"))
+        self.assertEqual((rows["unknown.example"]["match"], rows["unknown.example"]["apps"]), ("none", ""))
+        self.assertIn("connections 3: one app 1, several 1, out of time 0, not in the report 1", said)
+
+    def test_time_tells_apps_of_the_same_destination_apart(self):
+        self.capture("a", self.conn("C1", T0, "shared.example"), self.conn("C2", T0 + 7200, "shared.example"),
+                     self.conn("C3", T0 + 90000, "shared.example"))
+        rows, *_ = self.apps(used("com.one.app", "shared.example", T0, T0 + 10), used("com.two.app", "shared.example", T0 - 5, T0 + 7200, 2))
+        row = rows["shared.example"]
+        # both could have made the first, only one the second, and neither the third: nobody is given that one
+        self.assertEqual((row["several_apps"], row["one_app"], row["out_of_time"]), ("1", "1", "1"))
+        self.assertEqual(row["apps"], "com.two.app com.one.app")
+
+    def test_a_connection_open_across_captures_keeps_the_time_it_began(self):
+        self.capture("a", self.conn("C1", T0, "push.example"))
+        on, _ = self.conn("C9", T0 + 300, "push.example", history="Dd")
+        self.capture("b", (on, None), dns=[{"ts": T0 + 299, "id.orig_h": "10.8.1.3", "query": "push.example", "answers": ["198.51.100.1"]}])
+        rows, *_ = self.apps(used("com.one.app", "push.example", T0))
+        self.assertEqual((rows["push.example"]["one_app"], rows["push.example"]["out_of_time"]), ("2", "0"))
+        # the same row as a connection of its own is past the app's last time
+        self.capture("b", self.conn("C9", T0 + 300, "push.example"))
+        rows, *_ = self.apps(used("com.one.app", "push.example", T0))
+        self.assertEqual((rows["push.example"]["one_app"], rows["push.example"]["out_of_time"]), ("1", "1"))
+
+    def test_a_name_only_a_lookup_gives_is_counted_as_such(self):
+        bare, _ = self.conn("C1", T0, "")
+        self.capture("a", (bare, None), dns=[{"ts": T0 - 1, "id.orig_h": "10.8.1.3", "query": "cdn.example", "answers": ["198.51.100.1"]}])
+        rows, *_ = self.apps(used("com.one.app", "cdn.example", T0))
+        self.assertEqual((rows["cdn.example"]["match"], rows["cdn.example"]["named_by_lookup"]), ("one", "1"))
+
+    def test_what_vessel_did_not_see_says_when_it_was(self):
+        self.capture("a", self.conn("C1", T0, "api.one.example"), self.conn("C2", T0 + 5 * 3600, "api.one.example"),
+                     dns=[{"ts": T0, "id.orig_h": "10.8.1.3", "query": "ads.example"}])
+        _, domains, _, said = self.apps(used("com.one.app", "api.one.example", T0, T0 + 5 * 3600, 2),
+                                        used("com.one.app", "away.example", T0 + 2 * 3600),
+                                        used("com.one.app", "old.example", T0 - 86400), used("com.one.app", "later.example", T0 + 86400),
+                                        used("com.one.app", "ads.example", T0, domainType=1))
+        rows = {r["domain"]: r for r in domains}
+        self.assertEqual({d: r["first_was"] for d, r in rows.items()}, {
+            "api.one.example": "data", "away.example": "gap", "old.example": "before", "later.example": "after", "ads.example": "data"})
+        self.assertEqual((rows["api.one.example"]["vessel_connections"], rows["away.example"]["vessel_connections"]), ("2", "0"))
+        # looked up and never reached: the node's filter blocked it
+        self.assertEqual((rows["ads.example"]["vessel_lookups"], rows["ads.example"]["vessel_connections"], rows["ads.example"]["tracker"]), ("1", "0", "yes"))
+        self.assertIn("4 Vessel saw no connection of, 1 at a time it had no data", said)
+
+    def test_an_access_has_what_was_sent_near_it(self):
+        self.capture("a", self.conn("C1", T0 + 30, "up.one.example", up=5000), self.conn("C2", T0 + 40, "other.example", up=700),
+                     self.conn("C3", T0 + 3600, "up.one.example", up=9))
+        _, _, rows, _ = self.apps(access("com.one.app", "microphone", "intervalBegin", T0), access("com.one.app", "microphone", "intervalEnd", T0 + 20),
+                                  used("com.one.app", "up.one.example", T0, T0 + 3600, 2), used("com.two.app", "other.example", T0 + 40),
+                                  access("com.two.app", "photos", "event", T0 + 7200, "A2"))
+        self.assertEqual((rows[0]["app"], rows[0]["kind"], rows[0]["seconds"], rows[0]["was"]), ("com.one.app", "microphone", "20", "data"))
+        self.assertEqual((rows[0]["app_up_bytes"], rows[0]["app_destinations"], rows[0]["all_up_bytes"]), ("5000", "up.one.example", "5700"))
+        # a single event has no end, and nothing was sent after it
+        self.assertEqual((rows[1]["kind"], rows[1]["end_utc"], rows[1]["seconds"], rows[1]["all_up_bytes"]), ("photos", "", "", "0"))
+
+    def test_accesses_are_paired_by_their_identifier(self):
+        self.report.write_text("\n".join(json.dumps(x) for x in (
+            access("com.one.app", "location", "intervalEnd", T0, "A0"),  # begun before the phone's seven days
+            access("com.one.app", "location", "intervalBegin", T0 + 10, "A1"), access("com.one.app", "location", "intervalBegin", T0 + 11, "A2"),
+            access("com.one.app", "location", "intervalEnd", T0 + 12, "A2"))))
+        _, accesses, left_out = research.read_app_report(self.report)
+        self.assertEqual([(a["begin"], a["end"]) for a in accesses], [(None, T0), (T0 + 10, None), (T0 + 11, T0 + 12)])
+        self.assertEqual(left_out, 0)
+
+    def test_a_value_that_is_not_what_it_should_be_is_left_out(self):
+        self.capture("a", self.conn("C1", T0, "api.one.example"))
+        good = used("com.one.app", "api.one.example", T0)
+        bad = [{**good, "bundleID": "=HYPERLINK(1)"}, {**good, "bundleID": ["x"]}, {**good, "domain": "a b.example"}, {**good, "hits": True},
+               {**good, "timeStamp": "2026-12-23T10:00:00"}, {**good, "timeStamp": 5}, {**good, "firstTimeStamp": phone_time(T0 + 60)},
+               {"type": "access", "accessor": "x", "category": "photos", "kind": "event", "timeStamp": phone_time(T0)},
+               access("com.one.app", "=1+1", "event", T0), {"type": "something new"}]
+        _, domains, accesses, said = self.apps({"_marker": "<metadata>", "version": 1}, {**good, "context": "=1+1"}, *bad)
+        self.assertEqual((len(domains), len(accesses), domains[0]["website"]), (1, 0, ""))
+        self.assertIn(f"{len(bad)} lines left out", said)
+        self.assertNotIn("=", "".join(p.read_text() for p in self.opened.glob("app*.csv")))
+
+    def test_what_is_not_a_report_is_refused_and_not_shown(self):
+        for text in ("", "secret words\n", "[1]\n", '{"type": "other"}\n', "\ufffe"):
+            self.report.write_text(text, encoding="utf-16" if text == "\ufffe" else "utf-8")
+            with self.subTest(text=text), self.assertRaises(SystemExit) as stopped:
+                research.read_app_report(self.report)
+            self.assertIn("is not an App Privacy Report", str(stopped.exception))
+            self.assertNotIn("secret", str(stopped.exception))
+
+    def test_a_report_of_other_days_says_so(self):
+        self.capture("a", self.conn("C1", T0, "api.one.example"))
+        *_, said = self.apps(used("com.one.app", "api.one.example", T0 - 30 * 86400))
+        self.assertIn("not of the same days", said)
+        *_, said = self.apps(used("com.one.app", "api.one.example", T0))
+        self.assertNotIn("not of the same days", said)
+
+    def test_it_prints_counts_alone_and_done_deletes_the_tables(self):
+        self.capture("a", self.conn("C1", T0, "api.one.example"))
+        *_, said = self.apps(used("com.one.app", "api.one.example", T0), access("com.one.app", "location", "event", T0))
+        for name in ("com.one.app", "api.one.example", "location"):
+            self.assertNotIn(name, said)
+        self.assertEqual({p.stat().st_mode & 0o777 for p in self.opened.glob("app*.csv")}, {0o600})
+        with redirect_stderr(io.StringIO()):
+            research.done(self.opened, [self.report])
+        self.assertFalse(self.opened.exists() or self.report.exists())
+
+    def test_the_tables_stay_out_of_the_repository_and_of_folders_open_did_not_write(self):
+        self.capture("a", self.conn("C1", T0, "api.one.example"))
+        self.report.write_text(json.dumps(used("com.one.app", "api.one.example", T0)))
+        inside = Path(__file__).resolve().parents[2] / "apps-out"
+        with self.assertRaises(SystemExit) as caught:
+            run("apps", "--dir", str(self.opened), "--report", str(self.report), "--out", str(inside))
+        self.assertIn("outside any repository", str(caught.exception))
+        self.assertFalse(inside.exists())
+        (self.opened / research.OPENED_MARK).unlink()
+        with self.assertRaises(SystemExit) as caught:
+            run("apps", "--dir", str(self.opened), "--report", str(self.report))
+        self.assertIn("--out", str(caught.exception))
+        other = analyze.HOME / "tables"
+        run("apps", "--dir", str(self.opened), "--report", str(self.report), "--out", str(other))
+        self.assertEqual(sorted(p.name for p in other.iterdir()), ["app-access.csv", "app-domains.csv", "apps.csv"])
+
 
 class Baseline(unittest.TestCase):
     """The comparison summary kept for a second inspection: by site, sealed to the maintainers' keys, opened for diff."""

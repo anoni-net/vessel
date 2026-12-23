@@ -168,6 +168,40 @@ python3 tools/research/research.py ioc --dir $R/<ID>-open --lists $R/ioc-lists -
 
 `indicators.csv` 收錄 MVT 的 mvt-indicators 沒有、跟台灣的使用者有關的調查報告，欄位是 `type,indicator,family,published,source,url,note`。只收公開、查得到原文的報告，每一列寫出報告的名稱、發布日期與網址，同一個指標出現在幾份報告就寫幾列。不收的：公共 DNS 解析器、CDN 與共用主機的位址（例如 `223.5.5.5`、Cloudflare），報告註明沒有惡意活動的網域，只靠 WHOIS 或主機名稱推論出來的關聯，以及 MVT 已經收錄的調查。這些指標只用在研究檢測，由維護者確認之後才寫進報告，一般檢測的自動報告不比對。
 
+### 對照是哪個 App
+
+連線資料看不出是哪個 App 發出的。iPhone 的「App 隱私權報告」記錄每個 App 連過哪些網域，以及何時使用位置、麥克風、相機這類權限，可以匯出成檔案（規劃見 toomore/anoni-net-ws#581）。`research.py apps` 把它跟解開的研究資料對照：
+
+```bash
+python3 tools/research/research.py apps --dir $R/<ID>-open --report $R/<ID>-app-report.ndjson
+```
+
+檢測頁還沒有附上這份檔案的功能，同意頁與隱私權政策也沒有寫到，目前只用在維護者自己的裝置。
+
+結果寫進解開的資料夾，`done` 時一起刪除，匯出的檔案本身用 `done --also` 刪除。沒有 `open` 標記的資料夾，要用 `--out` 指定 repo 以外的資料夾。時間都是 UTC，不上網查詢，畫面上只印出總數。
+
+| 檔案 | 一列是什麼 | 用來回答 |
+|---|---|---|
+| `apps.csv` | Vessel 看到的一個目的地，名稱跟 `destinations.csv` 相同 | 這個目的地是哪個 App 連的 |
+| `app-domains.csv` | App 隱私權報告的一筆網路紀錄 | 哪些連線 Vessel 沒有看到，當時有沒有資料 |
+| `app-access.csv` | 一次權限的使用 | 使用的當下與之後 5 分鐘上傳了多少 |
+
+`apps.csv` 的 `match` 是報告裡有幾個 App 連過這個網域（`one`、`several`、`none`），`apps` 依時間吻合的連線數由多到少排列。App 隱私權報告對同一個 App 與網域只記第一次、最後一次與次數，不是每條連線都有時間，所以另外用時間核對，每條連線算進下面其中一欄，三欄都沒有算到的是報告裡沒有的網域：
+
+| 欄位 | 意思 |
+|---|---|
+| `one_app` | 只有一個 App 的時間範圍涵蓋這條連線 |
+| `several_apps` | 有好幾個 App 的時間範圍都涵蓋 |
+| `out_of_time` | 網域在報告裡，時間卻不在任何一個 App 的範圍內，前後容許 1 分鐘的誤差（`APP_SLACK`，暫定） |
+
+`named_by_lookup` 是名稱只從 DNS 查詢推得的連線數。CDN 上的很多網站共用位址，這些連線的名稱比較不確定。
+
+`app-domains.csv` 的 `first_was` 與 `last_was` 寫出那個小時 Vessel 有沒有資料：`data` 是有，`gap` 是檢測期間沒有資料的小時，`before` 與 `after` 是檢測期間以外。`vessel_lookups` 有次數、`vessel_connections` 是 0 的，多半是節點的過濾名單擋下的網域。
+
+`app-access.csv` 的 `app_up_bytes` 只加總由這個 App 單獨對應到的連線，`all_up_bytes` 是同一段時間的全部上傳。連線只要有一部分落在這段時間就整條計入，時間接近不代表傳的是那次使用的內容。
+
+檔案來自使用者的手機，內容不能直接相信。名稱、時間與次數不符合格式的紀錄不寫進表格，只印出略過幾筆。
+
 ### 判讀
 
 研究資料只經社群的 Claude Console 組織交給 Claude 判讀，同意頁與隱私權政策寫的是「經 Anthropic 的 API，依商業條款」。Claude.ai 的 Pro、Max 訂閱適用消費者條款，所以維護者平常登入訂閱的 Claude Code 不能用來讀解開的資料。雲端的 Claude Code session 一律用訂閱的身分，同樣不能用。
