@@ -2,6 +2,7 @@ import { useCtx } from "../context.ts";
 import { type Locale, fmt } from "../i18n/index.ts";
 import { COMMUNITY_SITE, LOCALE_PATH } from "../site.ts";
 import { GroupFlowFigure, GroupResultsFigure } from "./hero-figure.tsx";
+import { SPYWARE_HELP } from "./inspect.tsx";
 import { SectionHead } from "./section-head.tsx";
 
 // Group accounts, introduced to the people who would ask for one (toomore/anoni-net-ws#488). Device traffic
@@ -10,7 +11,7 @@ import { SectionHead } from "./section-head.tsx";
 // gives back, drawn as an example, then the steps, when to ask, who sees what, the rest of group accounts and how
 // to ask for them, on a form of its own (pages/group-apply.tsx).
 const FLOW = ["1", "2", "3", "4"] as const;
-const ADHOC = ["1", "2", "3"] as const;
+const ADHOC = ["2", "3", "1"] as const; // the clearest reason to ask first
 const REGULAR = ["1", "2", "3"] as const;
 const RESULT = ["1", "2", "3", "4"] as const;
 const MORE = ["1", "2", "3", "4", "5"] as const;
@@ -139,6 +140,11 @@ export function ForGroups() {
               </dl>
             </div>
           </div>
+          {/* a seized phone is not one to inspect: what was copied leaves no traffic, seven more days of use would feed any
+              spyware put on it, and a clean report would be believed. It goes to people who can examine the device */}
+          <p class="note" data-testid="groups-seized">
+            {t["forGroups.plan.seized"]}<a href={SPYWARE_HELP} target="_blank" rel="noopener">{t["inspect.report.next.helpName"]}</a>{t["forGroups.plan.seizedAfter"]}
+          </p>
         </div>
       </section>
 
