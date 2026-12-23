@@ -10,7 +10,7 @@ test("how inspection works: where the data goes, who can read it, what is checke
   await expect(page).toHaveURL(/\/inspection\/$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("檢測的做法");
   await expect(page.locator("main").getByRole("heading", { level: 2 })).toHaveText([
-    "一次檢測的過程", "一般檢測與研究檢測", "檢查的項目與看不到的地方", "合作",
+    "一次檢測的過程", "一般檢測與研究檢測", "檢查的項目與限制", "合作",
   ]);
   // read in the order the data travels, whatever the screen shows beside what
   const path = page.getByTestId("method-path");
@@ -20,7 +20,7 @@ test("how inspection works: where the data goes, who can read it, what is checke
   await expect(path).toContainText("經 Anthropic 的 API");
   await expect(path).toContainText("打開報告的鑰匙只在使用者手上");
   await expect(page.locator("#steps ol li")).toHaveCount(4);
-  await expect(page.locator("#checks").getByRole("heading", { level: 3 })).toHaveText(["比對公開的威脅名單", "觀察連線的行為", "看不到的地方"]);
+  await expect(page.locator("#checks").getByRole("heading", { level: 3 })).toHaveText(["公開的威脅名單", "連線的行為", "檢測的限制"]);
   await expect(page.locator("#together").getByRole("link", { name: "跟社群合作的方式" })).toHaveAttribute("href", "https://anoni.net/about/partners/");
   await expect(page.locator("#together").getByRole("link", { name: "社群的聯絡方式" })).toHaveAttribute("href", "https://anoni.net/contact/");
 });
@@ -71,7 +71,7 @@ test("how inspection works: the dashed lines are drawn, not a one-sided dashed b
 test("how inspection works is linked from where someone would ask", async ({ page }) => {
   for (const path of ["/", "/for-groups/", "/sample-report/", "/sample-report/research/", "/research/"]) {
     await page.goto(path);
-    await expect(page.locator("main").getByRole("link", { name: "檢測的做法：資料去哪裡、誰看得到" }), path).toHaveAttribute("href", "/inspection/");
+    await expect(page.locator("main").getByRole("link", { name: "檢測的做法與資料去向" }), path).toHaveAttribute("href", "/inspection/");
   }
   await page.goto("/en/inspection/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("How device inspection works");
