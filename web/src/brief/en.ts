@@ -41,7 +41,7 @@ export default {
       ["The portal", "Keeps only encrypted reports and deletes them when their time is up"],
       ["Owner's browser", "Opens the report with the owner's own key, to download"],
     ],
-    research: ["A maintainer's computer", "Only for a research inspection. Opens the packets kept encrypted, works out which app connections likely came from, finds what no list has, and becomes the research report"],
+    research: ["Research review", "Only for a research inspection. The maintainers open the packets kept encrypted, work out which app connections likely came from, find what no list has, and write the research report"],
     notes: ["The confirmation link opens only on that device, so nobody can start an inspection from elsewhere.", "An inspection can be ended at any time. Ending a research inspection early deletes the packets at once."],
   },
   access: {
@@ -51,7 +51,7 @@ export default {
     rows: [
       ["Vessel node", "Nothing, handled in memory only", "Nobody", "Sent on as soon as it is copied"],
       ["Analysis host", "Totals and the sites matched against lists; for a research inspection, encrypted packets and connection logs", "An ordinary inspection is analysed by software; only the maintainers can open research data", "Packets once analysed; research data 30 days after the end"],
-      ["A maintainer's computer", "The opened copy of a research inspection", "The maintainers, with Claude (through Anthropic's API) to organise it, unless the owner chose otherwise", "Once the research report is on the site"],
+      ["Research review", "The opened copy of a research inspection, kept off every host", "The maintainers, with Claude (through Anthropic's API) to organise it, unless the owner chose otherwise", "Once the research report is on the site"],
       ["The portal", "Encrypted reports", "Only the owner, with their own key", "7 days after an ordinary inspection ends, 30 after a research one"],
     ],
     foot: "Packets of an ordinary inspection are kept for about 20 minutes at most, or 24 hours when they cannot be analysed. On connections without encryption, what is sent at the start could be read by the maintainers. A group's leaders get an encrypted summary with only the verdict and its categories.",
