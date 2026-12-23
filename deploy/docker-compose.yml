@@ -3,7 +3,9 @@
 # Secrets live in /etc/vessel/, outside the app directory, so the host's backups of the app directory and of
 # the database dumps never hold the account pepper and HMAC key next to the data (see README.md).
 #   /etc/vessel/db.env    POSTGRES_PASSWORD
-#   /etc/vessel/api.env   VESSEL_DATABASE_URL, VESSEL_ACCOUNT_PEPPER, VESSEL_HMAC_KEY
+#   /etc/vessel/owner.env VESSEL_OWNER_DATABASE_URL, the account that owns the tables, for migrations only
+#   /etc/vessel/api.env   VESSEL_DATABASE_URL, the app's own account (api/app/migrate.py), VESSEL_ACCOUNT_PEPPER,
+#                         VESSEL_HMAC_KEY
 #   /etc/vessel/ssh/      key and known_hosts for reaching the nodes' awgctl-remote, owned by the API's uid (10001,
 #                         api/Dockerfile) so that it can read them: deploy.sh sets this
 name: vessel
@@ -29,6 +31,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     volumes:
       - db:/var/lib/postgresql
+    # only the services below, and no way out: it never needs one, and what gets into it cannot send the data anywhere
+    networks: [data]
     # a fresh database takes a few seconds to initialize; migrations and the API wait for it
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U vessel -d vessel"]
@@ -39,12 +43,32 @@ services:
       driver: json-file
       options: { max-size: "1m", max-file: "2" }
 
-  api:
-    build: ../api
-    restart: unless-stopped
+  # changes the tables and sets up the app's account, once each deploy (deploy.sh). The only one with the owner's password
+  migrate:
+    profiles: [migrate]
+    image: vessel-api
+    pull_policy: never
     depends_on: &db
       db:
         condition: service_healthy
+    command: ["python", "-m", "app.migrate"]
+    env_file:
+      - /etc/vessel/api.env
+      # without it there is one account for everything (deploy/README.md)
+      - path: /etc/vessel/owner.env
+        required: false
+    networks: [data]
+    mem_limit: 256m
+    pids_limit: 32
+    cap_drop: &caps [ALL]
+    security_opt: &nonew ["no-new-privileges:true"]
+    read_only: true
+
+  api:
+    build: ../api
+    image: vessel-api
+    restart: unless-stopped
+    depends_on: *db
     env_file: &env /etc/vessel/api.env
     environment: &paths
       VESSEL_SSH_KEY: /run/vessel-ssh/key
@@ -53,6 +77,8 @@ services:
       - /etc/vessel/ssh:/run/vessel-ssh:ro
     ports:
       - "127.0.0.1:${VESSEL_API_PORT:-8090}:8090"
+    # default is the way out: to the nodes, the analysis host and the lists they download
+    networks: &both [default, data]
     # the host is shared with other services. The API holds the blocklists and the address table in memory (about
     # 300 MB, twice that while they are refreshed) and hashes a few account numbers at once (app/crypto.py); past this
     # it is restarted instead of taking the host's memory
@@ -61,8 +87,8 @@ services:
     pids_limit: 256
     # neither the API nor the worker needs any of root's capabilities: they listen on a high port, read their own
     # files and start ssh. Without them, a way into the process is a smaller step towards the host
-    cap_drop: &caps [ALL]
-    security_opt: &nonew ["no-new-privileges:true"]
+    cap_drop: *caps
+    security_opt: *nonew
     # they run as an unprivileged user (api/Dockerfile) and write nothing to their own files: the code, the packages
     # and the compiled .pyc are read-only, and only /tmp is writable, in memory, with nothing in it run
     read_only: true
@@ -82,6 +108,7 @@ services:
     env_file: *env
     environment: *paths
     volumes: *ssh
+    networks: *both
     mem_limit: 512m
     pids_limit: 128
     cap_drop: *caps
@@ -93,3 +120,8 @@ services:
 
 volumes:
   db:
+
+networks:
+  default:
+  data:
+    internal: true

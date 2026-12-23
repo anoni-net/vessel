@@ -7,6 +7,7 @@ import time
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.conninfo import make_conninfo
 
 # The app takes today from Python (date.today()) in some places and from the database (current_date) in others. In
 # production the containers and the database are all on UTC, so the two agree. Tests run on a developer's machine,
@@ -17,7 +18,14 @@ os.environ["PGTZ"] = "UTC"
 time.tzset()
 
 DB_URL = os.environ.get("VESSEL_TEST_DATABASE_URL")
-os.environ.setdefault("VESSEL_DATABASE_URL", DB_URL or "postgresql:///unused")
+# The app connects as it does in production: with an account of its own that reads and writes rows and nothing more,
+# made by app.migrate. So does the `db` fixture, which stands in for the worker's connection, so code that needs a right
+# the account does not have fails here. Only the fixtures' cleaning up uses DB_URL, the owner of the tables.
+APP_ROLE = "vessel_test_app"
+APP_URL = make_conninfo(DB_URL, user=APP_ROLE, password="test-app-password") if DB_URL else "postgresql:///unused"
+os.environ["VESSEL_DATABASE_URL"] = APP_URL
+if DB_URL:
+    os.environ["VESSEL_OWNER_DATABASE_URL"] = DB_URL
 os.environ.setdefault("VESSEL_ACCOUNT_PEPPER", "test-pepper")
 os.environ.setdefault("VESSEL_HMAC_KEY", "test-hmac-key")
 
@@ -63,6 +71,7 @@ def db(schema):
         conn.execute("UPDATE settings SET value = '0' WHERE key = 'research_slots'")
         conn.execute("UPDATE settings SET value = 'false' WHERE key = 'matrix_codes_open'")
         conn.execute("DELETE FROM matrix_codes")
+    with psycopg.connect(APP_URL, autocommit=True) as conn:
         yield conn
 
 

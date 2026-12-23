@@ -95,6 +95,9 @@ jobs:
       # ssh through a jump host leaves its ProxyCommand for PID 1 to reap: compose gives the API and the worker an init
       - name: api and worker reap ssh's leftovers
         run: bash ../deploy/test/reap-test.sh vessel-api
+      # the app's database account cannot change the tables, and the database has no way out
+      - name: database accounts and network
+        run: bash ../deploy/test/database-test.sh
 
   node:
     runs-on: ubuntu-latest

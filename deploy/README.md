@@ -9,12 +9,22 @@
 | 檔案 | 內容 | 遺失的後果 |
 |---|---|---|
 | `/etc/vessel/api.env` | `VESSEL_DATABASE_URL`、`VESSEL_ACCOUNT_PEPPER`、`VESSEL_HMAC_KEY` | pepper 或 HMAC 金鑰遺失，所有帳號都無法登入，邀請碼也全部失效 |
-| `/etc/vessel/db.env` | `POSTGRES_PASSWORD` | 可以進資料庫容器重設 |
+| `/etc/vessel/db.env` | `POSTGRES_PASSWORD`，只在第一次建立資料庫時使用 | 可以進資料庫容器重設 |
+| `/etc/vessel/owner.env` | `VESSEL_OWNER_DATABASE_URL`，擁有資料表的帳號，只給遷移使用 | 可以進資料庫容器重設 |
 | `/etc/vessel/ssh/key`、`known_hosts` | 呼叫節點 `awgctl-remote` 的金鑰與節點的主機金鑰 | 重新產生，再換掉節點上 `authorized_keys` 的那一行 |
 
 連線檢測的 UDP 測試預設使用 Cloudflare 的公開 STUN 伺服器（`stun.cloudflare.com:3478`），`api.env` 加上 `VESSEL_STUN=<主機>:<埠>` 可以換成其他伺服器，設成空值就不顯示這一項。
 
-`VESSEL_ACCOUNT_PEPPER` 與 `VESSEL_HMAC_KEY` 要另外備份在主機以外的地方，例如維護者的密碼管理器，而且不要跟資料庫的備份放在一起。三個檔案的權限都是 600，擁有者是 root。
+`VESSEL_ACCOUNT_PEPPER` 與 `VESSEL_HMAC_KEY` 要另外備份在主機以外的地方，例如維護者的密碼管理器，而且不要跟資料庫的備份放在一起。這幾個檔案的權限都是 600，擁有者是 root。
+
+資料庫有兩個帳號：
+
+- `vessel`：擁有資料表，也是資料庫的管理者，只用在部署時的遷移（compose 的 `migrate`）與主機的備份
+- `vessel_app`：後端、worker 與 `app.admin` 使用，只能讀寫資料，不能改資料表的結構，也不能在資料庫的容器裡執行程式。帳號與密碼由遷移依 `api.env` 的 `VESSEL_DATABASE_URL` 建立，要換密碼時改那一行再部署一次。之後新增的資料表，遷移會一併開放給它，遷移的檔案裡不必另外授權
+
+沒有 `owner.env` 時，遷移與後端都用 `VESSEL_DATABASE_URL` 的帳號，跟分成兩個帳號之前相同。要部署分開之前的版本，先把 `api.env` 的 `VESSEL_DATABASE_URL` 換回 `vessel`，舊版的遷移用 `vessel_app` 無法執行。
+
+資料庫只接在沒有對外出口的網路（compose 的 `data`），只有遷移、後端與 worker 連得到它，它連不到網際網路。`deploy/test/database-test.sh` 用真的容器確認這些限制，以及從一個帳號換成兩個時資料不變。
 
 ## 第一次安裝
 
@@ -22,8 +32,9 @@
 sudo install -d -m 700 /etc/vessel /etc/vessel/ssh
 pw=$(openssl rand -hex 24)
 printf 'POSTGRES_PASSWORD=%s\n' "$pw" | sudo tee /etc/vessel/db.env >/dev/null
-printf 'VESSEL_DATABASE_URL=postgresql://vessel:%s@db/vessel\nVESSEL_ACCOUNT_PEPPER=%s\nVESSEL_HMAC_KEY=%s\n' \
-  "$pw" "$(openssl rand -base64 32)" "$(openssl rand -base64 32)" | sudo tee /etc/vessel/api.env >/dev/null
+printf 'VESSEL_OWNER_DATABASE_URL=postgresql://vessel:%s@db/vessel\n' "$pw" | sudo tee /etc/vessel/owner.env >/dev/null
+printf 'VESSEL_DATABASE_URL=postgresql://vessel_app:%s@db/vessel\nVESSEL_ACCOUNT_PEPPER=%s\nVESSEL_HMAC_KEY=%s\n' \
+  "$(openssl rand -hex 24)" "$(openssl rand -base64 32)" "$(openssl rand -base64 32)" | sudo tee /etc/vessel/api.env >/dev/null
 sudo ssh-keygen -q -t ed25519 -N '' -C vessel-portal -f /etc/vessel/ssh/key
 # 節點的主機金鑰：從節點本身讀出，跟既有的 known_hosts 核對過再寫入
 sudo chmod 600 /etc/vessel/*.env /etc/vessel/ssh/*
