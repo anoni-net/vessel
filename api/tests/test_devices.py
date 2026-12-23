@@ -71,6 +71,42 @@ def test_limits(signed_in, node, db):
     assert r.status_code == 409 and r.json() == {"error": "device_limit"}
 
 
+def make_and_remove(client, times):
+    for _ in range(times):
+        r = create(client)
+        assert r.status_code == 200
+        assert client.delete(f"/api/devices/{r.json()['id']}", headers=HEADERS).status_code == 200
+
+
+def test_making_devices_over_and_over_is_limited(signed_in, node, db):
+    make_and_remove(signed_in, policy.DEVICE_CREATES_PER_HOUR - 1)
+    last = create(signed_in).json()["id"]
+    r = create(signed_in, name="one more")
+    assert r.status_code == 429 and r.json() == {"error": "device_rate"}
+    # nothing was written for it, and nothing went to the node
+    assert db.execute("SELECT count(*) FROM devices").fetchone()[0] == 1 and set(node.peers) == {last}
+    # removing is never refused
+    assert signed_in.delete(f"/api/devices/{last}", headers=HEADERS).status_code == 200 and not node.peers
+    # another account is counted on its own
+    signed_in.post("/api/logout", headers=HEADERS)
+    assert signed_in.post("/api/redeem", json={"code": make_invite(db)}, headers=HEADERS).status_code == 200
+    assert create(signed_in).status_code == 200
+
+
+def test_only_what_goes_to_the_node_counts(signed_in, node, db):
+    for _ in range(policy.DEVICE_CREATES_PER_HOUR + 1):
+        assert create(signed_in, region="nowhere").json() == {"error": "region_closed"}
+    assert create(signed_in).status_code == 200
+
+
+def test_a_group_with_many_devices_each_can_make_them_all(signed_in, node, db):
+    db.execute("INSERT INTO groups (code, account_limit, device_limit, monthly_quota_bytes, ends_on) "
+               "VALUES ('g1', 5, 12, 1000000000, current_date + 30)")
+    db.execute("UPDATE accounts SET group_code = 'g1', group_label = 'a', group_role = 'member'")
+    for i in range(12):
+        assert create(signed_in, name=f"d{i}").status_code == 200
+
+
 def test_full_node_takes_no_more_devices(signed_in, node, db, monkeypatch):
     monkeypatch.setattr(policy, "NODE_PEER_LIMIT", 2)
     full = lambda: {r["id"]: r["full"] for r in signed_in.get("/api/regions").json()}["sg"]

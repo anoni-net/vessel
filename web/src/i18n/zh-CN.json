@@ -506,6 +506,7 @@
   "errors.invalid_key": "密钥格式不正确，请重新加载此页。",
   "errors.key_in_use": "这把密钥已经有设备在用，请刷新页面之后再试。",
   "errors.quota_exceeded": "本月额度已经用完，下个月才能添加设备。",
+  "errors.device_rate": "这个账号一小时内添加设备的次数太多，请过一小时再试。现有的设备不受影响，也可以照常删除。",
   "errors.node_failed": "节点暂时无法加入这台设备，请删除它之后再试一次。",
   "errors.not_found": "找不到这台设备。",
   "errors.config_gone": "这份配置文件已经显示过，无法再取得。请删除这台设备之后重新创建。",

@@ -13,10 +13,14 @@ from pydantic import BaseModel, Field
 
 from app import jobs, policy
 from app.auth import Account, Conn, error, require_app_header
+from app.ratelimit import Limiter
 
 router = APIRouter(prefix="/api")
 
 KEY = re.compile(r"^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$")
+
+# per account, in memory only: when an account made its devices is not kept anywhere
+create_limiter = Limiter(limit=policy.DEVICE_CREATES_PER_HOUR, window_seconds=3600)
 
 
 class NewDevice(BaseModel):
@@ -160,6 +164,9 @@ def create_device(body: NewDevice, account_id: Account, conn: Conn, response: Re
             raise error(409, "region_full")
         if conn.execute("SELECT 1 FROM devices WHERE public_key = %s", (body.public_key,)).fetchone():
             raise error(409, "key_in_use")
+        # last, so that only what goes on to the node counts, not a form sent again after one of the answers above
+        if not create_limiter.allow(f"account {account_id}", max(policy.DEVICE_CREATES_PER_HOUR, 2 * limits.devices)):
+            raise error(429, "device_rate")
         # two requests with one key in different regions both pass the check above; the second to write gets the
         # same answer as one that came later. The savepoint keeps the failed INSERT from ending the transaction
         try:
