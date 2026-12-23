@@ -52,6 +52,7 @@ export function Research() {
         <dt>{t["inspect.research.readers"]}</dt><dd>{t["inspect.compare.readers.research"]}</dd>
         <dt>{t["inspect.handling.stop"]}</dt><dd>{fmt(t["inspect.research.stopValue"], { days: DAYS })}</dd>
       </dl>
+      <p class="small"><a href={href("/inspection/")}>{t["method.link"]}</a></p>
       <p class="small"><a href={href("/privacy/#research")}>{t["sampleResearch.start.privacy"]}</a></p>
       <div class="actions">
         <a class="nb-button nb-button--primary" href={href("/devices/")}>{t["home.devices"]}</a>

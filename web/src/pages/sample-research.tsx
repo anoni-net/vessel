@@ -48,6 +48,7 @@ export function SampleResearch() {
           <a class="nb-button" href={href("/sample-report/")}>{t["sampleResearch.start.ordinary"]}</a>
         </div>
         <p class="small"><a href={href("/research/")} data-testid="sample-research-recruit">{t["researchPage.more"]}</a></p>
+        <p class="small"><a href={href("/inspection/")}>{t["method.link"]}</a></p>
         <p class="small"><a href={href("/privacy/#research")}>{t["sampleResearch.start.privacy"]}</a></p>
       </div>
     </section>

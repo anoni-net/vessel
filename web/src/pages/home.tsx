@@ -119,6 +119,7 @@ export function Home() {
           <div class="actions">
             <a class="nb-button" href={href("/sample-report/")} data-testid="home-sample">{t["home.inspect.link"]}</a>
           </div>
+          <p class="small method-links"><a href={href("/inspection/")}>{t["method.link"]}</a></p>
         </div>
       </section>
 

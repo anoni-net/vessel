@@ -16,6 +16,7 @@ import { Home } from "./pages/home.tsx";
 import { ForGroups } from "./pages/for-groups.tsx";
 import { GroupApply } from "./pages/group-apply.tsx";
 import { Learn } from "./pages/learn.tsx";
+import { Method } from "./pages/method.tsx";
 import { Login } from "./pages/login.tsx";
 import { Pickup } from "./pages/pickup.tsx";
 import { Redeem } from "./pages/redeem.tsx";
@@ -117,6 +118,7 @@ const ROUTES: Record<string, [MessageKey, () => preact.JSX.Element]> = {
   "/learn/": ["learn.title", () => <Learn />],
   "/for-groups/": ["forGroups.title", () => <ForGroups />],
   "/for-groups/apply/": ["groupApply.title", () => <GroupApply />],
+  "/inspection/": ["method.title", () => <Method />],
   "/sample-report/": ["sample.title", () => <SampleReport />],
   "/sample-report/research/": ["sampleResearch.title", () => <SampleResearch />],
   "/research/": ["researchPage.title", () => <Research />],
@@ -239,6 +241,7 @@ export function App({ url }: { url?: string } = {}) {
               <p class="footer-heading" id="footer-about">{t["footer.about"]}</p>
               <ul class="plain footer-group__links">
                 <li><a href={COMMUNITY[locale]} target="_blank" rel="noopener">{t["footer.community"]}</a></li>
+                <li><a href={href("/inspection/")}>{t["method.title"]}</a></li>
                 <li><a href={SOURCE} target="_blank" rel="noopener">{t["footer.source"]}</a></li>
                 {(["/terms/", "/privacy/"] as const).map((p) => {
                   // the text loads with the page; start when the pointer or focus gets to the link
