@@ -141,7 +141,7 @@ def finish_it(db):
 
 def test_nothing_starts_until_it_is_confirmed_on_the_device(signed_in, node, db, device):
     r = start(signed_in, device).json()
-    assert r["url"] == f"https://{policy.INSPECT_CONFIRM_HOST}/c/{r['code']}" and r["minutes"] == policy.INSPECT_CONFIRM_MINUTES
+    assert r["url"] == f"https://{policy.INSPECT_CONFIRM_HOST_BEFORE}/c/{r['code']}" and r["minutes"] == policy.INSPECT_CONFIRM_MINUTES
     worker.tick(db)
     assert node.inspecting == {} and read(signed_in, device)["status"] == "confirming"
 
@@ -194,7 +194,7 @@ def test_a_new_link_replaces_the_old_one_and_starts_the_time_again(signed_in, no
     db.execute("UPDATE device_inspections SET code_at = now() - interval '28 minutes'")
     created, consented = db.execute("SELECT created_at, consented_on FROM device_inspections").fetchone()
     r = renew(signed_in, device).json()
-    assert r["code"] != old and r["url"] == f"https://{policy.INSPECT_CONFIRM_HOST}/c/{r['code']}"
+    assert r["code"] != old and r["url"] == f"https://{policy.INSPECT_CONFIRM_HOST_BEFORE}/c/{r['code']}"
     assert r["minutes"] == policy.INSPECT_CONFIRM_MINUTES
     assert read(signed_in, device)["confirm_seconds"] > policy.INSPECT_CONFIRM_MINUTES * 60 - 5
     # when it was asked for and agreed to stay as they were

@@ -10,7 +10,7 @@ import traceback
 
 import psycopg
 
-from app import inspections, jobs, policy
+from app import certs, inspections, jobs, policy
 from app.config import load
 from app.db import KEEPALIVE
 
@@ -52,6 +52,7 @@ def tick(conn: psycopg.Connection, usage: bool = True) -> bool:
     # the longer round does more in it, and is its own step: a shorter round that went well says nothing about it
     step(conn, "inspections:usage" if usage else "inspections", inspections.tick, usage)
     step(conn, "run_due_jobs", jobs.run_due_jobs)
+    step(conn, "confirm_certs", certs.tick)
     step(conn, "clear_stale_results", jobs.clear_stale_results)
     step(conn, "forget_confirmations", jobs.forget_confirmations)
     step(conn, "forget_finished_jobs", jobs.forget_finished_jobs)

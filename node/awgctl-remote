@@ -18,6 +18,8 @@
 #   inspect status --json
 #   inspect confirms --json
 #   inspect ack <code>
+#   confirm-cert csr | install | status   the confirmation page's certificate (host/vessel-confirm-cert.py); install takes
+#                                         it on stdin, and only one for the key the node made. Not an awgctl call
 #
 # authorized_keys on the node:
 #   command="/usr/local/sbin/awgctl-remote",restrict,from="<portal host's tailnet IP>" ssh-ed25519 AAAA... vessel-portal
@@ -40,6 +42,7 @@ case "${a[0]:-}:${#a[@]}" in
                 [ "${a[1]} ${a[2]}" = "status --json" ] && exec /usr/local/sbin/awgctl inspect status --json
                 [ "${a[1]} ${a[2]}" = "confirms --json" ] && exec /usr/local/sbin/awgctl inspect confirms --json
                 [ "${a[1]}" = ack ] && exec /usr/local/sbin/awgctl inspect ack "${a[2]}" ;;
+  confirm-cert:2) case ${a[1]} in csr|install|status) exec /opt/vessel-node/host/vessel-confirm-cert.py "${a[1]}" ;; esac ;;
 esac
 echo "awgctl-remote: command not allowed" >&2
 exit 2

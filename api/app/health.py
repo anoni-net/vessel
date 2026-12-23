@@ -11,7 +11,7 @@ import os
 from fastapi import APIRouter, Header
 from starlette.exceptions import HTTPException as NotFound
 
-from app import policy
+from app import certs, policy
 from app.auth import Conn
 from app.status import REACH_STALE_HOURS
 
@@ -153,6 +153,8 @@ def internal_health(conn: Conn, authorization: str | None = Header(default=None)
             for region, sites in sorted(states.items())
         },
         "exits": exits,
+        # days left on the certificate of each open node's confirmation page (app/certs.py)
+        "confirm_certs": certs.days_left(conn),
         # accounts that look unusual this month, counts only (usage_flags)
         "usage_flags": usage_flags(conn),
         # each open node's totals since its container started, as the worker last read them (node/awgctl, node_totals)

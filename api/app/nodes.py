@@ -39,6 +39,9 @@ class Node(Protocol):
     def inspect_off(self, host: str, device_id: str) -> None: ...
     def inspect_confirms(self, host: str) -> list[dict]: ...
     def inspect_ack(self, host: str, code: str) -> None: ...
+    def confirm_status(self, host: str) -> dict: ...
+    def confirm_csr(self, host: str) -> str: ...
+    def confirm_install(self, host: str, chain: str) -> dict: ...
 
 
 class Analysis(Protocol):
@@ -171,6 +174,24 @@ class SSHNode:
 
     def inspect_ack(self, host, code):
         self._run(host, "inspect", "ack", code)
+
+    def confirm_status(self, host):
+        return self._object(host, "confirm-cert", "status")
+
+    def confirm_csr(self, host):
+        return self._run(host, "confirm-cert", "csr")
+
+    def confirm_install(self, host, chain):
+        return self._object(host, "confirm-cert", "install", stdin=chain)
+
+    def _object(self, host, *args, stdin=""):
+        try:
+            answer = json.loads(self._run(host, *args, stdin=stdin))
+        except ValueError as e:
+            raise NodeError("output is not JSON") from e
+        if not isinstance(answer, dict):
+            raise NodeError("output is not an object")
+        return answer
 
 
 # how many leaders' keys the analysis host takes at the start of an inspection (SUMMARY_KEYS in inspect/analyze.py)

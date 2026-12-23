@@ -28,6 +28,7 @@ host/docker-daemon.json	/etc/docker/daemon.json	644	reload:docker.service
 host/vessel-inspect.conf	/etc/modules-load.d/vessel-inspect.conf	644	modules
 host/vessel-net-tune.sh	/opt/vessel-node/host/vessel-net-tune.sh	755	restart:vessel-net-tune.service
 host/vessel-net-tune.service	/etc/systemd/system/vessel-net-tune.service	644	restart:vessel-net-tune.service
+host/vessel-confirm-cert.py	/opt/vessel-node/host/vessel-confirm-cert.py	755	-
 host/vessel-inspect-confirm.sh	/opt/vessel-node/host/vessel-inspect-confirm.sh	755	restart:vessel-inspect-confirm.service
 host/vessel-inspect-confirm.py	/opt/vessel-node/host/vessel-inspect-confirm.py	644	restart:vessel-inspect-confirm.service
 host/vessel-inspect-confirm.service	/etc/systemd/system/vessel-inspect-confirm.service	644	restart:vessel-inspect-confirm.service

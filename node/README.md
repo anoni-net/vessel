@@ -297,7 +297,13 @@ systemctl daemon-reload && systemctl enable --now vessel-inspect-restore.timer
 
 服務以 root 啟動，用來進入容器的網路空間、綁定 443 埠與讀取憑證的私鑰，接著換成沒有對應帳號的 UID 61180 才開始回應。裝置送來的內容都由這個使用者處理，它讀不到私鑰，在 systemd 的沙箱裡也只能寫入 `inspect-confirm/`，這個目錄由單元建立並交給它。`node/test/confirm-unit-test.sh` 在 CI 用真的 systemd 檢查這些限制。
 
-網域 `confirm.vessel.anoni.net` 由節點的解析器解析到 `10.8.1.1`，憑證放在 `/opt/vessel-node/confirm/`（`fullchain.pem`、`privkey.pem`），沒有憑證時服務不會啟動。
+網域 `vessel-confirm.anoni.net` 由節點的解析器解析到 `10.8.1.1`。沒有憑證時服務不會啟動，憑證由入口網站自動更新，見 `deploy/README.md` 的「檢測確認頁的憑證」：
+
+- 私鑰由節點產生，不離開節點，每次更新換一把。入口網站用 `confirm-cert csr` 取得申請檔，用 `confirm-cert install` 送回簽好的憑證，用 `confirm-cert status` 讀取起訖時間（`host/vessel-confirm-cert.py`，經 `awgctl-remote`）
+- 節點只換上符合全部條件的憑證：名稱是這個網域、配得上剛才產生的私鑰、由系統信任的機構簽發、比目前的那張晚到期。換上之後重新啟動確認頁，確認頁沒有用新憑證回應時就換回原本的
+- 憑證與私鑰放在同一個檔案 `/opt/vessel-node/confirm/tls.pem`，一次替換
+
+2027 年以前的名稱是 `confirm.vessel.anoni.net`，憑證是手動放的 `fullchain.pem` 與 `privkey.pem`。`tls.pem` 還不存在時使用這兩個檔案，入口網站也繼續給舊名稱的連結。所有節點都有 `tls.pem` 之後，舊名稱與這兩個檔案可以移除。
 
 ## 探測與掃描的觀察
 
