@@ -45,8 +45,9 @@ test("shown a slide at a time: the keys and the buttons move, nothing is cut, an
       await expect(on).toHaveCount(1);
       for (const [width, height] of [[1440, 810], [1920, 1080], [1024, 768]] as const) {
         await page.setViewportSize({ width, height });
-        const cut = await page.getByTestId("brief").evaluate((e) => [e.scrollHeight - e.clientHeight, e.scrollWidth - e.clientWidth]);
-        expect(cut, `${lang} slide ${n} at ${width}`).toEqual([0, 0]);
+        // polled: the window's resize reaches the page a moment later
+        await expect.poll(() => page.getByTestId("brief").evaluate((e) => [e.scrollHeight - e.clientHeight, e.scrollWidth - e.clientWidth]),
+          { message: `${lang} slide ${n} at ${width}` }).toEqual([0, 0]);
       }
       await page.keyboard.press("ArrowRight");
     }
@@ -61,6 +62,25 @@ test("shown a slide at a time: the keys and the buttons move, nothing is cut, an
     await expect(present).toBeFocused();
     expect(await page.locator(".site-header").evaluate((e) => (e as HTMLElement).inert)).toBe(false);
   }
+});
+
+test("shown on a computer whose fonts are wider, a slide is set smaller rather than cut", async ({ page, isMobile }) => {
+  test.skip(isMobile, "a phone reads it from top to bottom");
+  await page.addInitScript(() => { Element.prototype.requestFullscreen = undefined as never; });
+  await page.setViewportSize({ width: 1440, height: 810 });
+  await page.goto(`/en${PATH}`);
+  const brief = page.getByTestId("brief");
+  await brief.evaluate((e) => { e.style.letterSpacing = ".06em"; });
+  await page.locator(".brief__present").click();
+  for (let n = 1; n <= 8; n++) {
+    await expect(page.locator(".brief__slide--on")).toHaveAttribute("data-n", String(n));
+    expect(await brief.evaluate((e) => e.scrollHeight - e.clientHeight), `slide ${n}`).toBe(0);
+    if (n < 8) await page.keyboard.press("ArrowRight");
+  }
+  // the table's slide needed it, and gets its own size back once it is read as a page
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Escape");
+  expect(await page.locator(".brief__slide").evaluateAll((all) => all.filter((s) => (s as HTMLElement).style.fontSize).length)).toBe(0);
 });
 
 test("printed: a slide to a page, in the wide layout, without the rest of the site", async ({ page, isMobile }) => {

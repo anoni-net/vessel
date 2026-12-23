@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Brief as Text, Pair } from "../brief.ts";
 import { useCtx } from "../context.ts";
 import { type Locale, fmt } from "../i18n/index.ts";
@@ -164,6 +164,25 @@ export function Brief() {
       document.removeEventListener("fullscreenchange", screen);
     };
   }, [showing, last]);
+
+  // The system's own fonts set the text, and some are wider than others: a slide that comes out taller than the window
+  // is set smaller, a little at a time, before it is painted.
+  useLayoutEffect(() => {
+    const slide = root.current?.querySelector<HTMLElement>(".brief__slide--on");
+    if (at === null || !slide) return;
+    const fit = () => {
+      const screen_ = root.current!;
+      slide.style.fontSize = "";
+      const size = parseFloat(getComputedStyle(slide).fontSize);
+      for (let scale = 0.97; screen_.scrollHeight > screen_.clientHeight && scale > 0.6; scale -= 0.03) slide.style.fontSize = `${size * scale}px`;
+    };
+    fit();
+    addEventListener("resize", fit);
+    return () => {
+      removeEventListener("resize", fit);
+      slide.style.fontSize = "";
+    };
+  }, [at, text]);
 
   if (!text) {
     return (
