@@ -1874,5 +1874,14 @@
   "method.limits.note": "Nothing found means no known sign was seen during the inspection. It cannot prove that the device is fine, and a match with a list can be a false alarm. Confirming whether a device was compromised takes a forensic examination by professionals.",
   "method.together.title": "Working together",
   "method.together.body": "We are looking for organisations that can help with a forensic examination when something is found, and digital security groups are welcome to discuss the method and how reports are written. Civil society groups and media can ask for a group account to try it. The code is public under the MIT licence, for anyone to check.",
-  "method.together.partners": "Working with the community"
+  "method.together.partners": "Working with the community",
+  "brief.title": "Device inspection brief",
+  "meta.brief": "A brief for device forensics and digital security organisations: when Vessel's device inspection suits, how it runs, what is kept, its limits, and how forensics could follow.",
+  "brief.present": "Present",
+  "brief.print": "Print or save as PDF",
+  "brief.controls": "Slide controls",
+  "brief.prev": "Previous",
+  "brief.next": "Next",
+  "brief.exit": "Exit",
+  "brief.at": "{n} of {total}"
 }

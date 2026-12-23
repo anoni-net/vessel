@@ -1874,5 +1874,14 @@
   "method.limits.note": "没有发现，代表检测期间没有出现已知的迹象，无法证明设备没有问题。命中名单也可能是误判。要确认设备是否被入侵，需要由专业人员做设备取证。",
   "method.together.title": "合作",
   "method.together.body": "我们正在寻找能协助后续设备取证的机构，也欢迎数字安全组织跟我们讨论检测的做法与报告的写法。公民团体与媒体可以申请团体账号试用。代码以 MIT 许可证公开，任何人都可以检查。",
-  "method.together.partners": "跟社区合作的方式"
+  "method.together.partners": "跟社区合作的方式",
+  "brief.title": "设备检测合作简报",
+  "meta.brief": "给设备取证与数字安全机构的简报：Vessel 设备检测的适用情境、流程、数据的保存、限制，以及后续取证的衔接方式。",
+  "brief.present": "播放简报",
+  "brief.print": "打印或存成 PDF",
+  "brief.controls": "简报的控制",
+  "brief.prev": "上一页",
+  "brief.next": "下一页",
+  "brief.exit": "结束播放",
+  "brief.at": "第 {n} 页，共 {total} 页"
 }

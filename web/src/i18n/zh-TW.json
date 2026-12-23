@@ -1874,5 +1874,14 @@
   "method.limits.note": "沒有發現，代表檢測期間沒有出現已知的跡象，無法證明裝置沒有問題。命中名單也可能是誤判。要確認裝置是否被入侵，需要由專業人員做裝置鑑識。",
   "method.together.title": "合作",
   "method.together.body": "我們正在尋找能協助後續裝置鑑識的單位，也歡迎數位安全組織跟我們討論檢測的做法與報告的寫法。公民團體與媒體可以申請團體帳號試用。程式碼以 MIT 授權公開，任何人都可以檢查。",
-  "method.together.partners": "跟社群合作的方式"
+  "method.together.partners": "跟社群合作的方式",
+  "brief.title": "裝置檢測合作簡報",
+  "meta.brief": "給裝置鑑識與數位安全單位的簡報：Vessel 裝置檢測的適用情境、流程、資料的保存、限制，以及後續鑑識的銜接方式。",
+  "brief.present": "播放簡報",
+  "brief.print": "列印或存成 PDF",
+  "brief.controls": "簡報的控制",
+  "brief.prev": "上一頁",
+  "brief.next": "下一頁",
+  "brief.exit": "結束播放",
+  "brief.at": "第 {n} 頁，共 {total} 頁"
 }
