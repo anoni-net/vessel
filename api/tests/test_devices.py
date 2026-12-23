@@ -41,6 +41,22 @@ def test_node_down_then_worker_finishes(signed_in, node, db):
     assert signed_in.get(f"/api/devices/{device_id}/config").status_code == 410
 
 
+def test_a_request_waits_briefly_and_the_worker_takes_over_at_once(signed_in, node, db):
+    node.down = True
+    r = create(signed_in)
+    assert r.status_code == 202 and node.limits == [jobs.REQUEST_SECONDS]
+    node.down = False
+    # due right away, without waiting out the time between the worker's own tries
+    worker.tick(db)
+    assert signed_in.get(f"/api/devices/{r.json()['id']}/config").status_code == 200
+    node.down = True
+    assert signed_in.delete(f"/api/devices/{r.json()['id']}", headers=HEADERS).status_code == 200
+    # the worker has no limit but the node's own, and spaces out its tries
+    worker.tick(db)
+    assert node.limits == [jobs.REQUEST_SECONDS] * 2
+    assert db.execute("SELECT count(*) FROM jobs WHERE action = 'remove' AND status = 'queued' AND next_try_at > now()").fetchone()[0] == 1
+
+
 def test_lost_answer_is_retried_cleanly(signed_in, node, db):
     node.down = True
     device_id = create(signed_in).json()["id"]

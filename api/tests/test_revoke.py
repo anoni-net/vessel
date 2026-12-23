@@ -124,3 +124,20 @@ def test_the_preshared_key_is_not_in_the_ssh_command(monkeypatch):
     # the other calls send nothing, and do not hand on whatever this process has for stdin
     SSHNode("key", "known_hosts").usage("node-sg")
     assert ran["input"] == ""
+
+
+def test_a_call_within_a_limit_stops_there(tmp_path, monkeypatch):
+    import time
+
+    # a node that accepts the connection and says nothing
+    ssh = tmp_path / "ssh"
+    ssh.write_text("#!/bin/sh\nexec sleep 5\n")
+    ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    node = SSHNode("key", "known_hosts")
+    began = time.monotonic()
+    with pytest.raises(NodeError, match="timeout"):
+        node.within(0.3).remove("node-sg", "d-1")
+    assert time.monotonic() - began < 3
+    # the node itself keeps its own, longer one
+    assert node.timeout == 20 and node.within(0.3).key_path == "key"

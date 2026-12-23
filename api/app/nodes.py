@@ -24,6 +24,7 @@ RESEARCH_ID = re.compile(r"^[0-9a-f]{16}$")
 
 
 class Node(Protocol):
+    def within(self, seconds: float) -> "Node": ...
     def add_pubkey(self, host: str, device_id: str, public_key: str, psk: str, dns_filter: str) -> dict: ...
     def remove(self, host: str, device_id: str) -> None: ...
     def suspend(self, host: str, device_id: str) -> None: ...
@@ -55,6 +56,10 @@ class Analysis(Protocol):
 class SSHNode:
     def __init__(self, key_path: str, known_hosts: str, user: str = "root", timeout: float = 20):
         self.key_path, self.known_hosts, self.user, self.timeout = key_path, known_hosts, user, timeout
+
+    def within(self, seconds):
+        """The same node, for a call that may take this long and no longer."""
+        return SSHNode(self.key_path, self.known_hosts, self.user, seconds)
 
     def _command(self, host: str, *args: str, jump: str | None = None) -> list[str]:
         # -F /dev/null: ignore any ssh_config on the host, so nothing there can turn off key auth or add proxies

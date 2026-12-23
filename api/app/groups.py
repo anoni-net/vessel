@@ -391,7 +391,7 @@ def revoke_device(device_id: str, account_id: Account, conn: Conn) -> dict[str, 
         job_id = devices.queue_revoke(conn, device_id, row[0])
         if row[2] != account_id:
             conn.execute("UPDATE accounts SET device_revoked_on = current_date WHERE id = %s", (row[2],))
-    jobs.run_job(conn, job_id)
+    jobs.try_now(conn, job_id)
     return {"ok": True}
 
 

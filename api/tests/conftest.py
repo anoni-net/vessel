@@ -159,6 +159,12 @@ class FakeNode:
         self.acked: list[str] = []
         # devices held to a low speed (awgctl throttle)
         self.throttled: set[str] = set()
+        # how long each call that was given a limit may take
+        self.limits: list[float] = []
+
+    def within(self, seconds):
+        self.limits.append(seconds)
+        return self
 
     def add_pubkey(self, host, device_id, public_key, psk, dns_filter):
         if self.down:
