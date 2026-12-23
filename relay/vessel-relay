@@ -44,7 +44,9 @@ routes() {
 
 # The table, from the routes. A device's packet to <port> goes to the node; the node's answers come back through the
 # same flow (conntrack). masquerade puts this host's address on what goes to the node, so the node answers here and
-# never learns the device's address. Each route counts its packets; there is no log rule.
+# never learns the device's address. Each route counts its packets; there is no log rule. Only UDP sent to this host is a
+# route's: what a host that also forwards for others (containers, a router) passes on to the same port elsewhere is left
+# alone, and so are TCP connections something else on the host forwards from the same port.
 table() {
   local lines
   lines=$(routes)
@@ -52,18 +54,18 @@ table() {
   echo "  chain prerouting {"
   echo "    type nat hook prerouting priority dstnat; policy accept;"
   while read -r port addr dport; do
-    echo "    udp dport $port counter dnat ip to $addr:$dport comment \"route $port\""
+    echo "    fib daddr type local udp dport $port counter dnat ip to $addr:$dport comment \"route $port\""
   done <<< "$lines"
   echo "  }"
   echo "  chain postrouting {"
   echo "    type nat hook postrouting priority srcnat; policy accept;"
-  echo "    ct status dnat ct original proto-dst { $(cut -d' ' -f1 <<< "$lines" | paste -sd, | sed 's/,/, /g') } counter masquerade"
+  echo "    meta l4proto udp ct status dnat ct original proto-dst { $(cut -d' ' -f1 <<< "$lines" | paste -sd, | sed 's/,/, /g') } counter masquerade"
   echo "  }"
   # every packet of a route, both ways, counted here: the nat chains above see only the first packet of a flow
   echo "  chain forward {"
   echo "    type filter hook forward priority filter; policy accept;"
   while read -r port _ _; do
-    echo "    ct status dnat ct original proto-dst $port counter accept comment \"route $port\""
+    echo "    meta l4proto udp ct status dnat ct original proto-dst $port counter accept comment \"route $port\""
   done <<< "$lines"
   echo "  }"
   echo "}"
