@@ -20,6 +20,11 @@ test("group accounts: what they are and how to ask, linked from the home page, t
   await expect(page.locator("#flow figure").getByRole("img")).toHaveAttribute("aria-label", /複製一份到分析主機，封包分析完立刻刪除/);
   await expect(page.locator("#flow .hero-fig__label")).toContainText(["Vessel 節點", "分析主機", "完整的報告", "判斷結果的摘要", "成員的裝置", "負責人"]);
   await expect(page.locator("#plan").getByRole("heading", { level: 3 })).toHaveText(["臨時檢測", "定期檢測"]);
+  // a seized device is sent to people who can examine it, not to an inspection
+  await expect(page.locator("#plan dl").first().locator("dt")).toHaveText(["可疑的連結與 App", "異常的裝置", "離開過手上的裝置"]);
+  await expect(page.locator("#plan dl").first()).not.toContainText("扣押");
+  await expect(page.getByTestId("groups-seized")).toContainText("先停止使用，也不要重設");
+  await expect(page.getByTestId("groups-seized").getByRole("link")).toHaveAttribute("href", "https://www.accessnow.org/help/");
   // who sees what, said once, with the policy one link away
   await expect(page.locator("#results").getByRole("heading", { level: 3 })).toHaveText(["成員的報告", "負責人的摘要"]);
   await expect(page.locator("#results figure").getByRole("img")).toHaveAttribute("aria-label", /負責人的摘要，一張小紙條/);
