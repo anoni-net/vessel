@@ -34,7 +34,7 @@ cd deploy
 sudo docker compose build
 sudo docker compose up -d --wait db
 # migrate before the API and the worker start on the new code
-sudo docker compose run --rm --no-deps api python -m app.migrate
+sudo docker compose run --rm --no-deps migrate
 sudo docker compose up -d
 cd ..
 echo "deployed $(git rev-parse --short HEAD)"

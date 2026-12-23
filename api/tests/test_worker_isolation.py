@@ -251,11 +251,11 @@ def test_a_failed_step_leaves_the_connection_clean_for_the_next(signed_in, node,
 @needs_db
 def test_a_lost_connection_is_left_to_main(signed_in, node, db, monkeypatch):
     import psycopg
-    from conftest import DB_URL
+    from conftest import APP_URL
 
     ran = []
     monkeypatch.setattr(jobs, "run_due_jobs", lambda conn: ran.append("run_due_jobs"))
-    with psycopg.connect(DB_URL, autocommit=True) as conn:
+    with psycopg.connect(APP_URL, autocommit=True) as conn:
         monkeypatch.setattr(jobs, "close_groups", lambda c: db.execute("SELECT pg_terminate_backend(%s)", (c.info.backend_pid,)))
         with pytest.raises(psycopg.Error):
             worker.tick(conn)

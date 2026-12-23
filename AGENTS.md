@@ -40,7 +40,7 @@ Vessel 是社群為身邊的人架設的 VPN。我們看到大家在學校、旅
 
 開發時前端用 `npm run dev`，`/api/` 會轉到 `127.0.0.1:8090` 的後端。前端的 Playwright 測試用 `page.route` 模擬後端，只需要建置好的前端，在桌機與手機兩種尺寸各執行一次。改了畫面之後，在手機尺寸實際截圖看過再送出。
 
-後端的測試要連真的 PostgreSQL，用環境變數 `VESSEL_TEST_DATABASE_URL` 指定，測試會重建它的 `public` schema，不要指到正式的資料庫。沒有設定時，需要資料庫的測試會跳過。
+後端的測試要連真的 PostgreSQL，用環境變數 `VESSEL_TEST_DATABASE_URL` 指定，測試會重建它的 `public` schema，不要指到正式的資料庫。測試跟正式環境一樣用只能讀寫資料的帳號連線（`app/migrate.py` 建立，見 `deploy/README.md`），程式用到它沒有的權限時測試會失敗。沒有設定時，需要資料庫的測試會跳過。
 
 後端取「今天」有兩種寫法，Python 的 `date.today()` 與資料庫的 `current_date`，兩邊要在同一個時區才會是同一天。正式環境的容器與資料庫都是 UTC，測試在 `api/tests/conftest.py` 也把兩邊固定成 UTC。部署時不要替後端的容器或資料庫另外設定時區。
 
