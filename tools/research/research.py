@@ -35,6 +35,10 @@
                                     tools/research/indicators.csv added to the spyware, and what is worth an expert's
                                     look without being on a list. --ended is the inspection's last day: a row whose
                                     source was published after it says so. Nothing is looked up online
+  research.py apps --dir DIR --report FILE [--out DIR]
+                                    which app reached each destination, from the iPhone's App Privacy Report
+                                    (toomore/anoni-net-ws#581) next to what `open` wrote to DIR: apps.csv,
+                                    app-domains.csv and app-access.csv into DIR, or --out. Nothing is looked up online
 
 `open` reads the files copied from the analysis host's research/<id>/ and writes the captures and Zeek's rows in the
 clear to --out, with destinations.csv: each destination's connections, bytes up and down, and when they were. The
@@ -62,12 +66,19 @@ no names under a site, no times, no ports and no packets. It is sealed with age 
 key (VESSEL_INSPECT_RESEARCH_KEYS), so that any of them can open it when the device is inspected again; the portal keeps
 it 90 days and never opens it.
 
+`apps` joins the two by name and by time. The App Privacy Report has one line for an app and a domain, with the first
+and the last time and a count, not one for each connection: a connection at a time none of a domain's apps covers is
+counted as out of time rather than given to one of them. The file comes from someone's phone, by way of whoever held
+it: a value that is not the name, time or number it should be is left out and counted, never written on. What it
+prints is counts alone.
+
 A research report is sealed as the analysis host seals an inspection's report (inspect/analyze.py, `sealed_output`),
 with its own kind, so that one cannot pass for the other: the portal stores only what this prints. `done` deletes a
 folder only where `open` left its mark in it."""
 
 import argparse
 import base64
+import bisect
 import collections
 import contextlib
 import csv
@@ -241,15 +252,13 @@ def up_down(row, flows, counted):
     return sent[device], sum(sent.values()) - sent[device]
 
 
-def destinations(rows_by_capture):
-    """One row per destination: named by SNI, HTTP Host or the lookup that answered with its address, else the address.
-    The lookups carry over from one capture to the next in time order, as the device keeps their answers a while.
-    A capture's "flows" (flow_bytes) give the bytes; without them, Zeek's counts."""
-    table = collections.defaultdict(lambda: {"connections": 0, "up": 0, "down": 0, "first": None, "last": None,
-                                             "hours": set(), "ports": set()})
+def named_connections(rows_by_capture):
+    """(the capture's rows, a connection's row, the name of its destination, whether only a lookup names it) for every
+    connection past the node's own resolver, one capture after another. Named by SNI, HTTP Host or the lookup that
+    answered with its address, else the address. The lookups carry over from one capture to the next in time order, as
+    the device keeps their answers a while."""
     answered = {}
     for logs in rows_by_capture:
-        flows, counted = logs.get("flows") or {}, set()
         named = {}
         for log, field in (("ssl", "server_name"), ("quic", "server_name"), ("http", "host")):
             for row in logs.get(log, ()):
@@ -262,19 +271,31 @@ def destinations(rows_by_capture):
             ip = row.get("id.resp_h")
             if ip in RESOLVERS:
                 continue
-            name = named.get(row.get("uid")) or answered.get(ip) or ip
-            if not name:
-                continue
-            entry = table[name]
-            ts = row.get("ts") or 0
-            entry["connections"] += 1
-            up, down = up_down(row, flows, counted)
-            entry["up"] += up
-            entry["down"] += down
-            entry["first"] = min(entry["first"] or ts, ts)
-            entry["last"] = max(entry["last"] or ts, ts)
-            entry["hours"].add(dt.datetime.fromtimestamp(ts, dt.UTC).strftime("%Y-%m-%dT%H"))
-            entry["ports"].add(f"{row.get('proto')}/{row.get('id.resp_p')}")
+            shaken = named.get(row.get("uid"))
+            name = shaken or answered.get(ip) or ip
+            if name:
+                yield logs, row, name, not shaken and name != ip
+
+
+def destinations(rows_by_capture):
+    """One row per destination, as named_connections names them. A capture's "flows" (flow_bytes) give the bytes;
+    without them, Zeek's counts."""
+    table = collections.defaultdict(lambda: {"connections": 0, "up": 0, "down": 0, "first": None, "last": None,
+                                             "hours": set(), "ports": set()})
+    capture, counted = None, set()
+    for logs, row, name, _ in named_connections(rows_by_capture):
+        if logs is not capture:
+            capture, counted = logs, set()
+        entry = table[name]
+        ts = row.get("ts") or 0
+        entry["connections"] += 1
+        up, down = up_down(row, logs.get("flows") or {}, counted)
+        entry["up"] += up
+        entry["down"] += down
+        entry["first"] = min(entry["first"] or ts, ts)
+        entry["last"] = max(entry["last"] or ts, ts)
+        entry["hours"].add(dt.datetime.fromtimestamp(ts, dt.UTC).strftime("%Y-%m-%dT%H"))
+        entry["ports"].add(f"{row.get('proto')}/{row.get('id.resp_p')}")
     return table
 
 
@@ -318,15 +339,20 @@ def open_dir(key, source, out):
     print(f"opened {opened}, not sealed to this key {skipped}, destinations {len(table)}", file=sys.stderr)
 
 
+def captures_in(folder):
+    """The Zeek rows of every capture opened into the folder, in time order, each with its packets' bytes ("flows")."""
+    captures = collections.defaultdict(dict)
+    for path in sorted(folder.glob("*.logs.json")):
+        captures[path.name.removesuffix(".logs.json")].update(json.loads(path.read_bytes()))
+    for path in sorted(folder.glob("*.pcap")):
+        captures[path.name.removesuffix(".pcap")]["flows"] = flow_bytes(path.read_bytes())
+    return [captures[name] for name in sorted(captures)]
+
+
 def write_table(out):
     """destinations.csv from every capture opened into the folder so far: a folder sealed before and after the keys
     were changed is opened once with each key, into the same folder, and the table holds both."""
-    captures = collections.defaultdict(dict)
-    for path in sorted(out.glob("*.logs.json")):
-        captures[path.name.removesuffix(".logs.json")].update(json.loads(path.read_bytes()))
-    for path in sorted(out.glob("*.pcap")):
-        captures[path.name.removesuffix(".pcap")]["flows"] = flow_bytes(path.read_bytes())
-    table = destinations(captures[name] for name in sorted(captures))
+    table = destinations(captures_in(out))
     with (out / "destinations.csv").open("w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["destination", "connections", "up_bytes", "down_bytes", "first_utc", "last_utc", "hours", "ports"])
@@ -723,6 +749,241 @@ def write_ioc(folder, home, ended, out):
     return rows
 
 
+# The iPhone's App Privacy Report, exported from Settings as lines of JSON (developer.apple.com/documentation/network/
+# inspecting-app-activity-data). What may stand in the tables made from it: nothing else a line holds is copied.
+APP_ID = re.compile(r"[A-Za-z0-9/][A-Za-z0-9._/-]{0,254}")  # a bundle ID; for an access also a system program's path
+HOST_NAME = re.compile(r"[a-z0-9_](?:[a-z0-9._-]{0,251}[a-z0-9])?")
+ACCESS_KIND = re.compile(r"[A-Za-z]{1,40}")  # location, microphone, ...
+STARTED_BY = {"AppInitiated": "app", "NonAppInitiated": "person"}
+APP_SLACK = 60  # seconds a connection may lie outside an app's first and last time: two clocks, two ideas of "when"
+ACCESS_AFTER = 300  # seconds after an access whose uploads are put next to it: a recording is sent once it is made
+APPS_FIELDS = ("destination", "match", "apps", "connections", "one_app", "several_apps", "out_of_time", "named_by_lookup",
+               "up_bytes", "down_bytes", "first_utc", "last_utc", "websites")
+APP_DOMAINS_FIELDS = ("app", "domain", "website", "started_by", "tracker", "hits", "first_utc", "last_utc", "first_was",
+                      "last_was", "vessel_connections", "vessel_lookups")
+APP_ACCESS_FIELDS = ("app", "kind", "begin_utc", "end_utc", "seconds", "was", "app_up_bytes", "app_destinations",
+                     "all_up_bytes")
+
+
+def moment(value):
+    """A time of the App Privacy Report in seconds: ISO 8601 with its offset, in this century, or None."""
+    try:
+        t = dt.datetime.fromisoformat(value)
+        return t.timestamp() if t.tzinfo and 2000 < t.year < 2100 else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def host_name(value):
+    """A name or address as named_connections writes them, or None for anything else."""
+    if not isinstance(value, str):
+        return None
+    name = value.lower().rstrip(".")
+    if HOST_NAME.fullmatch(name):
+        return name
+    try:
+        return str(ipaddress.ip_address(name))
+    except ValueError:
+        return None
+
+
+def read_app_report(path):
+    """(network lines, accesses, lines left out) of an exported App Privacy Report. The begin and the end of an access
+    are two lines with one identifier; one without its end, or a single event, has no end here."""
+    network, accesses, begun, left_out = [], [], {}, 0
+    try:
+        # not splitlines(): JSON may hold U+2028 and U+0085 as they are, in a name, and it would end the line there
+        lines = path.read_text(encoding="utf-8-sig").split("\n")
+    except UnicodeDecodeError:
+        raise SystemExit(f"research: {path} is not an App Privacy Report: not text") from None
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except (ValueError, RecursionError):
+            row = None
+        if not isinstance(row, dict):
+            raise SystemExit(f"research: {path} is not an App Privacy Report: line {number} is not a JSON object")
+        if "_marker" in row:  # iOS 15's first exports put a heading before each part
+            continue
+        at = moment(row.get("timeStamp"))
+        if row.get("type") == "networkActivity":
+            app, domain, first, hits = row.get("bundleID"), host_name(row.get("domain")), moment(row.get("firstTimeStamp")), row.get("hits")
+            if not (isinstance(app, str) and APP_ID.fullmatch(app) and domain and at is not None and first is not None
+                    and first <= at and type(hits) is int and hits >= 0):
+                left_out += 1
+                continue
+            network.append({"app": app, "domain": domain, "website": host_name(row.get("context")) or "", "first": first,
+                            "last": at, "hits": hits, "started_by": STARTED_BY.get(str(row.get("initiatedType")), ""),
+                            "tracker": "yes" if row.get("domainType") == 1 else ""})
+        elif row.get("type") == "access":
+            accessor = row.get("accessor")
+            app = accessor.get("identifier") if isinstance(accessor, dict) else None
+            kind, step, which = row.get("category"), row.get("kind"), str(row.get("identifier"))
+            if not (isinstance(app, str) and APP_ID.fullmatch(app) and isinstance(kind, str) and ACCESS_KIND.fullmatch(kind)
+                    and at is not None):
+                left_out += 1
+                continue
+            if step == "intervalEnd":
+                # its beginning, or none in the file: then it began before the seven days the phone keeps
+                access = begun.pop((app, kind, which), None)
+                if access is None:
+                    accesses.append({"app": app, "kind": kind, "begin": None, "end": at})
+                elif at >= access["begin"]:
+                    access["end"] = at
+                else:
+                    left_out += 1
+                continue
+            access = {"app": app, "kind": kind, "begin": at, "end": None}
+            accesses.append(access)
+            if step == "intervalBegin":
+                begun[(app, kind, which)] = access
+        else:
+            left_out += 1
+    if not network and not accesses:
+        raise SystemExit(f"research: {path} is not an App Privacy Report: no app's network activity or access in it")
+    return network, accesses, left_out
+
+
+def begins(row, shaken):
+    """Whether a connection's row is its beginning, as far as Zeek can tell. A capture is minutes long, and a
+    connection open across several has a row in each: TCP without its SYN, or QUIC without its handshake."""
+    if row.get("proto") == "tcp":
+        return (row.get("history") or "S").startswith("S")
+    return not (row.get("proto") == "udp" and row.get("id.resp_p") == 443) or row.get("uid") in shaken
+
+
+def app_connections(captures, network):
+    """Every connection Vessel saw, with the apps that name its destination in the App Privacy Report and those of
+    them whose time covers it. Its time is when it began, in whichever capture that was."""
+    of_name = collections.defaultdict(list)
+    for line in network:
+        of_name[line["domain"]].append(line)
+    seen, began = [], {}
+    capture, counted, shaken = None, set(), set()
+    for logs, row, name, by_lookup in named_connections(captures):
+        if logs is not capture:
+            capture, counted = logs, set()
+            shaken = {r.get("uid") for r in logs.get("quic", ())}
+        ts = row.get("ts") or 0
+        flow = (row.get("proto"), row.get("id.orig_h"), row.get("id.orig_p"), row.get("id.resp_h"), row.get("id.resp_p"))
+        start = began[flow] = ts if begins(row, shaken) else began.get(flow, ts)
+        up, down = up_down(row, logs.get("flows") or {}, counted)
+        lines = of_name.get(host_name(name) or name, ())
+        seen.append({"name": name, "ts": ts, "end": ts + (row.get("duration") or 0), "up": up, "down": down,
+                     "by_lookup": by_lookup, "apps": {line["app"] for line in lines},
+                     "in_time": {line["app"] for line in lines if line["first"] - APP_SLACK <= start <= line["last"] + APP_SLACK}})
+    return seen
+
+
+def app_rows(seen, network):
+    """apps.csv: a row per destination of Vessel's, named as in destinations.csv."""
+    websites = collections.defaultdict(set)
+    for line in network:
+        if line["website"]:
+            websites[line["domain"]].add(line["website"])
+    table = {}
+    for c in seen:
+        entry = table.setdefault(c["name"], {"apps": c["apps"], "fit": collections.Counter(), "first": c["ts"], "last": c["ts"],
+                                             **dict.fromkeys(("connections", "one", "several", "out", "lookup", "up", "down"), 0)})
+        entry["connections"] += 1
+        entry["fit"].update(c["in_time"])
+        if c["apps"]:
+            entry["one" if len(c["in_time"]) == 1 else "several" if c["in_time"] else "out"] += 1
+        entry["lookup"] += c["by_lookup"]
+        entry["up"] += c["up"]
+        entry["down"] += c["down"]
+        entry["first"], entry["last"] = min(entry["first"], c["ts"]), max(entry["last"], c["ts"])
+    rows = []
+    for name, e in sorted(table.items(), key=lambda kv: (-(kv[1]["up"] + kv[1]["down"]), kv[0])):
+        rows.append({"destination": name, "match": "none" if not e["apps"] else "one" if len(e["apps"]) == 1 else "several",
+                     "apps": " ".join(sorted(e["apps"], key=lambda app: (-e["fit"][app], app))),
+                     "connections": e["connections"], "one_app": e["one"], "several_apps": e["several"], "out_of_time": e["out"],
+                     "named_by_lookup": e["lookup"], "up_bytes": e["up"], "down_bytes": e["down"],
+                     "first_utc": stamp(e["first"]), "last_utc": stamp(e["last"]),
+                     "websites": " ".join(sorted(websites[host_name(name) or name]))})
+    return rows
+
+
+def vessel_hours(captures):
+    """The hours (since 1970) with any connection of the device's in them, its lookups included."""
+    hours = set()
+    for logs in captures:
+        for row in logs.get("conn", ()):
+            if ts := row.get("ts"):
+                hours.update(range(int(ts // 3600), int((ts + (row.get("duration") or 0)) // 3600) + 1))
+    return hours
+
+
+def was(ts, hours):
+    """What Vessel has of the hour a time of the phone's is in: data, a gap (none, between hours that have), or before
+    or after all of it."""
+    if ts is None or not hours:
+        return ""
+    hour = int(ts // 3600)
+    return "data" if hour in hours else "before" if hour < min(hours) else "after" if hour > max(hours) else "gap"
+
+
+def app_domain_rows(network, seen, captures, hours):
+    """app-domains.csv: a line per line of the App Privacy Report, with what Vessel saw of the domain. None at all is
+    a connection made while Vessel was off, before or after the inspection, or a name its filter blocked."""
+    connections = collections.Counter(host_name(c["name"]) or c["name"] for c in seen)
+    lookups = collections.Counter((row.get("query") or "").lower().rstrip(".") for logs in captures for row in logs.get("dns", ()))
+    return [{"app": line["app"], "domain": line["domain"], "website": line["website"], "started_by": line["started_by"],
+             "tracker": line["tracker"], "hits": line["hits"], "first_utc": stamp(line["first"]), "last_utc": stamp(line["last"]),
+             "first_was": was(line["first"], hours), "last_was": was(line["last"], hours),
+             "vessel_connections": connections[line["domain"]], "vessel_lookups": lookups[line["domain"]]}
+            for line in sorted(network, key=lambda n: (n["app"], -n["hits"], n["domain"], n["website"]))]
+
+
+def app_access_rows(accesses, seen, hours):
+    """app-access.csv: a line per access to the location, the microphone and the rest, with what was sent from its
+    beginning until ACCESS_AFTER past its end: over connections that only this app fits, and over all of them. A
+    connection counts whole, however little of it lies within: near in time, not proof of what was in it."""
+    rows = []
+    seen = sorted(seen, key=lambda c: c["ts"])
+    times, longest = [c["ts"] for c in seen], max((c["end"] - c["ts"] for c in seen), default=0)
+    for a in sorted(accesses, key=lambda a: (a["begin"] or a["end"], a["app"], a["kind"])):
+        begin = a["begin"] if a["begin"] is not None else a["end"]
+        until = (a["end"] or begin) + ACCESS_AFTER
+        near = [c for c in seen[bisect.bisect_left(times, begin - longest):bisect.bisect_right(times, until)] if c["end"] >= begin]
+        own = [c for c in near if c["in_time"] == {a["app"]}]
+        rows.append({"app": a["app"], "kind": a["kind"], "begin_utc": stamp(a["begin"]), "end_utc": stamp(a["end"]),
+                     "seconds": round(a["end"] - a["begin"]) if None not in (a["begin"], a["end"]) else "",
+                     "was": was(begin, hours), "app_up_bytes": sum(c["up"] for c in own),
+                     "app_destinations": " ".join(sorted({c["name"] for c in own})), "all_up_bytes": sum(c["up"] for c in near)})
+    return rows
+
+
+def write_apps(folder, report, out):
+    network, accesses, left_out = read_app_report(report)
+    captures = captures_in(folder)
+    if not any(logs.get("conn") for logs in captures):
+        raise SystemExit(f"research: {folder} has no connections: open the inspection into it first")
+    seen, hours = app_connections(captures, network), vessel_hours(captures)
+    tables = {"apps.csv": (APPS_FIELDS, app_rows(seen, network)),
+              "app-domains.csv": (APP_DOMAINS_FIELDS, app_domain_rows(network, seen, captures, hours)),
+              "app-access.csv": (APP_ACCESS_FIELDS, app_access_rows(accesses, seen, hours))}
+    for name, (fields, rows) in tables.items():
+        with (out / name).open("w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=fields)
+            w.writeheader()
+            w.writerows(rows)
+    rows, domains = tables["apps.csv"][1], tables["app-domains.csv"][1]
+    total = {k: sum(r[k] for r in rows) for k in ("connections", "one_app", "several_apps", "out_of_time")}
+    gaps = sum("gap" in (d["first_was"], d["last_was"]) for d in domains)
+    print(f"connections {total['connections']}: one app {total['one_app']}, several {total['several_apps']}, out of time "
+          f"{total['out_of_time']}, not in the report {total['connections'] - total['one_app'] - total['several_apps'] - total['out_of_time']}",
+          file=sys.stderr)
+    print(f"the report: {len({n['app'] for n in network})} apps, {len(network)} network lines ({sum(not d['vessel_connections'] for d in domains)} "
+          f"Vessel saw no connection of, {gaps} at a time it had no data), {len(accesses)} accesses, {left_out} lines left out",
+          file=sys.stderr)
+    if not any(was(t, hours) in ("data", "gap") for n in network for t in (n["first"], n["last"])) and network:
+        print("the report and the inspection are not of the same days: is it the right file?", file=sys.stderr)
+    return tables
+
+
 def report_problems(report):
     """What keeps a research report from being drawn, as web/src/research-report.ts reads it: none for one that is."""
     problems = []
@@ -947,6 +1208,10 @@ def main():
     ic.add_argument("--lists", required=True, type=Path)
     ic.add_argument("--ended", type=day)
     ic.add_argument("--out", type=Path)
+    ap = sub.add_parser("apps")
+    ap.add_argument("--dir", required=True, type=Path)
+    ap.add_argument("--report", required=True, type=Path)
+    ap.add_argument("--out", type=Path)
     bo = bl.add_parser("open")
     bo.add_argument("--key", required=True)
     bo.add_argument("--in", dest="source", required=True, type=Path)
@@ -1002,6 +1267,14 @@ def main():
                 write_ioc(args.dir, args.lists, args.ended, f)
         else:
             write_ioc(args.dir, args.lists, args.ended, sys.stdout)
+    elif args.cmd == "apps":
+        # as `findings`: into the folder `done` will delete, or one named, never a mark on a folder that has none
+        if args.out is None and not (args.dir / OPENED_MARK).is_file():
+            raise SystemExit(f"research: {args.dir} has no {OPENED_MARK}: name a folder with --out, outside any repository")
+        out = args.out or args.dir
+        outside_repo(out, "which app reached what")
+        out.mkdir(parents=True, exist_ok=True, mode=0o700)
+        write_apps(args.dir, args.report, out)
     elif args.cmd == "table":
         print(f"destinations {len(write_table(args.dir))}", file=sys.stderr)
     elif args.cmd == "findings":
