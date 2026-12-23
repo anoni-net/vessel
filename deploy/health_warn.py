@@ -118,6 +118,8 @@ STREAM_STALE = 900  # 秒，worker 每 5 分鐘確認一次，節點斷線後 15
 LISTS_STALE = 24 * 3600
 # 分析主機的磁碟用到這個比例就推播。研究檢測的資料在結束後保存 30 天，一台一週約 0.5 到 3 GB，額度用滿的最多約 9 GB
 DISK_FULL = 0.8
+# 檢測確認頁的憑證剩三分之一效期時由 worker 更新（api/app/certs.py），效期 45 到 90 天，剩這麼少天代表已經連續失敗多日
+CERT_DAYS = 10
 
 
 def evaluate(data: dict) -> tuple[str, list[str]]:
@@ -161,6 +163,11 @@ def evaluate(data: dict) -> tuple[str, list[str]]:
         if age is None or age > STREAM_STALE:
             problems.append(f"stream:{region}")
             lines.append(f"- {region} 節點的檢測串流沒有連上分析主機" + ("" if age is None else f"，已經 {age // 60} 分鐘") + "，檢測中的裝置這段時間沒有資料")
+    for region, days in sorted(data.get("confirm_certs", {}).items()):
+        if days is None or days < CERT_DAYS:
+            problems.append(f"cert:{region}")
+            lines.append(f"- {region} 節點的檢測確認頁：" + ("沒有憑證，或讀不到" if days is None else
+                         f"憑證還有 {days:.0f} 天到期，沒有更新成功" if days > 0 else "憑證已經到期，無法開始新的檢測"))
     if data.get("stuck_jobs"):
         problems.append("jobs")
         lines.append(f"- 有 {data['stuck_jobs']} 個節點工作排隊超過 15 分鐘")
@@ -194,6 +201,9 @@ def check(data: dict | str) -> tuple[str, str]:
         hint = "在分析主機上用 journalctl -u vessel-inspect-batch 看是逾時、記憶體不足還是 Zeek 的錯誤。一整天沒有新的失敗就會恢復。"
     elif state == "lists":
         hint = "在分析主機上看 systemctl status vessel-inspect-lists.timer vessel-inspect-lists.service，手動更新用 analyze.py update-lists。"
+    elif all(p.startswith("cert:") for p in state.split(",")):
+        hint = ("原因在 worker 的 log（certs: 開頭）與資料庫的 confirm_certs.last_error，每 6 小時再試一次。"
+                "處理方式見 deploy/README.md 的「檢測確認頁的憑證」。")
     elif "usage:" in state or "jobs" in state:
         hint = "worker 正常但連不上節點：從 m6 經 tailnet 連節點，看 awgctl list 與 worker 的 log。"
     elif "probe:" in state and "reach:" not in state:

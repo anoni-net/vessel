@@ -1,5 +1,5 @@
 #!/bin/bash
-# deploy/nginx/vessel.anoni.net.conf against a real nginx and a stand-in for the API: what the API is told about who is
+# deploy/nginx/vessel.anoni.net.conf and vessel-confirm.anoni.net.conf against a real nginx and a stand-in for the API: what the API is told about who is
 # asking, and the limit on signing in. Needs nginx, python3, openssl and curl; runs as you, in a temporary directory.
 #   deploy/test/nginx-test.sh
 set -euo pipefail
@@ -40,7 +40,7 @@ serve() {
       -e "s#listen 443 ssl;#listen 127.0.0.1:$1 ssl;#; /http2 on;/d; /cloudflare-allow.conf/d" \
       -e "s#root /srv/vessel/web;#root $T/web;#; s#127.0.0.1:8090#127.0.0.1:18190#" \
       -e "s#error_log /var/log/nginx/vessel-error.log crit;#error_log $d/vessel-error.log crit;#" \
-      deploy/nginx/vessel.anoni.net.conf > "$d/vessel.conf"
+      deploy/nginx/vessel.anoni.net.conf deploy/nginx/vessel-confirm.anoni.net.conf > "$d/vessel.conf"
   [ "$2" = direct ] || sed -i.bak '/127.0.0.0\/8 /d' "$d/vessel.conf"
   cat > "$d/nginx.conf" <<CONF
 pid $d/nginx.pid; error_log $d/error.log; daemon off;
@@ -91,4 +91,10 @@ read -r ok no <<< "$(burst /api/redeem 80 each)"
 [ "$ok" -ge 15 ] && [ "$ok" -le 45 ] && [ "$no" -ge 35 ] || fail "80 visitors redeeming at once: $ok passed, $no turned away"
 # the requests turned away leave nothing in the error log
 [ ! -s "$T/cloudflare/vessel-error.log" ] || fail "the error log has a record: $(head -c 200 "$T/cloudflare/vessel-error.log")"
+# the confirmation page's name outside the tunnel: the proof the certificate authority asks for comes from the API, and
+# anyone else is told to connect first, whatever the link, which goes no further
+conf() { curl -sk --max-time 5 --resolve "vessel-confirm.anoni.net:18444:127.0.0.1" "${@:2}" "https://vessel-confirm.anoni.net:18444$1"; }
+[ "$(conf /.well-known/acme-challenge/abc -H 'CF-Connecting-IP: 203.0.113.9')" = 203.0.113.9 ] || fail "the authority's request does not reach the API"
+for p in / /c/ABCDEFGH23456789 /api/me; do conf $p | grep -q '請先連上 Vessel' || fail "$p outside the tunnel does not say to connect first"; done
+conf / -D - -o /dev/null | grep -qi '^content-type: text/html; charset=utf-8' || fail "the page outside the tunnel is not marked as UTF-8 HTML"
 echo "nginx-test: ok"

@@ -219,7 +219,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Nothing is logged: the address is only used for the file above."""
 
 
-def serve(address: tuple[str, int], cert: Path, key: Path) -> Server:
+def serve(address: tuple[str, int], cert: Path, key: Path | None = None) -> Server:
     server = Server(address, Handler)
     server.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server.context.load_cert_chain(cert, key)
@@ -227,8 +227,12 @@ def serve(address: tuple[str, int], cert: Path, key: Path) -> Server:
 
 
 def main() -> None:
-    cert, key = D / "confirm" / "fullchain.pem", D / "confirm" / "privkey.pem"
-    if not cert.exists() or not key.exists():
+    # the one the portal renews (vessel-confirm-cert.py), key and all in one file; before the first of those, the two
+    # files put there by hand, for the page's earlier name
+    cert, key = D / "confirm" / "tls.pem", None
+    if not cert.exists():
+        cert, key = D / "confirm" / "fullchain.pem", D / "confirm" / "privkey.pem"
+    if not cert.exists() or (key is not None and not key.exists()):
         print(f"no certificate in {cert.parent}, nothing to serve", file=sys.stderr)
         return
     server = serve((LISTEN, PORT), cert, key)

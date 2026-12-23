@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 
 from app import (
+    acme,
     auth,
     blocklists,
     check,
@@ -50,6 +51,7 @@ app.include_router(network.router)
 app.include_router(blocklists.router)
 app.include_router(health.router)
 app.include_router(status.router)
+app.include_router(acme.router)
 
 
 @app.exception_handler(HTTPException)

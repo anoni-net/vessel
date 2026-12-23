@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from app import crypto, jobs, policy
+from app import certs, crypto, jobs, policy
 from app.auth import Account, Conn, error, require_app_header, setting
 from app.config import load
 from app.nodes import SUMMARY_KEYS, NodeError, get_analysis, get_node
@@ -78,8 +78,9 @@ def is_code(code: object) -> bool:
     return isinstance(code, str) and len(code) == CODE_LENGTH and all(c in ALPHABET for c in code)
 
 
-def link(code: str) -> dict:
-    return {"code": code, "url": f"https://{policy.INSPECT_CONFIRM_HOST}/c/{code}", "minutes": policy.INSPECT_CONFIRM_MINUTES}
+def link(conn, device_id: str, code: str) -> dict:
+    region = conn.execute("SELECT region_id FROM devices WHERE id = %s", (device_id,)).fetchone()[0]
+    return {"code": code, "url": f"https://{certs.confirm_host(conn, region)}/c/{code}", "minutes": policy.INSPECT_CONFIRM_MINUTES}
 
 
 def owned(conn, device_id: str, account_id: int, lock: str = ""):
@@ -197,7 +198,7 @@ def start(device_id: str, body: NewInspection, account_id: Account, conn: Conn) 
                 "WHERE d.id = %s AND l.group_role = 'leader'",
                 (device_id, device_id),
             )
-    return link(code)
+    return link(conn, device_id, code)
 
 
 def gone(conn, device_id: str, report_until) -> None:
@@ -228,7 +229,7 @@ def renew(device_id: str, account_id: Account, conn: Conn) -> dict:
         ).rowcount
     if not renewed:
         raise error(409, "inspection_expired")
-    return link(code)
+    return link(conn, device_id, code)
 
 
 @router.get("/devices/{device_id}/inspection")

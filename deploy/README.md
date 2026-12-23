@@ -259,6 +259,24 @@ sudo docker compose exec api python -m app.admin probe-controls          # 讀�
 - 頻率限制不在 Cloudflare 上，由 nginx 與後端負責，見「第一次安裝」
 - `/dns/` 的即時檢測另外用到四個主機名稱 `vessel-dns-0` 到 `vessel-dns-3.anoni.net`，都是經代理、CNAME 到同一台主機的紀錄，nginx 的設定照 `nginx/vessel-dns.anoni.net.conf`。只回應 `/check`，只允許 `https://vessel.anoni.net` 讀取，不記存取紀錄。入口網站 CSP 的 `connect-src` 要列出這四個主機名稱
 
+## 檢測確認頁的憑證
+
+每個節點的檢測確認頁（`https://vessel-confirm.anoni.net/`，見 `node/README.md` 的「確認頁」）各有一張 Let's Encrypt 憑證，由 worker 自動更新（`app/certs.py`）。沒有設定 `VESSEL_ANALYSIS_HOST` 時不提供檢測，也不會申請。
+
+- worker 每 6 小時讀取各節點憑證的起訖時間，剩下三分之一的效期時更新，效期縮短也適用。更新時從節點取得申請檔、向 Let's Encrypt 申請、再把憑證送回節點，私鑰一直留在節點
+- 用網頁驗證（HTTP-01）：Let's Encrypt 讀取 `vessel-confirm.anoni.net/.well-known/acme-challenge/`，由後端回應（`app/acme.py`）。這個名稱要在 Cloudflare 設定成經代理、CNAME 到這台主機的紀錄，nginx 的設定照 `nginx/vessel-confirm.anoni.net.conf`。不需要 DNS 的權限
+- 沒有連上 Vessel 的裝置打開確認連結時，會看到同一份 nginx 設定裡的說明，請他先連上
+- 每次申請都使用臨時的 ACME 帳號，沒有要保存的金鑰，也不留聯絡方式
+
+更新失敗時每 6 小時再試一次。憑證已經簽發、節點卻沒有換上時等 36 小時，Let's Encrypt 對同一個名稱每週只簽發少數幾張。剩不到 10 天，或讀不到某個節點的憑證時，`health_warn.py` 推播。原因用這兩個方式查：
+
+```bash
+sudo docker compose logs --since 24h worker | grep certs:
+sudo docker compose exec db psql -U vessel -d vessel -c 'SELECT region_id, not_after, next_check, last_error FROM confirm_certs'
+```
+
+修正之後要立刻再試，把 `confirm_certs` 的 `next_check` 改成 `now()`。測試時在 `api.env` 加上 `VESSEL_ACME_DIRECTORY=https://acme-staging-v02.api.letsencrypt.org/directory` 可以改用 Let's Encrypt 的測試環境，它簽的憑證不受系統信任，節點不會換上。
+
 ## 裝置檢測
 
 裝置頁的檢測（`app/inspections.py`）要有分析主機才會開放。`/etc/vessel/api.env` 加上 `VESSEL_ANALYSIS_HOST=<分析主機的 tailnet IP>`，沒有設定時開始檢測回 503。入口用跟節點相同的 SSH 金鑰連線，分析主機的 `authorized_keys` 要把這把金鑰限制在 `inspect/inspect-remote`，分析主機的 host key 也要加進 `VESSEL_SSH_KNOWN_HOSTS`。節點端的設定見 `node/README.md`，分析主機見 `inspect/README.md`。

@@ -29,7 +29,7 @@ if DB_URL:
 os.environ.setdefault("VESSEL_ACCOUNT_PEPPER", "test-pepper")
 os.environ.setdefault("VESSEL_HMAC_KEY", "test-hmac-key")
 
-from app import auth, blocklists, check, crypto, devices, migrate, network, pickups
+from app import auth, blocklists, check, crypto, devices, migrate, network, pickups, policy
 from app.config import load
 from app.main import app
 from app.nodes import NodeError, set_node
@@ -159,6 +159,11 @@ class FakeNode:
         self.acked: list[str] = []
         # devices held to a low speed (awgctl throttle)
         self.throttled: set[str] = set()
+        # the confirmation page's certificate: when it began and ends
+        self.cert: tuple[int | None, int | None] = (int(time.time()) - 86400, int(time.time()) + 80 * 86400)
+        self.csr = ""
+        self.installed: list[str] = []
+        self.refuses_cert = False
         # how long each call that was given a limit may take
         self.limits: list[float] = []
 
@@ -225,6 +230,21 @@ class FakeNode:
         if self.down:
             raise NodeError("timeout")
         return list(self.confirms)
+
+    def confirm_status(self, host):
+        if self.down:
+            raise NodeError("timeout")
+        return {"name": policy.INSPECT_CONFIRM_HOST, "not_before": self.cert[0], "not_after": self.cert[1]}
+
+    def confirm_csr(self, host):
+        return self.csr
+
+    def confirm_install(self, host, chain):
+        self.installed.append(chain)
+        if self.refuses_cert:
+            raise NodeError("vessel-confirm-cert: refused")
+        self.cert = (int(time.time()) - 60, int(time.time()) + 90 * 86400)
+        return self.confirm_status(host)
 
     def inspect_ack(self, host, code):
         self.acked.append(code)
