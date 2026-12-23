@@ -514,6 +514,7 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
 .gi-points li::before { content: ""; position: absolute; inset-inline-start: 0; top: 1.15em; width: 8px; height: 8px; background: var(--ink); }
 .gi-actions { margin-top: 32px; }
 .gi-other { margin-top: 12px; }
+.gi-not { margin-top: 40px; }
 /* how inspection works (pages/method.tsx). Where the data goes: on a phone a list from top to bottom, a line with an
    arrowhead and its words between two boxes; from 900px the way down is on the left, the reports come in from the side
    and go back up on the right. A dashed line is what only a research inspection does. */

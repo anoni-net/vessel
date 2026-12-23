@@ -10,7 +10,7 @@ export default {
       ["First inspection", "Vessel analyses the connections, with no device to hand over and no technical knowledge needed"],
       ["Device forensics", "A specialist organisation examines the device itself and helps with what follows"],
     ],
-    foot: "Access Now's helpline works in 10 languages, and Chinese is not one of them. The documentation of MVT, a forensic tool, says it is not intended for end-user self-assessment. Checked on 2026-12-23.",
+    foot: "The documentation of MVT, a forensic tool, says it is not intended for end-user self-assessment. Checked on 2026-12-23.",
   },
   situations: {
     title: "When an inspection suits, and when it does not",

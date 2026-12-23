@@ -13,6 +13,7 @@ import { SectionHead } from "./section-head.tsx";
 const FLOW = ["1", "2", "3", "4"] as const;
 const ADHOC = ["2", "3", "1"] as const; // the clearest reason to ask first
 const REGULAR = ["1", "2", "3"] as const;
+const NOT = ["1", "2", "3", "4"] as const;
 const RESULT = ["1", "2", "3", "4"] as const;
 const MORE = ["1", "2", "3", "4", "5"] as const;
 const APPLY = ["1", "2", "3"] as const;
@@ -140,11 +141,22 @@ export function ForGroups() {
               </dl>
             </div>
           </div>
-          {/* a seized phone is not one to inspect: what was copied leaves no traffic, seven more days of use would feed any
-              spyware put on it, and a clean report would be believed. It goes to people who can examine the device */}
-          <p class="note" data-testid="groups-seized">
-            {t["forGroups.plan.seized"]}<a href={SPYWARE_HELP} target="_blank" rel="noopener">{t["inspect.report.next.helpName"]}</a>{t["forGroups.plan.seizedAfter"]}
-          </p>
+          {/* when an inspection is the wrong step, said before a leader asks for one: it needs the phone to stay in use, whoever
+              can open the phone can see it, and it only sees what goes through Vessel. The brief says the same (brief/) */}
+          <div class="gi-not" data-testid="groups-not">
+            <h3 class="gi-split__title">{t["forGroups.not.title"]}</h3>
+            <dl class="gi-rows gi-rows--wide">
+              {NOT.map((n) => (
+                <div>
+                  <dt>{t[`forGroups.not.${n}.title`]}</dt>
+                  <dd>
+                    {t[`forGroups.not.${n}.body`]}
+                    {n === "1" && <><a href={SPYWARE_HELP} target="_blank" rel="noopener">{t["inspect.report.next.helpName"]}</a>{t["forGroups.not.1.after"]}</>}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
         </div>
       </section>
 
