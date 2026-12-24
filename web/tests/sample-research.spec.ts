@@ -38,6 +38,12 @@ test("from the sample report to a research report, every part of it marked as a 
   await expect(first.locator("dt")).toHaveText(["發生了什麼", "這代表什麼", "你可以做什麼", "技術細節"]);
   await expect(first.locator("code").first()).toBeVisible();
   await expect(page.getByTestId("research-item")).toHaveCount(7);
+  // the services the phone reached, said to be services and not apps, and the domains not traced to one yet
+  const services = sections.last();
+  await expect(services.getByRole("heading", { level: 2 })).toContainText("連往的服務");
+  await expect(services).toContainText("不代表裝了它的 App");
+  await expect(services.getByRole("table")).toHaveCount(2);
+  await expect(services.getByRole("table").first().getByRole("row")).toHaveCount(6);
   // research is offered while it is open, not promised
   const start = page.getByTestId("sample-start");
   await expect(start).toContainText("試行期間開放，名額有限");

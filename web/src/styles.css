@@ -1597,7 +1597,7 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
 .research-parts > dd.research-parts__tech { overflow-wrap: anywhere; }
 .research-table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .research-table th, .research-table td { padding: 8px 10px; text-align: start; vertical-align: top; border-bottom: 1px solid var(--line); }
-.research-table tbody th { overflow-wrap: anywhere; }
+.research-table tbody th { min-width: 8em; overflow-wrap: anywhere; }
 .research-table__amount { white-space: nowrap; }
 .research-table thead th { font-size: 14px; border-bottom: 2px solid var(--ink); }
 .research-table tbody th { font-weight: 700; color: var(--text); }

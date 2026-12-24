@@ -965,7 +965,7 @@
   "researchPage.get.1": "Which app each kind of connection likely comes from, when, and what that is based on",
   "researchPage.get.2": "Services that keep sending data in the background while the phone is not in use",
   "researchPage.get.3": "What you should check, the steps to deal with it, and what to know before you do",
-  "researchPage.get.4": "Where most of the traffic went, and what the 7 days covered",
+  "researchPage.get.4": "Which services the phone reached and how much traffic each had, and what the 7 days covered",
   "researchPage.why.title": "Why a pilot",
   "researchPage.why.1": "An ordinary inspection report has the matches against our lists and the traffic per hour, and many connections do not show which app sent them. A research inspection keeps the packets the inspection copies. They go through human review, with Claude to help organise and assess them, to work out where each kind of connection comes from.",
   "researchPage.why.2": "We want to see data from different phones, to make the reports more complete and, later, to have research reports written automatically. iPhone and Android are both welcome. During the pilot every research report is read by a human before it reaches you. Ways to find the app on Android are still being worked out, so reports for Android may have fewer steps than for iPhone.",
