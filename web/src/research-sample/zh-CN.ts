@@ -133,15 +133,27 @@ export default {
       },
     },
 
-    { h: "流量最多的地方", id: "top" },
+    { h: "连往的服务", id: "services" },
+    { p: "下表依流量由多到少，列出这部手机连往的服务。服务是从域名判断的，连到某个服务不代表装了它的 App，也可能是用浏览器打开网站，或其他 App 内置了它的功能。这份示例只列出一部分。" },
     {
       table: {
-        head: ["对象", "是什么", "下载", "上传"],
+        head: ["服务", "下载", "上传", "连接", "判断的依据"],
         rows: [
-          ["`rr*.googlevideo.com`", "YouTube 的视频", "5.1 GB", "52 MB"],
-          ["`scontent-*.cdninstagram.com`", "Instagram 的图片与视频", "2.3 GB", "18 MB"],
-          ["`iosapps.itunes.apple.com`", "App Store 的 App 下载与更新", "640 MB", "4 MB"],
-          ["`us-ore-00001.s3.dualstack.us-west-2.amazonaws.com`", "iCloud 的保存空间", "6 MB", "800 MB"],
+          ["YouTube（视频）", "5.1 GB", "52 MB", "2,140 次，7 天里的 38 个小时", "`googlevideo.com`、`ytimg.com`。其他 App 与网站也会连到这里"],
+          ["Instagram（社交）", "2.3 GB", "18 MB", "1,860 次，7 天里的 45 个小时", "`cdninstagram.com`、`instagram.com`。其他 App 与网站也会连到这里"],
+          ["iCloud 的保存空间（推断）", "6 MB", "800 MB", "96 次，6 天里的 9 个小时", "`us-ore-00001.s3.dualstack.us-west-2.amazonaws.com`。Amazon 的主机由很多服务共用，从“区域-编号”格式的名称推断是 iCloud"],
+          ["App Store（手机与电脑系统）", "640 MB", "4 MB", "310 次，7 天里的 22 个小时", "`iosapps.itunes.apple.com`"],
+          ["LINE（通讯）", "210 MB", "64 MB", "1,420 次，7 天里的 96 个小时", "`line-scdn.net`、`line-apps.com`"],
+        ],
+      },
+    },
+    { p: "另外有 2 个域名还没有查证属于哪个服务，照原样列出：" },
+    {
+      table: {
+        head: ["域名", "下载", "上传", "连接"],
+        rows: [
+          ["`shop-images.example`（虚构）", "38 MB", "900 KB", "120 次，3 天里的 4 个小时"],
+          ["`menu-api.example`（虚构）", "2.1 MB", "140 KB", "18 次，1 天里的 1 个小时"],
         ],
       },
     },

@@ -202,6 +202,33 @@ python3 tools/research/research.py apps --dir $R/<ID>-open --report $R/<ID>-app-
 
 檔案來自使用者的手機，內容不能直接相信。名稱、時間與次數不符合格式的紀錄不寫進表格，只印出略過幾筆。
 
+### 連往哪些服務
+
+研究報告的「連往的服務」由 `research.py services` 產生，它把 `destinations.csv` 的目的地依服務合併，寫法見 `tools/research/REPORT.md`：
+
+```bash
+python3 tools/research/research.py services --dir $R/<ID>-open                                             # 時間用台灣時間，其他時區加上 --tz
+python3 tools/research/research.py services --dir $R/<ID>-open --report $R/<ID>-app-report.ndjson   # 有 App 隱私權報告時，加上是哪個 App
+```
+
+| 檔案 | 內容 |
+|---|---|
+| `services-used.csv` | 一列是一個服務：類別、比對到的網域、連線數、上傳與下載量、出現的天數與小時數、第一次與最後一次的時間、App，以及全部的目的地 |
+| `services-used.json` | 報告的那個區塊（標題、說明與表格），讀過之後放進 `report.json` 的 `blocks` |
+
+網域屬於哪個服務，記在 `tools/research/services.csv`，用最長的網域比對，`mail.google.com` 是 Gmail，其他的 `google.com` 是 Google。沒有名稱的 IP 位址合成一列，不猜是誰的，區域網路另外一列。表上沒有的網域各自一列，`category` 是 `unknown`。合計跟 `destinations.csv` 相同。寫入的位置與刪除的方式跟 `apps` 相同，不上網查詢，畫面上只印出總數，包括查得到的服務占多少流量。這個指令只在本機比對，`maintainers only, no Claude` 的檢測也可以執行。
+
+`services.csv` 的欄位：
+
+| 欄位 | 意思 |
+|---|---|
+| `service`、`category` | 服務的名稱與類別，類別的清單在 `research.py` 的 `CATEGORIES`。同一個服務只能有一種類別 |
+| `shared` | `yes` 是其他 App 與網站也會連到的網域（登入、廣告、統計、雲端主機），看到連線不代表使用者用了那個服務 |
+| `basis` | 依據的種類：`site` 是服務自己的網站，`page` 是官方網頁或文件裡寫出這個網域，`certificate` 是 TLS 憑證寫出營運者或服務的網域，`third-party` 是第三方公開的資料 |
+| `source`、`checked` | 依據的網址與查證的日期 |
+
+新增一筆時先找到公開的依據，找不到就不收。不轉錄其他專案的清單（例如 nDPI 是 LGPLv3，這個 repo 是 MIT）。從研究檢測看到還沒有收錄的網域時，只收一般人都能使用的公開服務，不收只有少數人會連的網域，例如個人網站、公司內部的系統。commit 與 PR 也不寫出網域是從檢測看到的，這個 repo 是公開的。
+
 ### 判讀
 
 研究資料只經社群的 Claude Console 組織交給 Claude 判讀，同意頁與隱私權政策寫的是「經 Anthropic 的 API，依商業條款」。Claude.ai 的 Pro、Max 訂閱適用消費者條款，所以維護者平常登入訂閱的 Claude Code 不能用來讀解開的資料。雲端的 Claude Code session 一律用訂閱的身分，同樣不能用。
@@ -210,12 +237,13 @@ python3 tools/research/research.py apps --dir $R/<ID>-open --report $R/<ID>-app-
 
 ```bash
 python3 tools/research/research.py findings --dir $R/<ID>-open --lists $R/ioc-lists/lists   # 一般檢測的檢查項目，寫進 findings.json
+python3 tools/research/research.py services --dir $R/<ID>-open                                # 連往的服務，寫進 services-used.csv 與 .json
 (cd $R/<ID>-open && ANTHROPIC_API_KEY=$(gpg -d $R/console-key.gpg) CLAUDE_CONFIG_DIR=$PWD/.claude-session claude)
 ```
 
 - 開始讀資料之前先執行 `/status`，確認使用中的是 API 金鑰，組織是社群的 Console 組織。Claude Code 問要不要使用這把金鑰時，選擇使用
 - Claude Code 預設把對話紀錄以明文保存在 `~/.claude/` 30 天，判讀的對話裡會有使用者的資料。`CLAUDE_CONFIG_DIR` 讓這個 session 的對話紀錄與設定都寫在解開的資料夾裡，`done` 時一起刪除。新的設定目錄也不會沿用平常的訂閱登入
-- 照 `tools/research/REPORT.md` 寫成 `report.json`，檢查項目表以 `findings.json` 為準
+- 照 `tools/research/REPORT.md` 寫成 `report.json`，檢查項目表以 `findings.json` 為準，「連往的服務」用 `services-used.json`
 - `research list` 標出 `maintainers only, no Claude` 的檢測不開這個 session，`findings` 照樣執行（只在本機比對，不交給 Claude），其餘由維護者自己判讀
 
 `findings` 用 `inspect/analyze.py` 的程式，把一般檢測做的檢查重新做一次：跟蹤軟體、間諜軟體、惡意網站與威脅情報的名單，繞過 Vessel 的查詢，以固定間隔連線的目的地等。名單、連線名稱的認定與分析主機相同，例如經名稱連到的加密 DNS 位址不算繞過 Vessel 的查詢。`--lists` 指到 `lists` 下載的 `lists/` 時跟 `ioc` 共用同一份名單，資料夾裡沒有或超過一天時重新下載，沒有指定時下載到暫存資料夾、用完刪除，名單的日期寫在每份結果的 `lists_at`。結果寫進解開的資料夾的 `findings.json`，`done` 時一起刪除。沒有 `open` 標記的資料夾，要用 `--out` 指定 repo 以外的檔案，`findings` 不會替它加上標記。

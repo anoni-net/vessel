@@ -938,8 +938,8 @@ def access(app, kind, step, ts, which="A1"):
             "identifier": which, "kind": step, "timeStamp": phone_time(ts)}
 
 
-class Apps(Base):
-    """`apps`: which app reached what, from an App Privacy Report next to an opened inspection."""
+class Opened(Base):
+    """An opened inspection with connections of its own, and an App Privacy Report next to it."""
 
     def setUp(self):
         super().setUp()
@@ -958,6 +958,10 @@ class Apps(Base):
     def capture(self, name, *pairs, **kw):
         (self.opened / f"{name}.logs.json").write_text(json.dumps(logs(
             conn=[c for c, _ in pairs], ssl=[s for _, s in pairs if s], **kw)))
+
+
+class Apps(Opened):
+    """`apps`: which app reached what, from an App Privacy Report next to an opened inspection."""
 
     def apps(self, *lines):
         """The three tables, apps.csv by destination, and what was printed."""
@@ -1102,6 +1106,140 @@ class Apps(Base):
         other = analyze.HOME / "tables"
         run("apps", "--dir", str(self.opened), "--report", str(self.report), "--out", str(other))
         self.assertEqual(sorted(p.name for p in other.iterdir()), ["app-access.csv", "app-domains.csv", "apps.csv"])
+
+
+class Services(Opened):
+    """`services`: what a device reached by service, for the report's 「連往的服務」."""
+
+    def services(self, *argv):
+        said = run("services", "--dir", str(self.opened), *argv)[1]
+        with (self.opened / "services-used.csv").open(newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        return rows, json.loads((self.opened / "services-used.json").read_text(encoding="utf-8")), said
+
+    def test_the_table_says_where_each_row_comes_from(self):
+        with research.SERVICES.open(newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(tuple(rows[0]), research.SERVICES_FIELDS)
+        self.assertEqual(len({r["domain"] for r in rows}), len(rows))
+        categories = {}
+        for r in rows:
+            with self.subTest(domain=r["domain"]):
+                self.assertEqual(research.host_name(r["domain"]), r["domain"])
+                self.assertIn(".", r["domain"])
+                self.assertTrue(r["service"] and r["service"] == r["service"].strip())
+                self.assertIn(r["category"], research.CATEGORIES)
+                self.assertIn(r["shared"], ("", "yes"))
+                self.assertIn(r["basis"], ("site", "page", "certificate", "third-party"))
+                self.assertTrue(r["source"].startswith("https://"))
+                dt.date.fromisoformat(r["checked"])
+                # one name, one category: a service is one row of the report
+                self.assertEqual(categories.setdefault(r["service"], r["category"]), r["category"])
+                # what everyone's hosts are never passes for one service's own
+                if r["category"] in ("hosting", "ads", "analytics"):
+                    self.assertEqual(r["shared"], "yes")
+
+    def test_a_name_belongs_to_the_longest_domain_it_is_under(self):
+        table = research.load_services()
+        for name, service in (("obs.line-scdn.net", "LINE"), ("LINE.me.", "LINE"), ("notline.me", None), ("line.me.example", None),
+                              ("mail.google.com", "Gmail"), ("www.google.com", "Google"), ("tw", None), ("198.51.100.1", None)):
+            with self.subTest(name=name):
+                self.assertEqual((research.service_of(name, table) or {}).get("service"), service)
+        for shared in ("bucket.s3.amazonaws.com", "d111.cloudfront.net", "x.akamaized.net"):
+            self.assertEqual(research.service_of(shared, table)["category"], "hosting")
+
+    def test_a_service_is_the_sum_of_its_destinations(self):
+        self.capture("a", self.conn("C1", T0, "obs.line-scdn.net", up=5000), self.conn("C2", T0 + 3600, "gateway.line.me", port=50001, up=700),
+                     self.conn("C3", T0, "one.unknown.example", port=50002), self.conn("C4", T0, "two.unknown.example", port=50003),
+                     (self.conn("C5", T0, "", ip="198.51.100.9", port=50004)[0], None), (self.conn("C6", T0, "", ip="192.168.1.5", port=50005)[0], None))
+        rows, blocks, _ = self.services()
+        line = next(r for r in rows if r["service"] == "LINE")
+        self.assertEqual((line["domains"], line["connections"], line["up_bytes"], line["hours"]), ("line-scdn.net line.me", "2", "5700", "2"))
+        self.assertEqual({(r["category"], r["domains"], r["connections"]) for r in rows if not r["service"]},
+                         {("unknown", "unknown.example", "2"), ("address", "198.51.100.9", "1"), ("local", "192.168.1.5", "1")})
+        # nothing is lost or counted twice on the way from destinations.csv
+        table = research.destinations(research.captures_in(self.opened))
+        for used_as, here in (("up_bytes", "up"), ("down_bytes", "down"), ("connections", "connections")):
+            self.assertEqual(sum(int(r[used_as]) for r in rows), sum(e[here] for e in table.values()))
+        self.assertEqual(blocks[2]["table"]["rows"][0], ["LINE（通訊）", "20 B", "5.7 KB", "2 次，1 天裡的 2 個小時", "`line-scdn.net`、`line.me`"])
+
+    def test_bytes_come_from_the_packets_once(self):
+        row, hello = self.conn("C1", T0, "gateway.line.me")
+        self.capture("a", (row, hello), ({**row, "uid": "C2"}, None))
+        (self.opened / "a.pcap").write_bytes(pcap(101, [(T0, segment("10.8.1.3", 50000, "198.51.100.1", 443, 1200)),
+                                                        (T0, segment("198.51.100.1", 443, "10.8.1.3", 50000, 900))]))
+        rows, *_ = self.services()
+        self.assertEqual((sum(int(r["up_bytes"]) for r in rows), sum(int(r["down_bytes"]) for r in rows)), (1200, 900))
+
+    def test_what_is_shared_or_only_looked_up_says_so(self):
+        self.capture("a", self.conn("C1", T0, "bucket.s3.amazonaws.com"), self.conn("C2", T0, "graph.facebook.com", port=50001),
+                     (self.conn("C3", T0, "", ip="198.51.100.7", port=50002)[0], None),
+                     dns=[{"ts": T0 - 1, "id.orig_h": "10.8.1.3", "query": "cdn.shopee.tw", "answers": ["198.51.100.7"]}])
+        _, blocks, _ = self.services()
+        basis = {r[0].split("（")[0]: r[4] for r in blocks[2]["table"]["rows"]}
+        self.assertIn("`bucket.s3.amazonaws.com`。很多服務共用", basis["Amazon 的雲端主機"])
+        self.assertIn("其他 App 與網站也會連到這裡", basis["Facebook"])
+        self.assertIn("只從 DNS 查詢推得", basis["蝦皮購物"])
+
+    def test_the_app_is_only_what_an_app_privacy_report_says(self):
+        self.capture("a", self.conn("C1", T0, "gateway.line.me"), self.conn("C2", T0, "graph.facebook.com", port=50001))
+        rows, blocks, _ = self.services()
+        self.assertEqual({r["apps"] + r["apps_maybe"] for r in rows}, {""})
+        self.assertNotIn("App 隱私權報告", json.dumps(blocks, ensure_ascii=False))
+        self.report.write_text("".join(json.dumps(line) + "\n" for line in (
+            used("com.line.app", "gateway.line.me", T0), used("com.one.app", "graph.facebook.com", T0), used("com.two.app", "graph.facebook.com", T0))))
+        rows, blocks, _ = self.services("--report", str(self.report))
+        by = {r["service"]: (r["apps"], r["apps_maybe"]) for r in rows}
+        self.assertEqual(by, {"LINE": ("com.line.app", ""), "Facebook": ("", "com.one.app com.two.app")})
+        self.assertIn("其中一個或幾個", next(r[4] for r in blocks[2]["table"]["rows"] if r[0].startswith("Facebook")))
+
+    def test_days_are_the_readers(self):
+        # 15:30 and 16:30 UTC: one day in UTC, two in Taipei
+        at = dt.datetime(2026, 12, 6, 15, 30, tzinfo=dt.UTC).timestamp()
+        self.capture("a", self.conn("C1", at, "line.me"), self.conn("C2", at + 3600, "line.me", port=50001))
+        self.assertEqual(self.services()[0][0]["days"], "2")
+        self.assertEqual(self.services("--tz", "UTC")[0][0]["days"], "1")
+        with self.assertRaises(SystemExit):
+            self.services("--tz", "../etc/passwd")
+
+    def test_the_blocks_are_ones_the_page_draws(self):
+        # more domains than are listed, and a name that would end its `code`
+        self.capture("a", self.conn("C0", T0, "a`b**c.example"), self.conn("C1", T0, "line.me", port=49999),
+                     *(self.conn(f"D{i}", T0, f"site{i}.example", port=50000 + i) for i in range(research.USED_UNKNOWN + 5)))
+        _, blocks, said = self.services()
+        report = {"device": "", "period": "", "read_on": "", "verdict": {"kind": "clean", "label": ""}, "blocks": blocks}
+        self.assertEqual(research.report_problems(report), [])
+        rows = blocks[-1]["table"]["rows"]
+        self.assertEqual((len(rows), rows[-1][0], rows[-1][3]), (research.USED_UNKNOWN + 1, "其餘 6 個網域", "6 次"))
+        self.assertNotIn("a`b", json.dumps(blocks))
+        self.assertIn("domains not in services.csv 106", said)
+
+    def test_it_prints_counts_alone_and_done_deletes_what_it_wrote(self):
+        self.capture("a", self.conn("C1", T0, "gateway.line.me"), self.conn("C2", T0, "one.unknown.example", port=50001))
+        _, _, said = self.services()
+        for name in ("LINE", "line.me", "unknown.example"):
+            self.assertNotIn(name, said)
+        self.assertEqual({p.stat().st_mode & 0o777 for p in self.opened.glob("services-used.*")}, {0o600})
+        with redirect_stderr(io.StringIO()):
+            research.done(self.opened, [])
+        self.assertFalse(self.opened.exists())
+
+    def test_it_stays_out_of_the_repository_and_of_folders_open_did_not_write(self):
+        self.capture("a", self.conn("C1", T0, "line.me"))
+        inside = Path(__file__).resolve().parents[2] / "services-out"
+        with self.assertRaises(SystemExit) as caught:
+            self.services("--out", str(inside))
+        self.assertIn("outside any repository", str(caught.exception))
+        self.assertFalse(inside.exists())
+        (self.opened / research.OPENED_MARK).unlink()
+        with self.assertRaises(SystemExit) as caught:
+            self.services()
+        self.assertIn("--out", str(caught.exception))
+
+    def test_a_folder_not_opened_is_refused(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.services()
+        self.assertIn("has no connections", str(caught.exception))
 
 
 class Baseline(unittest.TestCase):

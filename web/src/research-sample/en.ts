@@ -131,15 +131,27 @@ export default {
       },
     },
 
-    { h: "Most traffic", id: "top" },
+    { h: "Services reached", id: "services" },
+    { p: "The services this phone reached, those with the most traffic first. A service is told from its domain: reaching one does not mean its app is installed. It may have been its website in a browser, or a feature of it built into another app. This sample lists only some of them." },
     {
       table: {
-        head: ["Destination", "What it is", "Down", "Up"],
+        head: ["Service", "Down", "Up", "Connections", "What it is based on"],
         rows: [
-          ["`rr*.googlevideo.com`", "YouTube videos", "5.1 GB", "52 MB"],
-          ["`scontent-*.cdninstagram.com`", "Instagram photos and videos", "2.3 GB", "18 MB"],
-          ["`iosapps.itunes.apple.com`", "App Store downloads and updates", "640 MB", "4 MB"],
-          ["`us-ore-00001.s3.dualstack.us-west-2.amazonaws.com`", "iCloud storage", "6 MB", "800 MB"],
+          ["YouTube (video)", "5.1 GB", "52 MB", "2,140, in 38 hours over 7 days", "`googlevideo.com`, `ytimg.com`. Other apps and websites connect here too"],
+          ["Instagram (social)", "2.3 GB", "18 MB", "1,860, in 45 hours over 7 days", "`cdninstagram.com`, `instagram.com`. Other apps and websites connect here too"],
+          ["iCloud storage (inferred)", "6 MB", "800 MB", "96, in 9 hours over 6 days", "`us-ore-00001.s3.dualstack.us-west-2.amazonaws.com`. Many services share Amazon's hosts; a name in the “region-number” form suggests iCloud"],
+          ["App Store (phone and computer systems)", "640 MB", "4 MB", "310, in 22 hours over 7 days", "`iosapps.itunes.apple.com`"],
+          ["LINE (messaging)", "210 MB", "64 MB", "1,420, in 96 hours over 7 days", "`line-scdn.net`, `line-apps.com`"],
+        ],
+      },
+    },
+    { p: "Another 2 domains have not been traced to a service yet, and are listed as they are:" },
+    {
+      table: {
+        head: ["Domain", "Down", "Up", "Connections"],
+        rows: [
+          ["`shop-images.example` (made up)", "38 MB", "900 KB", "120, in 4 hours over 3 days"],
+          ["`menu-api.example` (made up)", "2.1 MB", "140 KB", "18, in 1 hour on 1 day"],
         ],
       },
     },

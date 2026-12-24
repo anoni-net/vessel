@@ -965,7 +965,7 @@
   "researchPage.get.1": "每一类连接可能来自哪个 App，连接的时间与判断的依据",
   "researchPage.get.2": "手机没在使用时，仍在后台回报数据的服务",
   "researchPage.get.3": "需要你确认的地方、处理的步骤，以及处理之前要先知道的事",
-  "researchPage.get.4": "流量最多的地方，以及这 7 天看到的范围",
+  "researchPage.get.4": "连往哪些服务、各用了多少流量，以及这 7 天看到的范围",
   "researchPage.why.title": "试行的目的",
   "researchPage.why.1": "一般检测的报告只有比对名单的结果与每小时的流量，很多连接看不出是哪个 App 发出的。研究检测保存检测复制的数据包，以人工搭配 Claude 整理与研判，推断每一类连接的来源。",
   "researchPage.why.2": "我们想看过不同手机的数据，把报告的写法调整得更完整，之后让研究报告可以自动生成。iPhone 与 Android 都欢迎参加，试行期间每一份研究报告都经人工读过才交给你。Android 找出是哪个 App 的方法还在整理，报告里的步骤可能比 iPhone 少。",

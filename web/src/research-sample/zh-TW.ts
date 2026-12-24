@@ -133,15 +133,27 @@ export default {
       },
     },
 
-    { h: "流量最多的地方", id: "top" },
+    { h: "連往的服務", id: "services" },
+    { p: "下表依流量由多到少，列出這支手機連往的服務。服務是從網域判斷的，連到某個服務不代表裝了它的 App，也可能是用瀏覽器打開網站，或其他 App 內建了它的功能。這份範例只列出一部分。" },
     {
       table: {
-        head: ["對象", "是什麼", "下載", "上傳"],
+        head: ["服務", "下載", "上傳", "連線", "判斷的依據"],
         rows: [
-          ["`rr*.googlevideo.com`", "YouTube 的影片", "5.1 GB", "52 MB"],
-          ["`scontent-*.cdninstagram.com`", "Instagram 的圖片與影片", "2.3 GB", "18 MB"],
-          ["`iosapps.itunes.apple.com`", "App Store 的 App 下載與更新", "640 MB", "4 MB"],
-          ["`us-ore-00001.s3.dualstack.us-west-2.amazonaws.com`", "iCloud 的儲存空間", "6 MB", "800 MB"],
+          ["YouTube（影音）", "5.1 GB", "52 MB", "2,140 次，7 天裡的 38 個小時", "`googlevideo.com`、`ytimg.com`。其他 App 與網站也會連到這裡"],
+          ["Instagram（社群）", "2.3 GB", "18 MB", "1,860 次，7 天裡的 45 個小時", "`cdninstagram.com`、`instagram.com`。其他 App 與網站也會連到這裡"],
+          ["iCloud 的儲存空間（推斷）", "6 MB", "800 MB", "96 次，6 天裡的 9 個小時", "`us-ore-00001.s3.dualstack.us-west-2.amazonaws.com`。Amazon 的主機由很多服務共用，從「區域-編號」格式的名稱推斷是 iCloud"],
+          ["App Store（手機與電腦系統）", "640 MB", "4 MB", "310 次，7 天裡的 22 個小時", "`iosapps.itunes.apple.com`"],
+          ["LINE（通訊）", "210 MB", "64 MB", "1,420 次，7 天裡的 96 個小時", "`line-scdn.net`、`line-apps.com`"],
+        ],
+      },
+    },
+    { p: "另外有 2 個網域還沒有查證屬於哪個服務，照原樣列出：" },
+    {
+      table: {
+        head: ["網域", "下載", "上傳", "連線"],
+        rows: [
+          ["`shop-images.example`（虛構）", "38 MB", "900 KB", "120 次，3 天裡的 4 個小時"],
+          ["`menu-api.example`（虛構）", "2.1 MB", "140 KB", "18 次，1 天裡的 1 個小時"],
         ],
       },
     },

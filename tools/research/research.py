@@ -39,6 +39,11 @@
                                     which app reached each destination, from the iPhone's App Privacy Report
                                     (toomore/anoni-net-ws#581) next to what `open` wrote to DIR: apps.csv,
                                     app-domains.csv and app-access.csv into DIR, or --out. Nothing is looked up online
+  research.py services --dir DIR [--report FILE] [--tz ZONE] [--out DIR]
+                                    which services the device reached, by tools/research/services.csv, for the report's
+                                    「連往的服務」 (tools/research/REPORT.md): services-used.csv, and services-used.json
+                                    with the report's blocks, into DIR, or --out. --report adds the apps an App Privacy
+                                    Report names, --tz is the reader's time zone (Asia/Taipei). Nothing is looked up online
 
 `open` reads the files copied from the analysis host's research/<id>/ and writes the captures and Zeek's rows in the
 clear to --out, with destinations.csv: each destination's connections, bytes up and down, and when they were. The
@@ -72,6 +77,11 @@ counted as out of time rather than given to one of them. The file comes from som
 it: a value that is not the name, time or number it should be is left out and counted, never written on. What it
 prints is counts alone.
 
+`services` adds destinations.csv up by service. A name belongs to the longest domain of services.csv it is under, so a
+service is what the device reached, not which app did: only an App Privacy Report says that. A domain many services or
+apps share (a cloud host, an SDK) is marked so, an address without a name belongs to nobody, and a domain that is not
+in services.csv is listed as itself, never guessed. What it prints is counts alone.
+
 A research report is sealed as the analysis host seals an inspection's report (inspect/analyze.py, `sealed_output`),
 with its own kind, so that one cannot pass for the other: the portal stores only what this prints. `done` deletes a
 folder only where `open` left its mark in it."""
@@ -93,6 +103,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import zoneinfo
 from pathlib import Path
 
 INFO = b"vessel-inspection-research"  # analyze.py's RESEARCH_INFO
@@ -281,14 +292,15 @@ def destinations(rows_by_capture):
     """One row per destination, as named_connections names them. A capture's "flows" (flow_bytes) give the bytes;
     without them, Zeek's counts."""
     table = collections.defaultdict(lambda: {"connections": 0, "up": 0, "down": 0, "first": None, "last": None,
-                                             "hours": set(), "ports": set()})
+                                             "hours": set(), "ports": set(), "lookup": 0})
     capture, counted = None, set()
-    for logs, row, name, _ in named_connections(rows_by_capture):
+    for logs, row, name, by_lookup in named_connections(rows_by_capture):
         if logs is not capture:
             capture, counted = logs, set()
         entry = table[name]
         ts = row.get("ts") or 0
         entry["connections"] += 1
+        entry["lookup"] += by_lookup
         up, down = up_down(row, logs.get("flows") or {}, counted)
         entry["up"] += up
         entry["down"] += down
@@ -984,6 +996,162 @@ def write_apps(folder, report, out):
     return tables
 
 
+# Which service a domain belongs to: written for this, each row with the page or certificate that says so. Not an app:
+# what a device reached may be the service's app, its site in a browser, or a piece of it inside another app (shared).
+SERVICES = Path(__file__).resolve().parent / "services.csv"
+SERVICES_FIELDS = ("domain", "service", "category", "shared", "basis", "source", "checked")
+CATEGORIES = {"messaging": "通訊", "social": "社群", "video": "影音", "music": "音樂", "game": "遊戲", "shopping": "購物",
+              "food": "餐飲與外送", "travel": "交通與旅遊", "finance": "金融與支付", "gov": "政府服務", "news": "新聞",
+              "ai": "AI 服務", "work": "工作與檔案", "web": "搜尋與網路服務", "system": "手機與電腦系統", "analytics": "使用統計與回報",
+              "ads": "廣告", "hosting": "共用的主機"}
+USED = "services-used"  # .csv and .json, what `services` writes
+USED_FIELDS = ("service", "category", "shared", "domains", "connections", "named_by_lookup", "up_bytes", "down_bytes", "days",
+               "hours", "first_utc", "last_utc", "apps", "apps_maybe", "destinations")
+LOCAL, ADDRESS, UNKNOWN = "local", "address", "unknown"  # categories of its own: the local network, no name, not in services.csv
+LOCAL_NETWORKS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]  # analyze.py's is_local
+USED_NAMES = 3  # domains or names written out in a row of the report's table
+USED_UNKNOWN = 100  # rows of domains not in services.csv; the rest are one row, with their number
+
+
+def load_services(path=SERVICES):
+    with path.open(newline="", encoding="utf-8") as f:
+        return {row["domain"]: row for row in csv.DictReader(f)}
+
+
+def service_of(name, services):
+    """The row of services.csv for the longest domain a name is, or is under; None for a name under none of them."""
+    labels = name.lower().rstrip(".").split(".")
+    return next((services[d] for i in range(len(labels)) if (d := ".".join(labels[i:])) in services), None)
+
+
+def service_group(name, services):
+    """(service, category, the domain it is known by, shared) of a destination as destinations.csv names it."""
+    try:
+        address = ipaddress.ip_address(name)
+    except ValueError:
+        row = service_of(name, services)
+        if row:
+            return row["service"], row["category"], row["domain"], row["shared"]
+        return "", UNKNOWN, site_of(name), ""
+    return "", LOCAL if any(address in net for net in LOCAL_NETWORKS) else ADDRESS, name, ""
+
+
+def service_rows(table, services, seen, zone):
+    """services-used.csv from destinations()'s table: a row per service, one for the local network, one for addresses
+    without a name, and one per domain that is not in services.csv. Its bytes and connections are the table's, added up.
+    seen: app_connections()'s, for the apps an App Privacy Report names."""
+    alone, among = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
+    for c in seen:
+        (alone if len(c["in_time"]) == 1 else among)[c["name"]].update(c["in_time"])
+    groups = {}
+    for name, e in table.items():
+        service, category, domain, shared = service_group(name, services)
+        # an unknown domain is a row of its own; the addresses are one
+        key = (service, category, domain if category == UNKNOWN else "")
+        g = groups.setdefault(key, {"shared": "", "domains": collections.Counter(), "names": {}, "hours": set(), "first": e["first"],
+                                    "last": e["last"], "alone": collections.Counter(), "among": collections.Counter(),
+                                    **dict.fromkeys(("connections", "lookup", "up", "down"), 0)})
+        for k in ("connections", "lookup", "up", "down"):
+            g[k] += e[k]
+        g["shared"] = g["shared"] or shared
+        g["domains"][domain] += e["up"] + e["down"]
+        g["names"][name] = e["up"] + e["down"]
+        g["hours"] |= e["hours"]
+        g["first"], g["last"] = min(g["first"], e["first"]), max(g["last"], e["last"])
+        g["alone"] += alone[name]
+        g["among"] += among[name]
+
+    def most(counts):
+        return " ".join(sorted(counts, key=lambda k: (-counts[k], k)))
+
+    rows = []
+    for (service, category, _), g in sorted(groups.items(), key=lambda kv: (-(kv[1]["up"] + kv[1]["down"]), kv[0])):
+        days = {dt.datetime.strptime(h, "%Y-%m-%dT%H").replace(tzinfo=dt.UTC).astimezone(zone).date() for h in g["hours"]}
+        rows.append({"service": service, "category": category, "shared": g["shared"], "domains": most(g["domains"]),
+                     "connections": g["connections"], "named_by_lookup": g["lookup"], "up_bytes": g["up"], "down_bytes": g["down"],
+                     "days": len(days), "hours": len(g["hours"]), "first_utc": stamp(g["first"]), "last_utc": stamp(g["last"]),
+                     "apps": most(g["alone"]), "apps_maybe": most({a: n for a, n in g["among"].items() if a not in g["alone"]}),
+                     "destinations": most(g["names"])})
+    return rows
+
+
+def size_text(n):
+    for unit, by in (("GB", 10**9), ("MB", 10**6), ("KB", 10**3)):
+        if n >= by:
+            return f"{n / by:.1f}".removesuffix(".0") + f" {unit}"
+    return f"{n} B"
+
+
+def service_blocks(rows):
+    """The report's 「連往的服務」 as blocks of web/src/research-report.ts, for the maintainer to read through and put into
+    the report: the services, then the domains nobody has looked up yet."""
+    def names(value):
+        listed = value.split(" ")
+        # a name is what the device sent: nothing in it may end the `code` it is written in
+        text = "、".join(f"`{n.replace('`', '')[:253]}`" for n in listed[:USED_NAMES])
+        return text + (f" 等 {len(listed)} 個" if len(listed) > USED_NAMES else "")
+
+    def what(r):
+        return {LOCAL: "區域網路", ADDRESS: "只有 IP 位址、沒有名稱的連線"}.get(r["category"]) or f"{r['service']}（{CATEGORIES[r['category']]}）"
+
+    def basis(r):
+        said = [names(r["destinations"] if r["category"] == "hosting" else r["domains"])]
+        if r["category"] == "hosting":
+            said.append("很多服務共用，單看名稱無法確定是哪一個")
+        elif r["shared"]:
+            said.append("其他 App 與網站也會連到這裡")
+        if r["named_by_lookup"] * 2 > r["connections"]:
+            said.append("多數連線的名稱只從 DNS 查詢推得，比較不確定")
+        if r["apps"]:
+            said.append(f"App 隱私權報告對上 {names(r['apps'])}")
+        elif r["apps_maybe"]:
+            said.append(f"App 隱私權報告裡可能是 {names(r['apps_maybe'])} 其中一個或幾個")
+        return "。".join(said)
+
+    def cells(r):
+        return [size_text(r["down_bytes"]), size_text(r["up_bytes"]), f"{r['connections']:,} 次，{r['days']} 天裡的 {r['hours']} 個小時"]
+
+    known = [r for r in rows if r["category"] != UNKNOWN]
+    unknown = [r for r in rows if r["category"] == UNKNOWN]
+    blocks = [{"h": "連往的服務", "id": "services"},
+              {"p": "下表依流量由多到少，列出這台裝置連往的服務。服務是從網域判斷的，連到某個服務不代表裝了它的 App，也可能是用瀏覽器打開網站，或其他 App 內建了它的功能。"}]
+    if known:
+        blocks.append({"table": {"head": ["服務", "下載", "上傳", "連線", "判斷的依據"], "rows": [[what(r), *cells(r), basis(r)] for r in known]}})
+    if unknown:
+        blocks.append({"p": f"另外有 {len(unknown):,} 個網域還沒有查證屬於哪個服務，照原樣列出："})
+        listed, rest = unknown[:USED_UNKNOWN], unknown[USED_UNKNOWN:]
+        body = [[basis(r), *cells(r)] for r in listed]
+        if rest:
+            body.append([f"其餘 {len(rest):,} 個網域", *(size_text(sum(r[k] for r in rest)) for k in ("down_bytes", "up_bytes")),
+                         f"{sum(r['connections'] for r in rest):,} 次"])
+        blocks.append({"table": {"head": ["網域", "下載", "上傳", "連線"], "rows": body}})
+    return blocks
+
+
+def write_services(folder, report, zone, out):
+    captures = captures_in(folder)
+    table = destinations(captures)
+    if not table:
+        raise SystemExit(f"research: {folder} has no connections: open the inspection into it first")
+    seen = app_connections(captures, read_app_report(report)[0]) if report else []
+    rows = service_rows(table, load_services(), seen, zone)
+    with (out / f"{USED}.csv").open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=USED_FIELDS)
+        w.writeheader()
+        w.writerows(rows)
+    (out / f"{USED}.json").write_text(json.dumps(service_blocks(rows), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    count, size = collections.Counter(), collections.Counter()
+    for r in rows:
+        kind = r["category"] if r["category"] in (LOCAL, ADDRESS, UNKNOWN) else "hosting" if r["category"] == "hosting" else "known"
+        count[kind] += 1
+        size[kind] += r["up_bytes"] + r["down_bytes"]
+    total = sum(size.values()) or 1
+    print(f"services {count['known']}, {size['known'] / total:.0%} of the traffic; shared hosts {size['hosting'] / total:.0%}; "
+          f"domains not in services.csv {count[UNKNOWN]}, {size[UNKNOWN] / total:.0%}; addresses without a name {size[ADDRESS] / total:.0%}",
+          file=sys.stderr)
+    return rows
+
+
 def report_problems(report):
     """What keeps a research report from being drawn, as web/src/research-report.ts reads it: none for one that is."""
     problems = []
@@ -1160,6 +1328,14 @@ def hours(value):
     return n
 
 
+def zone(value):
+    """--tz: a time zone by its name in the IANA database."""
+    try:
+        return zoneinfo.ZoneInfo(value)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
+        raise argparse.ArgumentTypeError("a time zone, as Asia/Taipei") from None
+
+
 def day(value):
     """--ended: the day the inspection ended, as the portal shows it."""
     try:
@@ -1212,6 +1388,11 @@ def main():
     ap.add_argument("--dir", required=True, type=Path)
     ap.add_argument("--report", required=True, type=Path)
     ap.add_argument("--out", type=Path)
+    sv = sub.add_parser("services")
+    sv.add_argument("--dir", required=True, type=Path)
+    sv.add_argument("--report", type=Path)
+    sv.add_argument("--tz", type=zone, default="Asia/Taipei")
+    sv.add_argument("--out", type=Path)
     bo = bl.add_parser("open")
     bo.add_argument("--key", required=True)
     bo.add_argument("--in", dest="source", required=True, type=Path)
@@ -1267,14 +1448,17 @@ def main():
                 write_ioc(args.dir, args.lists, args.ended, f)
         else:
             write_ioc(args.dir, args.lists, args.ended, sys.stdout)
-    elif args.cmd == "apps":
+    elif args.cmd in ("apps", "services"):
         # as `findings`: into the folder `done` will delete, or one named, never a mark on a folder that has none
         if args.out is None and not (args.dir / OPENED_MARK).is_file():
             raise SystemExit(f"research: {args.dir} has no {OPENED_MARK}: name a folder with --out, outside any repository")
         out = args.out or args.dir
-        outside_repo(out, "which app reached what")
+        outside_repo(out, "what the device reached")
         out.mkdir(parents=True, exist_ok=True, mode=0o700)
-        write_apps(args.dir, args.report, out)
+        if args.cmd == "apps":
+            write_apps(args.dir, args.report, out)
+        else:
+            write_services(args.dir, args.report, args.tz, out)
     elif args.cmd == "table":
         print(f"destinations {len(write_table(args.dir))}", file=sys.stderr)
     elif args.cmd == "findings":
