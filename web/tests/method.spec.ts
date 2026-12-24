@@ -18,7 +18,7 @@ test("how inspection works: where the data goes, who can read it, what is checke
     "要檢測的裝置", "Vessel 節點", "分析主機（東京）", "研究判讀", "入口網站", "使用者的瀏覽器",
   ]);
   // who reads a research inspection is said outright, whatever the step is called
-  await expect(path).toContainText("維護者用私鑰解開封包");
+  await expect(path).toContainText("以私鑰解開封包後人工判讀");
   await expect(path).toContainText("經 Anthropic 的 API");
   await expect(path).toContainText("打開報告的鑰匙只在使用者手上");
   await expect(page.locator("#steps ol li")).toHaveCount(4);
