@@ -177,6 +177,9 @@ TRAFFIC_KINDS = {"video": "video", "music": "video", "social": "social", "messag
 ADS = "ads"
 TRAFFIC_HOURS = 24  # a report says it once the inspection spans this long: sooner, it would say what was just used
 COMPANIES = 5  # the ad and tracking companies a report names, those sent the most; the others are one sum
+# and the companies named for their own services too, each built into so many apps and systems that it says nothing of
+# which was used. No other service that is not an ad, statistics or fraud one has a company in services.csv
+PLATFORMS = {"Apple", "Google", "Meta", "Microsoft"}
 # A connection longer than a capture has its name in the first one only, a film or a call most of all (a third of one
 # phone's traffic). Its kind is kept for the captures after, the connection hashed with the inspection's key.
 FLOW_SECONDS = 3600  # and forgotten once not seen for this long
@@ -241,13 +244,18 @@ def load_lists():
 
 def load_services():
     """Domain to (kind of traffic, company), from services.csv: the kind None where it is left as the rest, and the
-    company only where many apps and sites have it built in. Empty without the file, and then nothing is counted by it."""
+    company only where many apps and sites have it built in. Empty without the file, and then nothing is counted by it.
+    The table is for information alone: one that cannot be read (half copied, say) must not stop the lists' comparison."""
     path = next((p for p in SERVICES_FILES if p.exists()), None)
     if path is None:
         return {}
-    with open(path, encoding="utf-8", newline="") as f:
-        return {row["domain"]: (ADS if row["category"] in ("ads", "analytics") or row["category"] == "security" and row["company"]
-                                else TRAFFIC_KINDS.get(row["category"]), row["company"]) for row in csv.DictReader(f)}
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            return {row["domain"]: (ADS if row["category"] in ("ads", "analytics") or row["category"] == "security" and row["company"]
+                                    else TRAFFIC_KINDS.get(row["category"]), row["company"] or "") for row in csv.DictReader(f)}
+    except (OSError, ValueError, KeyError, csv.Error) as e:
+        print(f"{path.name}: not read, no traffic is divided: {type(e).__name__}", file=sys.stderr)
+        return {}
 
 
 def load_doh():
@@ -1235,12 +1243,15 @@ def report(node, address):
 
 def traffic_split(state):
     """How a device's traffic divides: {"kinds": {kind: share of all}, "companies": [{"name", "up"}], "others": bytes sent
-    to the ad companies not named}. Shares to a hundredth: finer, two reports in a row would tell what was used between."""
+    to the ad companies not named}. Shares to a hundredth and bytes to two figures: finer, two reports in a row would tell
+    what was used between them."""
+    def about(n):
+        return int(float(f"{n:.1e}"))
     total = sum(up + down for up, down in state["hours"].values())
     ranked = sorted(((name, up) for name, up in state["companies"].items() if name and up), key=lambda c: (-c[1], c[0]))
     return {"kinds": {kind: round(min(size / total, 1), 2) for kind, size in sorted(state["kinds"].items())} if total else {},
-            "companies": [{"name": name, "up": up} for name, up in ranked[:COMPANIES]],
-            "others": sum(state["companies"].values()) - sum(up for _, up in ranked[:COMPANIES])}
+            "companies": [{"name": name, "up": about(up)} for name, up in ranked[:COMPANIES]],
+            "others": about(sum(state["companies"].values()) - sum(up for _, up in ranked[:COMPANIES]))}
 
 
 def summary(node, address):
@@ -1562,6 +1573,8 @@ def status():
             # captures of the last day that could not be analysed and were deleted
             "given_up": len(given_up()),
             "connected": connected.read_text().split() if connected.exists() else [],
+            # the services the traffic is divided by, 0 where the table is missing or broken
+            "services": len(load_services()),
             "lists_at": lists_at(), "research": research_ready()}
 
 

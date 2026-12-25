@@ -458,6 +458,31 @@ class Checks(Base):
             for row in csv.DictReader(f):
                 if row["company"]:
                     self.assertEqual(row["shared"], "yes", row["domain"])
+                    # a name in a report is a company's many apps have built in, never a service someone chose to use
+                    self.assertTrue(row["category"] in ("ads", "analytics", "security") or row["company"] in analyze.PLATFORMS, row["domain"])
+
+    def test_the_bytes_of_a_company_are_about(self):
+        self.split("t.appsflyer.com")
+        path = analyze.state_path("n1", "10.8.1.3")
+        state = json.loads(path.read_text())
+        state["companies"] = {"AppsFlyer": 1_777_123, "": 58_993}
+        path.write_text(json.dumps(state))
+        got = analyze.report("n1", "10.8.1.3")["traffic"]
+        self.assertEqual((got["companies"], got["others"]), ([{"name": "AppsFlyer", "up": 1_800_000}], 59_000))
+
+    def test_a_broken_table_of_services_does_not_stop_the_lists(self):
+        broken = analyze.HOME / "services.csv"
+        for text in (b"domain,service\nline.me,LINE\n", b"domain,category,company\n\xff\xfe", b""):
+            broken.write_bytes(text)
+            with self.subTest(text=text), mock.patch.object(analyze, "SERVICES_FILES", (broken,)), redirect_stderr(io.StringIO()) as said:
+                lists = analyze.load_lists()
+                self.assertEqual(lists[analyze.SERVICES], {})
+                self.assertEqual(analyze.status()["services"], 0)
+                self.assertNotIn("line.me", said.getvalue())
+                analyze.clear("n1", "10.8.1.3")
+                analyze.merge("n1", {}, logs(dns=[dns("tracker.example")]), lists)
+                self.assertEqual([f["name"] for f in analyze.report("n1", "10.8.1.3")["findings"]], ["tracker.example"])
+        self.assertGreater(analyze.status()["services"], 400)
 
     def test_a_connection_longer_than_a_capture_keeps_its_kind_and_not_where_it_went(self):
         self.split("r1.googlevideo.com")

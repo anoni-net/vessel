@@ -48,10 +48,10 @@ tiktok.com,TikTok,social,,,site,https://www.tiktok.com/,2026-12-24
 tiktokcdn.com,TikTok,social,,,third-party,https://www.netify.ai/resources/domains/tiktokcdn.com,2026-12-24
 tiktokv.com,TikTok,social,,,third-party,https://www.netify.ai/resources/domains/tiktokv.com,2026-12-24
 tumblr.com,Tumblr,social,,,site,https://www.tumblr.com/,2026-12-25
-t.co,X（Twitter）,social,yes,X,third-party,https://www.netify.ai/resources/domains/t.co,2026-12-25
-twimg.com,X（Twitter）,social,yes,X,page,https://x.com/,2026-12-24
-twitter.com,X（Twitter）,social,yes,X,page,https://x.com/,2026-12-24
-x.com,X（Twitter）,social,yes,X,site,https://x.com/,2026-12-24
+t.co,X（Twitter）,social,yes,,third-party,https://www.netify.ai/resources/domains/t.co,2026-12-25
+twimg.com,X（Twitter）,social,yes,,page,https://x.com/,2026-12-24
+twitter.com,X（Twitter）,social,yes,,page,https://x.com/,2026-12-24
+x.com,X（Twitter）,social,yes,,site,https://x.com/,2026-12-24
 xhscdn.com,小紅書,social,,,page,https://www.xiaohongshu.com/,2026-12-24
 xiaohongshu.com,小紅書,social,,,site,https://www.xiaohongshu.com/,2026-12-24
 bahamut.com.tw,巴哈姆特,social,,,page,https://www.gamer.com.tw/,2026-12-24
@@ -316,11 +316,11 @@ googleusercontent.com,Google 的圖片與檔案,web,yes,Google,page,https://www.
 googleapis.com,Google 的服務與 API,web,yes,Google,page,https://developers.google.com/fonts/docs/getting_started,2026-12-24
 gravatar.com,Gravatar 頭像,web,yes,,third-party,https://www.netify.ai/resources/domains/gravatar.com,2026-12-25
 naver.com,NAVER,web,,,site,https://www.naver.com/,2026-12-25
-yahoo.com,Yahoo,web,yes,Yahoo,site,https://tw.yahoo.com/,2026-12-24
-yimg.com,Yahoo,web,yes,Yahoo,page,https://tw.yahoo.com/,2026-12-24
-yahoo.co.jp,Yahoo! JAPAN,web,yes,Yahoo! JAPAN,site,https://www.yahoo.co.jp/,2026-12-25
-yahooapis.jp,Yahoo! JAPAN,web,yes,Yahoo! JAPAN,page,https://developer.yahoo.co.jp/webapi/map/openlocalplatform/v1/geocoder.html,2026-12-25
-yimg.jp,Yahoo! JAPAN,web,yes,Yahoo! JAPAN,page,https://www.yahoo.co.jp/,2026-12-25
+yahoo.com,Yahoo,web,yes,,site,https://tw.yahoo.com/,2026-12-24
+yimg.com,Yahoo,web,yes,,page,https://tw.yahoo.com/,2026-12-24
+yahoo.co.jp,Yahoo! JAPAN,web,yes,,site,https://www.yahoo.co.jp/,2026-12-25
+yahooapis.jp,Yahoo! JAPAN,web,yes,,page,https://developer.yahoo.co.jp/webapi/map/openlocalplatform/v1/geocoder.html,2026-12-25
+yimg.jp,Yahoo! JAPAN,web,yes,,page,https://www.yahoo.co.jp/,2026-12-25
 wikimedia.org,維基百科,web,,,page,https://www.wikipedia.org/,2026-12-24
 wikipedia.org,維基百科,web,,,site,https://www.wikipedia.org/,2026-12-24
 1password.com,1Password,security,,,site,https://1password.com/,2026-12-25
