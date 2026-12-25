@@ -43,13 +43,13 @@ INSPECT_CONFIRM_HOST = "vessel-confirm.anoni.net"
 INSPECT_CONFIRM_HOST_BEFORE = "confirm.vessel.anoni.net"
 # The consent for an inspection a group's leader asked for: it also says what the leaders see (toomore/anoni-net-ws#483).
 # A change to what the leaders see changes this, the group consent page (pages/inspect.tsx) and the privacy policy.
-GROUP_INSPECT_CONSENT_VERSION = "2026-11-10g"
+GROUP_INSPECT_CONSENT_VERSION = "2026-12-25g"
 GROUP_INSPECT_REQUEST_DAYS = 7  # a leader's request waits this long for the member, and a no stays on the page as long
 # A research inspection (toomore/anoni-net-ws#535, #559): the person turns it on from the device page, and the analysis
 # host keeps that device's packets and Zeek's logs sealed to the maintainers' keys for a closer reading. Its own consent:
 # a change to what is kept or who reads it changes this, the research consent page (pages/inspect.tsx) and the privacy
 # policy. Offered only while `settings research_open` is true and `research_slots` has places left.
-RESEARCH_CONSENT_VERSION = "2026-12-19r"
+RESEARCH_CONSENT_VERSION = "2026-12-25r"
 RESEARCH_REPORT_DAYS = 30     # its report is kept this long after the end, and the analysis host keeps the data as long;
                               # one ended early keeps its report INSPECT_REPORT_DAYS, its data deleted at once
 RESEARCH_AT_ONCE = 10         # research inspections waiting for the device or running at once. The analysis host keeps

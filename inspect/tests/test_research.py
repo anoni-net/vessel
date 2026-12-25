@@ -70,8 +70,9 @@ class ResearchCase(Base):
         return out
 
     def plain_files(self):
-        """Every file under HOME that holds a name of the device's in the clear."""
-        return [p for p in analyze.HOME.rglob("*") if p.is_file() and SECRET.encode() in p.read_bytes()]
+        """Every file under HOME that holds a name of the device's in the clear, but the inspection's own state: it lists
+        the sites for the ordinary report, and goes when the inspection ends."""
+        return [p for p in analyze.HOME.rglob("*") if p.is_file() and SECRET.encode() in p.read_bytes() and p.parent.parent.name != "state"]
 
 
 class Research(ResearchCase):
@@ -1122,12 +1123,16 @@ class Services(Opened):
             rows = list(csv.DictReader(f))
         self.assertEqual(tuple(rows[0]), research.SERVICES_FIELDS)
         self.assertEqual(len({r["domain"] for r in rows}), len(rows))
-        categories = {}
+        categories, names = {}, {}
         for r in rows:
             with self.subTest(domain=r["domain"]):
                 self.assertEqual(research.host_name(r["domain"]), r["domain"])
                 self.assertIn(".", r["domain"])
                 self.assertTrue(r["service"] and r["service"] == r["service"].strip())
+                # a report in English has a name without Chinese in it, and one in simplified Chinese its own
+                if any("\u3000" <= c <= "\u9fff" or "\uff00" <= c for c in r["service"]):
+                    self.assertTrue(r["service_en"].isascii() and r["service_en"])
+                self.assertEqual(names.setdefault(r["service"], (r["service_en"], r["service_cn"])), (r["service_en"], r["service_cn"]))
                 self.assertIn(r["category"], research.CATEGORIES)
                 self.assertIn(r["shared"], ("", "yes"))
                 self.assertIn(r["basis"], ("site", "page", "certificate", "registry", "third-party"))

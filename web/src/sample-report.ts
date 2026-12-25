@@ -2,8 +2,9 @@ import type { Report, Span } from "./pages/inspect.tsx";
 
 // Two made-up reports for the sample page (/sample-report/), in the shape the analysis host writes: what someone who
 // has not inspected a device yet can look through, and what anyone can be shown. Nothing in them comes from a person's
-// report. The one real name, magsrv.com, is ExoClick's ad network, which the site notes describe from public sources;
-// the rest are .example names, which cannot be anyone's.
+// report. Of the listed sites the one real name, magsrv.com, is ExoClick's ad network, which the site notes describe from
+// public sources; the services reached are ones nearly everyone uses, with made-up amounts; the rest are .example names,
+// which cannot be anyone's.
 
 // The week of 1 to 7 November 2026 on Taiwan's clock, the hours stored in UTC as the analysis host stores them
 const START = Date.UTC(2026, 9, 31, 16);
@@ -46,6 +47,11 @@ const LISTS_AT = secondsOf(6, 21);
 const CHECKS = (counts: Record<string, number>) =>
   ["spyware", "stalkerware", "malware", "cti", "bypass_dns"].map((id) => ({ id, count: counts[id] ?? 0 }));
 
+// About what the sample week adds up to, for the services' amounts to be shares of it
+const TOTAL = 3.4e9;
+const reached = <T extends object>(name: string, share: number, count: number, hours: number, more: T) =>
+  ({ name, count, up: Math.round(TOTAL * share * 0.06), down: Math.round(TOTAL * share * 0.94), hours, first: secondsOf(0, 7, 12), last: secondsOf(6, 22, 40), ...more });
+
 // What both reports have beside the checks: a few unencrypted pages, a casting app looking for the TV, and one app
 // that checks in every half hour
 const OBSERVED = {
@@ -53,10 +59,25 @@ const OBSERVED = {
   odd_ports: 0, local: 3, tcp: { total: 2380, failed: 71 },
   random_nx: 0, carry: 2, dyndns: 0, hoster: 0,
   traffic: {
-    kinds: { video: 0.46, social: 0.24, system: 0.13, web: 0.06, ads: 0.04, shopping: 0.02 },
+    kinds: { video: 0.42, social: 0.19, system: 0.13, messaging: 0.06, music: 0.05, ads: 0.04, web: 0.03, shopping: 0.02, hosting: 0.02 },
     // companies whose code many apps have built in; the amounts are made up
     companies: [{ name: "Google", up: 5.2e6 }, { name: "Meta", up: 3.1e6 }, { name: "AppsFlyer", up: 1.4e6 }, { name: "Sentry", up: 6.2e5 }, { name: "Criteo", up: 3.8e5 }],
     others: 1.9e6,
+    services: [
+      reached("YouTube", 0.42, 860, 38, { kind: "video", domains: ["googlevideo.com", "ytimg.com"] }),
+      reached("Instagram", 0.19, 640, 45, { kind: "social", domains: ["cdninstagram.com", "instagram.com"] }),
+      reached("Apple", 0.13, 1720, 118, { kind: "system", domains: ["apple.com", "cdn-apple.com"] }),
+      reached("LINE", 0.06, 930, 96, { kind: "messaging", domains: ["line-scdn.net", "line-apps.com"] }),
+      reached("Spotify", 0.05, 210, 19, { kind: "music", domains: ["scdn.co", "spotify.com"] }),
+      reached("Google", 0.03, 1180, 104, { kind: "web", domains: ["google.com", "gstatic.com"] }),
+      reached("蝦皮購物", 0.02, 150, 9, { kind: "shopping", domains: ["susercontent.com", "shopee.tw"], en: "Shopee", cn: "虾皮购物" }),
+      reached("Amazon 的內容傳遞（CloudFront）", 0.02, 130, 41, { kind: "hosting", domains: ["cloudfront.net"], en: "Amazon content delivery (CloudFront)", cn: "Amazon 的内容传递（CloudFront）" }),
+      reached("AppsFlyer", 0.004, 96, 52, { kind: "ads", domains: ["appsflyersdk.com"] }),
+      reached("Sentry", 0.002, 74, 40, { kind: "ads", domains: ["sentry.io"] }),
+      reached("維基百科", 0.001, 12, 3, { kind: "web", domains: ["wikipedia.org"], en: "Wikipedia", cn: "维基百科" }),
+    ],
+    sites: [reached("recipes.example", 0.008, 44, 5, {}), reached("shop-images.example", 0.004, 38, 4, {})],
+    unnamed: { count: 210, up: 1.2e6, down: 6.4e6 },
   },
 };
 
