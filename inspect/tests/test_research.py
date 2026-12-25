@@ -1130,7 +1130,7 @@ class Services(Opened):
                 self.assertTrue(r["service"] and r["service"] == r["service"].strip())
                 self.assertIn(r["category"], research.CATEGORIES)
                 self.assertIn(r["shared"], ("", "yes"))
-                self.assertIn(r["basis"], ("site", "page", "certificate", "third-party"))
+                self.assertIn(r["basis"], ("site", "page", "certificate", "registry", "third-party"))
                 self.assertTrue(r["source"].startswith("https://"))
                 dt.date.fromisoformat(r["checked"])
                 # one name, one category: a service is one row of the report
