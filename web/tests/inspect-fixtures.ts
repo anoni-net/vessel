@@ -216,6 +216,16 @@ export const TIMERS_QUIET_REPORT = { ...CAUTION_QUIET_REPORT, timers: { count: 0
 /** The same week with three destinations, about every 15 minutes. */
 export const TIMERS_REPORT = { ...CAUTION_QUIET_REPORT, timers: { count: 3, minutes: 15 } };
 
+/** The week from analyze.py since it also divides the traffic (2026-12-25): what no kind has is the rest, 21%. */
+export const SPLIT_REPORT = {
+  ...TIMERS_QUIET_REPORT,
+  traffic: {
+    kinds: { ads: 0, social: 0.5, system: 0.09, video: 0.2 },
+    companies: [{ name: "Sift", up: 1_800_000 }, { name: "Google", up: 350_000 }],
+    others: 59_000,
+  },
+};
+
 /** Stalkerware that an ad network's list has too. */
 export const THREAT_ADS_REPORT = {
   ...THREAT_REPORT,

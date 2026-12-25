@@ -36,7 +36,7 @@ VERIFY_MINUTES = 10
 INSPECT_DAYS = 7              # how long a device inspection runs
 INSPECT_REPORT_DAYS = 7       # how long its report is kept after the end
 INSPECT_CONFIRM_MINUTES = 30  # to open the confirmation link on the device
-INSPECT_CONSENT_VERSION = "2026-11-14g"
+INSPECT_CONSENT_VERSION = "2026-12-25"
 # one level below anoni.net, which Cloudflare's certificate covers: the authority that signs the page's certificate comes
 # through there (app/acme.py). The other is its name before 2027, used until a node has a certificate for this one
 INSPECT_CONFIRM_HOST = "vessel-confirm.anoni.net"

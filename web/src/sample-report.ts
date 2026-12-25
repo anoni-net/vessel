@@ -52,6 +52,12 @@ const OBSERVED = {
   plain: 4, old_tls: 0, ads_traffic_share: 0.06,
   odd_ports: 0, local: 3, tcp: { total: 2380, failed: 71 },
   random_nx: 0, carry: 2, dyndns: 0, hoster: 0,
+  traffic: {
+    kinds: { video: 0.46, social: 0.24, system: 0.13, web: 0.06, ads: 0.04, shopping: 0.02 },
+    // companies whose code many apps have built in; the amounts are made up
+    companies: [{ name: "Google", up: 5.2e6 }, { name: "Meta", up: 3.1e6 }, { name: "AppsFlyer", up: 1.4e6 }, { name: "Sentry", up: 6.2e5 }, { name: "Criteo", up: 3.8e5 }],
+    others: 1.9e6,
+  },
 };
 
 /**

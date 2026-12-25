@@ -14,6 +14,13 @@ export function formatBytes(locale: Locale, bytes: number): string {
   return `${num(gb, gb < 9.95 ? 1 : 0)} GB`;
 }
 
+/** An amount that is small and still worth telling apart, as what a tracker is sent: 350 KB, 1.8 MB, then as formatBytes. */
+export function formatSmallBytes(locale: Locale, bytes: number): string {
+  if (bytes >= 9.95e6 || bytes <= 0) return formatBytes(locale, bytes);
+  const num = (n: number, digits: number) => new Intl.NumberFormat(HTML_LANG[locale], { maximumFractionDigits: digits }).format(n);
+  return bytes < 999.5e3 ? `${num(Math.max(bytes / 1e3, 1), 0)} KB` : `${num(bytes / 1e6, 1)} MB`;
+}
+
 /** A count with the locale's thousands separator: 1,234 次 */
 export function formatCount(locale: Locale, n: number): string {
   return new Intl.NumberFormat(HTML_LANG[locale]).format(n);

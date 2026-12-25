@@ -12,7 +12,8 @@
   analyze.py research stop|delete --id ID
   analyze.py research list
 
-What is kept for a device: traffic per hour, DNS totals, and the list entries it hit (names, and the server addresses
+What is kept for a device: traffic per hour and how much of it went to each of a few broad kinds of service, and to which
+ad and tracking companies, DNS totals, and the list entries it hit (names, and the server addresses
 a list knows) with the hours they came up in, and how often and in which hours its lookups went around Vessel.
 The sites it visited are not kept, nor the names that did not exist: a report that lists them would be a tool for
 whoever holds someone else's phone (#461). To find connections that come back at a steady interval, the times a
@@ -160,6 +161,26 @@ TIMER_MIN_STARTS = 8    # starts it takes to tell an interval
 TIMER_GAPS = (60, 6 * 3600)  # the interval, in seconds, that counts as steady: once a minute to once in six hours
 TIMER_NEAR = 0.15       # a gap within this share of the median one is on time
 TIMER_ON_TIME = 0.7     # and this share of the gaps on time makes it steady: a phone asleep for an hour breaks a few
+# How a device's traffic divides, by the service each connection's name belongs to (services.csv, which
+# tools/research/research.py shares): a few broad kinds, and never a service, for whoever holds someone else's phone to
+# learn as little as they can from a report (#461). What is in no kind here is left as the rest and is not kept: money,
+# government, telecom, VPNs and password managers, shared hosting, and every name services.csv does not have.
+SERVICES = "services"
+SERVICES_FILES = (Path(__file__).resolve().with_name("services.csv"),  # next to this file on the analysis host
+                  Path(__file__).resolve().parent.parent / "tools" / "research" / "services.csv")
+TRAFFIC_KINDS = {"video": "video", "music": "video", "social": "social", "messaging": "social", "game": "game",
+                 "shopping": "shopping", "food": "shopping", "travel": "shopping", "web": "web", "news": "web", "ai": "web",
+                 "work": "web", "learning": "web", "system": "system"}
+# and ads, usage statistics and tracking: a name on the ad list, whatever its service, and the companies apps have built
+# in to measure, report crashes or tell fraud (security with a company). Many of those are on no ad list, and what
+# still gets through on a device that has ads and trackers blocked
+ADS = "ads"
+TRAFFIC_HOURS = 24  # a report says it once the inspection spans this long: sooner, it would say what was just used
+COMPANIES = 5  # the ad and tracking companies a report names, those sent the most; the others are one sum
+# A connection longer than a capture has its name in the first one only, a film or a call most of all (a third of one
+# phone's traffic). Its kind is kept for the captures after, the connection hashed with the inspection's key.
+FLOW_SECONDS = 3600  # and forgotten once not seen for this long
+FLOW_MAX = 5000  # connections kept for a device; past this, new ones are not
 THREAT = {"spyware", "stalkerware"}
 FLAGGED = ("spyware", "stalkerware", "malware", "cti")
 SUMMARY_INFO = b"vessel-inspection-summary"  # the HKDF info a leader's summary is sealed with
@@ -214,7 +235,19 @@ def load_lists():
     for kind in CAUTION_SOURCES:
         path = HOME / "lists" / f"{kind}.txt"
         lists[CAUTION][kind] = ({name for parts in words(path) if (name := clean(parts[0]))} - excluded) if path.exists() else set()
+    lists[SERVICES] = load_services()
     return lists
+
+
+def load_services():
+    """Domain to (kind of traffic, company), from services.csv: the kind None where it is left as the rest, and the
+    company only where many apps and sites have it built in. Empty without the file, and then nothing is counted by it."""
+    path = next((p for p in SERVICES_FILES if p.exists()), None)
+    if path is None:
+        return {}
+    with open(path, encoding="utf-8", newline="") as f:
+        return {row["domain"]: (ADS if row["category"] in ("ads", "analytics") or row["category"] == "security" and row["company"]
+                                else TRAFFIC_KINDS.get(row["category"]), row["company"]) for row in csv.DictReader(f)}
 
 
 def load_doh():
@@ -295,6 +328,15 @@ def lists_of(name, lists):
     can tell an ad network that is also on a malware list from a site only a malware list knows (toomore/anoni-net-ws#480).
     Nothing about the device is learnt from it."""
     return {kind for kind in (SPYWARE, *SOURCES) if listed(name, lists.get(kind, ()))}
+
+
+def traffic_kind(name, lists):
+    """(kind of traffic, company) a name counts for: by the longest domain of services.csv it is under, and as ads where
+    the ad list has it. The company is only given for ads: elsewhere it would say which service was used."""
+    name = name.lower()
+    labels = name.rstrip(".").split(".")
+    kind, company = next((lists[SERVICES][d] for i in range(len(labels)) if (d := ".".join(labels[i:])) in lists[SERVICES]), (None, ""))
+    return (ADS, company) if kind == ADS or listed(name, lists["ads"]) else (kind, "")
 
 
 def system_name(name):
@@ -640,6 +682,9 @@ def state_path(node, address):
 def new_state(node, address):
     return {"node": node, "address": address, "hours": {}, "marks": {}, "dns": {"total": 0, "nx": 0, "ads": 0},
             "hits": {}, "bypass": 0, "bypass_hours": [], "bypass_last": None, "bypass_filled": True, "plain": 0, "old_tls": 0, "ads_bytes": 0,
+            # bytes by kind of traffic, and sent to each ad company ("" for one without a name); the running connections'
+            # kinds by hash: {hash: [kind, company, last seen]}
+            "kinds": {}, "companies": {}, "flows": {},
             "odd_ports": 0, "local": 0, "tcp": [0, 0],
             "random_nx": 0, "carry": 0, "dyndns": 0, "hoster": 0,
             # the key the destinations are hashed with, and their last connection times
@@ -660,6 +705,10 @@ def load_state(node, address):
     state.setdefault("plain", None)
     state.setdefault("old_tls", None)
     state.setdefault("ads_bytes", None)
+    # nor was the traffic divided by kind: an inspection agreed to before that has none of it
+    state.setdefault("kinds", None)
+    state.setdefault("companies", None)
+    state.setdefault("flows", None)
     state.setdefault("odd_ports", None)
     state.setdefault("local", None)
     state.setdefault("tcp", None)
@@ -888,10 +937,11 @@ def merge(node, totals, logs, lists):
         state = get(address)
         if state["old_tls"] is not None:
             state["old_tls"] += len(connections)
-    # The traffic of connections to ad and tracking services, from the IP headers' lengths as the hours' traffic is
-    # (flow_bytes; Zeek's *_ip_bytes leave out the packets cut to their start). A connection is named by its SNI or HTTP Host, or else by the
-    # lookup in the same capture that answered with its address: a name looked up earlier and cached is not known, so
-    # the share is if anything low. Only the bytes are kept.
+    # The traffic of connections to ad and tracking services and by kind of service, from the IP headers' lengths as the
+    # hours' traffic is (flow_bytes; Zeek's *_ip_bytes leave out the packets cut to their start). A connection is named
+    # by its SNI or HTTP Host, or else by the lookup in the same capture that answered with its address; one that began
+    # in an earlier capture has the kind it had there. A name looked up earlier and cached is not known, so the shares
+    # are if anything low. Only the bytes are kept.
     named_by = {}
     for log, field in (("ssl", "server_name"), ("quic", "server_name"), ("http", "host")):
         for row in logs[log]:
@@ -902,18 +952,37 @@ def merge(node, totals, logs, lists):
         if ours(row) and row.get("query"):
             for answer in row.get("answers") or ():
                 answered[(row["id.orig_h"], answer)] = row["query"].lower()
-    ads_bytes = collections.Counter()
     flows, counted = logs.get("flows") or {}, set()
-    for row in logs["conn"]:
+    for row in sorted(logs["conn"], key=lambda r: r.get("ts") or 0):
         if not ours(row):
             continue
-        name = named_by.get(row.get("uid")) or answered.get((row["id.orig_h"], row.get("id.resp_h")))
-        if name and listed(name, lists["ads"]):
-            ads_bytes[row["id.orig_h"]] += sum(connection_bytes(row, flows, counted).values())
-    for address, size in ads_bytes.items():
-        state = get(address)
-        if state["ads_bytes"] is not None:
+        device = row["id.orig_h"]
+        state = get(device)
+        name = named_by.get(row.get("uid")) or answered.get((device, row.get("id.resp_h")))
+        kind, company = traffic_kind(name, lists) if name else (None, "")
+        if state["flows"] is not None and lists[SERVICES] and (flow := row_flow(row)):
+            tag = hmac.new(bytes.fromhex(state["key"]), repr(flow).encode(), hashlib.sha256).hexdigest()[:32]
+            if name and (tag in state["flows"] or len(state["flows"]) < FLOW_MAX):
+                state["flows"][tag] = [kind, company, int(row["ts"])]
+            elif not name and tag in state["flows"]:
+                kind, company, _ = state["flows"][tag]
+                state["flows"][tag][2] = int(row["ts"])
+        # before the kind is looked at: a flow's bytes go to its first row, whatever that one is
+        sizes = connection_bytes(row, flows, counted)
+        if kind is None:
+            continue
+        size = sum(sizes.values())
+        # the share of the ad list alone, as reports have had it since before the kinds
+        if name and state["ads_bytes"] is not None and listed(name, lists["ads"]):
             state["ads_bytes"] += size
+        if state["kinds"] is not None and lists[SERVICES]:
+            state["kinds"][kind] = state["kinds"].get(kind, 0) + size
+            if kind == ADS:
+                state["companies"][company] = state["companies"].get(company, 0) + sizes.get(device, 0)
+    for state in states.values():
+        if state["flows"]:
+            newest = max(at for *_, at in state["flows"].values())
+            state["flows"] = {tag: f for tag, f in state["flows"].items() if f[2] > newest - FLOW_SECONDS}
     # When each destination was connected to, for the steady intervals: the destination named as for the ad traffic, or
     # by its address, then hashed with the inspection's key. Only handshakes count, and not the system's own services.
     starts = [row for row in logs["conn"] if row.get("proto") == "tcp" and (row.get("history") or "").startswith("S")]
@@ -1157,8 +1226,21 @@ def report(node, address):
         # of all the traffic in the hours above, the share that went to ad and tracking services
         **({"ads_traffic_share": min(state["ads_bytes"] / total, 1) if (total := sum(u + d for u, d in state["hours"].values())) else 0}
            if state["ads_bytes"] is not None else {}),
+        # how all of it divides by kind, the rest being what is in none; and the ad companies sent the most, with the
+        # bytes sent. None until there is a day of it
+        **({"traffic": traffic_split(state) if span >= TRAFFIC_HOURS else None} if state["kinds"] is not None else {}),
         "more": {kind: n - MAX_FINDINGS for kind, n in entries.items() if n > MAX_FINDINGS},
     }
+
+
+def traffic_split(state):
+    """How a device's traffic divides: {"kinds": {kind: share of all}, "companies": [{"name", "up"}], "others": bytes sent
+    to the ad companies not named}. Shares to a hundredth: finer, two reports in a row would tell what was used between."""
+    total = sum(up + down for up, down in state["hours"].values())
+    ranked = sorted(((name, up) for name, up in state["companies"].items() if name and up), key=lambda c: (-c[1], c[0]))
+    return {"kinds": {kind: round(min(size / total, 1), 2) for kind, size in sorted(state["kinds"].items())} if total else {},
+            "companies": [{"name": name, "up": up} for name, up in ranked[:COMPANIES]],
+            "others": sum(state["companies"].values()) - sum(up for _, up in ranked[:COMPANIES])}
 
 
 def summary(node, address):

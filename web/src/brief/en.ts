@@ -61,7 +61,7 @@ export default {
     lead: "A report says whether the connections show anything suspicious. It cannot prove whether a device was compromised.",
     lists: [
       { title: "Public threat lists", items: ["Spyware: the indicators collected by MVT", "Stalkerware: the French association Echap's list", "Malicious sites and threat intelligence: HaGeZi and DNSBunker", "In a research inspection, published reports on BADBAZAAR and MOONSHINE"] },
-      { title: "How the connections behave", items: ["Connecting to the same place at a steady interval", "Lookups made around the VPN", "Names that look made up by a program", "Uncommon ports and outdated encryption"] },
+      { title: "How the connections behave", items: ["Connecting to the same place at a steady interval", "Lookups made around the VPN", "Names that look made up by a program", "Uncommon ports and outdated encryption", "Broad kinds of traffic, and tracking companies"] },
       { title: "What needs device forensics", items: ["Apps, files and settings on the device", "What is inside encrypted connections", "Spyware not on any list yet", "Anything done while Vessel is off"] },
     ],
     foot: "A match with a list can be a false alarm. Nothing found means only that no known sign appeared during the inspection.",

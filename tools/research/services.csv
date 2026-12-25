@@ -1,437 +1,492 @@
-domain,service,category,shared,basis,source,checked
-discord.com,Discord,messaging,,site,https://discord.com/,2026-12-24
-discord.gg,Discord,messaging,,page,https://docs.discord.com/developers/resources/invite,2026-12-24
-discordapp.com,Discord,messaging,,page,https://discord.com/,2026-12-24
-discordapp.net,Discord,messaging,,page,https://docs.discord.com/developers/reference,2026-12-24
-kakao.com,Kakao,messaging,,page,https://www.kakaocorp.com/page/service/service/KakaoTalk?lang=en,2026-12-25
-kakaocdn.net,Kakao,messaging,,page,https://www.kakaocorp.com/page/service/service/KakaoTalk?lang=en,2026-12-25
-line-apps.com,LINE,messaging,,certificate,https://obs.line-apps.com/,2026-12-24
-line-scdn.net,LINE,messaging,,page,https://developers.line.biz/en/docs/liff/developing-liff-apps/,2026-12-24
-line.me,LINE,messaging,,site,https://line.me/,2026-12-24
-linecorp.com,LINE,messaging,,site,https://linecorp.com/,2026-12-24
-matrix.org,Matrix,messaging,,site,https://matrix.org/,2026-12-25
-messenger.com,Messenger,messaging,,site,https://www.messenger.com/,2026-12-24
-signal.org,Signal,messaging,,site,https://signal.org/,2026-12-24
-mobilecoinww.com,Signal 內建的付款（MobileCoin）,messaging,,page,https://github.com/signalapp/Signal-Android/blob/main/app/src/main/java/org/thoughtcrime/securesms/payments/MobileCoinMainNetConfig.java,2026-12-25
-t.me,Telegram,messaging,,page,https://core.telegram.org/api/links,2026-12-24
-telegram.org,Telegram,messaging,,site,https://telegram.org/,2026-12-24
-viber.com,Viber,messaging,,site,https://www.viber.com/,2026-12-25
-wechat.com,WeChat,messaging,,site,https://www.wechat.com/,2026-12-25
-whatsapp.com,WhatsApp,messaging,,site,https://www.whatsapp.com/,2026-12-24
-whatsapp.net,WhatsApp,messaging,,certificate,https://whatsapp.net/,2026-12-24
-bsky.app,Bluesky,social,,site,https://bsky.app/,2026-12-24
-dcard.tw,Dcard,social,,site,https://www.dcard.tw/,2026-12-24
-facebook.com,Facebook,social,yes,site,https://www.facebook.com/,2026-12-24
-facebook.net,Facebook,social,yes,third-party,https://www.netify.ai/resources/domains/facebook.net,2026-12-24
-fbcdn.net,Facebook、Instagram 等 Meta 服務的圖片與影片,social,yes,third-party,https://www.netify.ai/resources/domains/fbcdn.net,2026-12-24
-flickr.com,Flickr,social,,site,https://www.flickr.com/,2026-12-25
-staticflickr.com,Flickr,social,,page,https://www.flickr.com/explore,2026-12-25
-cdninstagram.com,Instagram,social,yes,third-party,https://www.netify.ai/resources/applications/instagram,2026-12-24
-instagram.com,Instagram,social,yes,site,https://www.instagram.com/,2026-12-24
-licdn.com,LinkedIn,social,,page,https://www.linkedin.com/,2026-12-24
-linkedin.com,LinkedIn,social,,site,https://www.linkedin.com/,2026-12-24
-medium.com,Medium,social,,site,https://medium.com/,2026-12-25
-pinimg.com,Pinterest,social,,page,https://www.pinterest.com/,2026-12-24
-pinterest.com,Pinterest,social,,site,https://www.pinterest.com/,2026-12-24
-plurk.com,Plurk,social,,site,https://www.plurk.com/,2026-12-24
-ptt.cc,PTT,social,,site,https://www.ptt.cc/,2026-12-24
-quora.com,Quora,social,,site,https://www.quora.com/,2026-12-25
-redd.it,Reddit,social,,certificate,https://redd.it/,2026-12-24
-reddit.com,Reddit,social,,site,https://www.reddit.com/,2026-12-24
-redditstatic.com,Reddit,social,,page,https://www.reddit.com/,2026-12-24
-snapchat.com,Snapchat,social,,site,https://www.snapchat.com/,2026-12-25
-substack.com,Substack,social,,site,https://substack.com/,2026-12-25
-substackcdn.com,Substack,social,,page,https://substack.com/,2026-12-25
-threads.com,Threads,social,,site,https://www.threads.com/,2026-12-24
-threads.net,Threads,social,,site,https://www.threads.net/,2026-12-24
-tiktok.com,TikTok,social,,site,https://www.tiktok.com/,2026-12-24
-tiktokcdn.com,TikTok,social,,third-party,https://www.netify.ai/resources/domains/tiktokcdn.com,2026-12-24
-tiktokv.com,TikTok,social,,third-party,https://www.netify.ai/resources/domains/tiktokv.com,2026-12-24
-tumblr.com,Tumblr,social,,site,https://www.tumblr.com/,2026-12-25
-t.co,X（Twitter）,social,yes,third-party,https://www.netify.ai/resources/domains/t.co,2026-12-25
-twimg.com,X（Twitter）,social,yes,page,https://x.com/,2026-12-24
-twitter.com,X（Twitter）,social,yes,page,https://x.com/,2026-12-24
-x.com,X（Twitter）,social,yes,site,https://x.com/,2026-12-24
-xhscdn.com,小紅書,social,,page,https://www.xiaohongshu.com/,2026-12-24
-xiaohongshu.com,小紅書,social,,site,https://www.xiaohongshu.com/,2026-12-24
-bahamut.com.tw,巴哈姆特,social,,page,https://www.gamer.com.tw/,2026-12-24
-gamer.com.tw,巴哈姆特,social,,site,https://www.gamer.com.tw/,2026-12-24
-weibo.com,微博,social,,site,https://weibo.com/,2026-12-25
-bilibili.com,Bilibili,video,,site,https://www.bilibili.com/,2026-12-24
-hdslb.com,Bilibili,video,,page,https://www.bilibili.com/,2026-12-24
-catchplay.com,CATCHPLAY+,video,,site,https://www.catchplay.com/tw/home,2026-12-25
-dailymotion.com,Dailymotion,video,yes,site,https://www.dailymotion.com/,2026-12-25
-disneyplus.com,Disney+,video,,site,https://www.disneyplus.com/,2026-12-24
-friday.tw,friDay 影音,video,,site,https://video.friday.tw/,2026-12-24
-ggpht.com,Google、YouTube 的圖片,video,yes,page,https://www.youtube.com/,2026-12-24
-hamivideo.hinet.net,Hami Video,video,,site,https://hamivideo.hinet.net/,2026-12-24
-hbomax.com,HBO Max,video,,site,https://www.hbomax.com/,2026-12-25
-max.com,HBO Max,video,,page,https://www.hbomax.com/,2026-12-25
-litv.tv,LiTV,video,,site,https://www.litv.tv/,2026-12-25
-myvideo.net.tw,MyVideo,video,,site,https://www.myvideo.net.tw/,2026-12-25
-netflix.com,Netflix,video,,site,https://www.netflix.com/,2026-12-24
-nflxext.com,Netflix,video,,page,https://www.netflix.com/,2026-12-24
-nflxso.net,Netflix,video,,page,https://www.netflix.com/,2026-12-24
-nflxvideo.net,Netflix,video,,page,https://www.netflix.com/,2026-12-24
-primevideo.com,Prime Video,video,,site,https://www.primevideo.com/,2026-12-25
-jtvnw.net,Twitch,video,,page,https://www.twitch.tv/,2026-12-24
-ttvnw.net,Twitch,video,,page,https://www.twitch.tv/,2026-12-24
-twitch.tv,Twitch,video,,site,https://www.twitch.tv/,2026-12-24
-vimeo.com,Vimeo,video,yes,site,https://vimeo.com/,2026-12-25
-vimeocdn.com,Vimeo,video,yes,page,https://vimeo.com/,2026-12-25
-googlevideo.com,YouTube,video,yes,page,https://www.youtube.com/,2026-12-24
-youtube.com,YouTube,video,yes,site,https://www.youtube.com/,2026-12-24
-ytimg.com,YouTube,video,yes,page,https://www.youtube.com/,2026-12-24
-4gtv.tv,四季線上,video,,site,https://www.4gtv.tv/,2026-12-25
-iq.com,愛奇藝國際站,video,,site,https://www.iq.com/,2026-12-24
-kkbox.com,KKBOX,music,,site,https://www.kkbox.com/tw/tc/,2026-12-24
-mymusic.net.tw,MyMusic,music,,site,https://www.mymusic.net.tw/,2026-12-25
-sndcdn.com,SoundCloud,music,,page,https://soundcloud.com/,2026-12-24
-soundcloud.com,SoundCloud,music,,site,https://soundcloud.com/,2026-12-24
-soundon.fm,SoundOn,music,,site,https://www.soundon.fm/,2026-12-25
-scdn.co,Spotify,music,,page,https://open.spotify.com/,2026-12-24
-spotify.com,Spotify,music,,site,https://open.spotify.com/,2026-12-24
-spotifycdn.com,Spotify,music,,page,https://open.spotify.com/,2026-12-24
-ximalaya.com,喜馬拉雅,music,,site,https://www.ximalaya.com/,2026-12-25
-xmcdn.com,喜馬拉雅,music,,page,https://www.ximalaya.com/,2026-12-25
-epicgames.com,Epic Games,game,,site,https://www.epicgames.com/,2026-12-25
-garena.tw,Garena,game,,site,https://www.garena.tw/,2026-12-25
-hoyoverse.com,HoYoverse,game,,site,https://www.hoyoverse.com/,2026-12-25
-minecraft.net,Minecraft,game,,site,https://www.minecraft.net/,2026-12-25
-nintendo.com,Nintendo,game,,site,https://www.nintendo.com/,2026-12-24
-playstation.com,PlayStation,game,,site,https://www.playstation.com/,2026-12-24
-riotgames.com,Riot Games,game,,site,https://www.riotgames.com/,2026-12-25
-rbxcdn.com,Roblox,game,,page,https://www.roblox.com/,2026-12-24
-roblox.com,Roblox,game,,site,https://www.roblox.com/,2026-12-24
-steamcommunity.com,Steam,game,,page,https://store.steampowered.com/,2026-12-24
-steampowered.com,Steam,game,,site,https://store.steampowered.com/,2026-12-24
-steamstatic.com,Steam,game,,page,https://store.steampowered.com/,2026-12-24
-supercell.com,Supercell,game,,site,https://supercell.com/,2026-12-25
-xbox.com,Xbox,game,,site,https://www.xbox.com/,2026-12-25
-7-11.com.tw,7-ELEVEN,shopping,,site,https://www.7-11.com.tw/,2026-12-24
-91app.com,91APP（品牌的網路商店）,shopping,yes,site,https://www.91app.com/,2026-12-25
-amazon.com,Amazon,shopping,,site,https://www.amazon.com/,2026-12-24
-media-amazon.com,Amazon,shopping,,third-party,https://www.netify.ai/resources/domains/media-amazon.com,2026-12-25
-ikea.com.tw,IKEA,shopping,,site,https://www.ikea.com.tw/,2026-12-25
-iopenmall.tw,iOPEN Mall（統一超商）,shopping,,site,https://mall.iopenmall.tw/,2026-12-25
-momoshop.com.tw,momo 購物,shopping,,site,https://www.momoshop.com.tw/,2026-12-24
-openpoint.com.tw,OPENPOINT（統一集團會員）,shopping,,site,https://www.openpoint.com.tw/,2026-12-25
-ecimg.tw,PChome,shopping,,page,https://24h.pchome.com.tw/,2026-12-24
-pchome.com.tw,PChome,shopping,,site,https://24h.pchome.com.tw/,2026-12-24
-uniopen.com,uniopen（統一集團會員）,shopping,,site,https://www.uniopen.com/,2026-12-25
-uniqlo.com,UNIQLO,shopping,,site,https://www.uniqlo.com/tw/zh_TW/,2026-12-25
-family.com.tw,全家便利商店,shopping,,site,https://www.family.com.tw/,2026-12-24
-pxmart.com.tw,全聯,shopping,,site,https://www.pxmart.com.tw/,2026-12-24
-books.com.tw,博客來,shopping,,site,https://www.books.com.tw/,2026-12-24
-costco.com.tw,好市多,shopping,,site,https://www.costco.com.tw/,2026-12-24
-poya.com.tw,寶雅,shopping,,site,https://www.poya.com.tw/,2026-12-25
-watsons.com.tw,屈臣氏,shopping,,site,https://www.watsons.com.tw/,2026-12-25
-carousell.com,旋轉拍賣,shopping,,site,https://tw.carousell.com/,2026-12-24
-etmall.com.tw,東森購物,shopping,,site,https://www.etmall.com.tw/,2026-12-25
-rakuten.com.tw,樂天市場,shopping,,site,https://www.rakuten.com.tw/,2026-12-24
-taobao.com,淘寶,shopping,,site,https://www.taobao.com/,2026-12-24
-alicdn.com,淘寶等阿里巴巴服務,shopping,yes,page,https://www.taobao.com/,2026-12-24
-buy123.com.tw,生活市集,shopping,,site,https://www.buy123.com.tw/,2026-12-24
-shopee.tw,蝦皮購物,shopping,,site,https://shopee.tw/,2026-12-24
-shopeemobile.com,蝦皮購物,shopping,,page,https://shopee.tw/,2026-12-24
-susercontent.com,蝦皮購物,shopping,,page,https://shopee.tw/,2026-12-24
-ruten.com.tw,露天市集,shopping,,site,https://www.ruten.com.tw/,2026-12-24
-feebee.com.tw,飛比價格,shopping,,site,https://feebee.com.tw/,2026-12-25
-foodomo.com,foodomo,food,,site,https://www.foodomo.com/,2026-12-25
-foodpanda.com.tw,foodpanda,food,,site,https://www.foodpanda.com.tw/,2026-12-24
-deliveryhero.io,foodpanda 等 Delivery Hero 服務,food,,page,https://www.foodpanda.com.tw/,2026-12-24
-deliveryhero.net,foodpanda 等 Delivery Hero 服務,food,,page,https://www.foodpanda.com.tw/,2026-12-24
-ichefpos.com,iCHEF 點餐,food,,site,https://www.ichefpos.com/,2026-12-24
-inline.app,inline 訂位,food,,site,https://inline.app/,2026-12-24
-ubereats.com,Uber Eats,food,,site,https://www.ubereats.com/tw,2026-12-24
-akindo-sushiro.co.jp,壽司郎,food,,site,https://www.akindo-sushiro.co.jp/,2026-12-25
-sushiro.com.tw,壽司郎,food,,site,https://www.sushiro.com.tw/,2026-12-25
-pizzahut.com.tw,必勝客,food,,site,https://www.pizzahut.com.tw/,2026-12-25
-ifoodie.tw,愛食記,food,,site,https://ifoodie.tw/,2026-12-25
-starbucks.com.tw,星巴克,food,,site,https://www.starbucks.com.tw/,2026-12-25
-wowprime.com,王品集團,food,,site,https://www.wowprime.com/,2026-12-25
-kfcclub.com.tw,肯德基,food,,site,https://www.kfcclub.com.tw/,2026-12-25
-dominos.com.tw,達美樂,food,,site,https://www.dominos.com.tw/,2026-12-25
-mcdonalds.com,麥當勞,food,,site,https://www.mcdonalds.com/tw/zh-tw.html,2026-12-25
-agoda.com,Agoda,travel,,site,https://www.agoda.com/,2026-12-24
-agoda.net,Agoda,travel,,page,https://www.agoda.com/,2026-12-24
-airalo.com,Airalo eSIM,travel,,site,https://www.airalo.com/,2026-12-25
-airbnb.com,Airbnb,travel,,site,https://www.airbnb.com/,2026-12-24
-muscache.com,Airbnb,travel,,page,https://www.airbnb.com/,2026-12-24
-booking.com,Booking.com,travel,,site,https://www.booking.com/,2026-12-24
-bstatic.com,Booking.com,travel,,certificate,https://bstatic.com/,2026-12-24
-flightradar24.com,Flightradar24,travel,,site,https://www.flightradar24.com/,2026-12-25
-gogoro.com,Gogoro,travel,,site,https://www.gogoro.com/tw/,2026-12-25
-maps.google.com,Google 地圖,travel,yes,site,https://maps.google.com/,2026-12-24
-ridegoshare.com,GoShare,travel,,site,https://www.ridegoshare.com/,2026-12-25
-irentcar.com.tw,iRent,travel,,site,https://www.irentcar.com.tw/,2026-12-25
-kkday.com,KKday,travel,,site,https://www.kkday.com/,2026-12-24
-klook.com,Klook,travel,,site,https://www.klook.com/,2026-12-24
-skyscanner.com.tw,Skyscanner,travel,,site,https://www.skyscanner.com.tw/,2026-12-25
-trip.com,Trip.com,travel,,site,https://tw.trip.com/,2026-12-25
-tripadvisor.com,Tripadvisor,travel,,site,https://www.tripadvisor.com/,2026-12-25
-uber.com,Uber,travel,,site,https://www.uber.com/tw/zh-tw/,2026-12-24
-wemoscooter.com,WeMo,travel,,site,https://www.wemoscooter.com/,2026-12-25
-youbike.com.tw,YouBike,travel,,site,https://www.youbike.com.tw/,2026-12-24
-china-airlines.com,中華航空,travel,,site,https://www.china-airlines.com/tw/zh,2026-12-25
-colatour.com.tw,可樂旅遊,travel,,site,https://www.colatour.com.tw/,2026-12-25
-metro.taipei,台北捷運,travel,,site,https://www.metro.taipei/,2026-12-24
-55688.com.tw,台灣大車隊,travel,,site,https://www.55688.com.tw/,2026-12-24
-thsrc.com.tw,台灣高鐵,travel,,site,https://www.thsrc.com.tw/,2026-12-24
-railway.gov.tw,台鐵,travel,,site,https://www.railway.gov.tw/,2026-12-24
-eztravel.com.tw,易遊網,travel,,site,https://www.eztravel.com.tw/,2026-12-25
-starlux-airlines.com,星宇航空,travel,,site,https://www.starlux-airlines.com/zh-TW,2026-12-25
-settour.com.tw,東南旅遊,travel,,site,https://www.settour.com.tw/,2026-12-25
-flypeach.com,樂桃航空,travel,,site,https://www.flypeach.com/tw,2026-12-25
-flyscoot.com,酷航,travel,,site,https://www.flyscoot.com/,2026-12-25
-evaair.com,長榮航空,travel,,site,https://www.evaair.com/zh-tw/index.html,2026-12-25
-liontravel.com,雄獅旅遊,travel,,site,https://www.liontravel.com/,2026-12-25
-linebank.com.tw,LINE Bank,finance,,site,https://www.linebank.com.tw/,2026-12-24
-mastercard.com,Mastercard,finance,yes,site,https://www.mastercard.com/,2026-12-25
-moneydj.com,MoneyDJ,finance,,site,https://www.moneydj.com/,2026-12-25
-paypal.com,PayPal,finance,yes,site,https://www.paypal.com/,2026-12-24
-paypalobjects.com,PayPal,finance,yes,page,https://developer.paypal.com/sdk/js/configuration/,2026-12-25
-stripe.com,Stripe 付款,finance,yes,site,https://stripe.com/,2026-12-24
-tappaysdk.com,TapPay 付款,finance,yes,site,https://docs.tappaysdk.com/tutorial/zh/home.html,2026-12-25
-visa.com,Visa,finance,yes,page,https://www.visa.com.tw/,2026-12-25
-i-pass.com.tw,一卡通,finance,,site,https://www.i-pass.com.tw/,2026-12-24
-ctbcbank.com,中國信託銀行,finance,,site,https://www.ctbcbank.com/,2026-12-24
-post.gov.tw,中華郵政,finance,,site,https://www.post.gov.tw/,2026-12-24
-yuanta.com.tw,元大證券,finance,,site,https://www.yuanta.com.tw/,2026-12-25
-yuantabank.com.tw,元大銀行,finance,,site,https://www.yuantabank.com.tw/,2026-12-25
-megabank.com.tw,兆豐銀行,finance,,site,https://www.megabank.com.tw/,2026-12-25
-pxpayplus.com,全支付,finance,,site,https://www.pxpayplus.com/,2026-12-24
-kgi.com.tw,凱基證券,finance,,site,https://www.kgi.com.tw/,2026-12-25
-kgibank.com.tw,凱基銀行,finance,,site,https://www.kgibank.com.tw/,2026-12-25
-richart.tw,台新 Richart,finance,,site,https://richart.tw/,2026-12-24
-taishinbank.com.tw,台新銀行,finance,,site,https://www.taishinbank.com.tw/,2026-12-24
-tcb-bank.com.tw,合作金庫銀行,finance,,site,https://www.tcb-bank.com.tw/,2026-12-25
-cathay-cube.com.tw,國泰世華銀行,finance,,site,https://www.cathay-cube.com.tw/,2026-12-25
-cathaybk.com.tw,國泰世華銀行,finance,,site,https://www.cathaybk.com.tw/,2026-12-24
-cathaysec.com.tw,國泰證券,finance,,site,https://www.cathaysec.com.tw/,2026-12-25
-landbank.com.tw,土地銀行,finance,,site,https://www.landbank.com.tw/,2026-12-25
-fbs.com.tw,富邦證券,finance,,site,https://www.fbs.com.tw/,2026-12-25
-fubon.com,富邦金控（含台北富邦銀行）,finance,,site,https://www.fubon.com/,2026-12-24
-nextbank.com.tw,將來銀行,finance,,site,https://www.nextbank.com.tw/,2026-12-25
-bankchb.com,彰化銀行,finance,,site,https://www.bankchb.com/,2026-12-25
-easycard.com.tw,悠遊卡,finance,,site,https://www.easycard.com.tw/,2026-12-24
-rakuten-bank.com.tw,樂天國際銀行,finance,,site,https://www.rakuten-bank.com.tw/,2026-12-25
-sinopac.com,永豐金控,finance,,site,https://www.sinopac.com/,2026-12-25
-sinotrade.com.tw,永豐金證券,finance,,site,https://www.sinotrade.com.tw/,2026-12-25
-esunbank.com,玉山銀行,finance,,site,https://www.esunbank.com/,2026-12-24
-esunbank.com.tw,玉山銀行,finance,,site,https://www.esunbank.com.tw/,2026-12-24
-firstbank.com.tw,第一銀行,finance,,site,https://www.firstbank.com.tw/,2026-12-25
-ecpay.com.tw,綠界科技付款,finance,yes,site,https://www.ecpay.com.tw/,2026-12-25
-capital.com.tw,群益證券,finance,,site,https://www.capital.com.tw/,2026-12-25
-twse.com.tw,臺灣證券交易所,finance,,site,https://www.twse.com.tw/,2026-12-25
-bot.com.tw,臺灣銀行,finance,,site,https://www.bot.com.tw/,2026-12-24
-hncb.com.tw,華南銀行,finance,,site,https://www.hncb.com.tw/,2026-12-25
-newebpay.com,藍新金流付款,finance,yes,site,https://www.newebpay.com/,2026-12-25
-jkopay.com,街口支付,finance,,site,https://www.jkopay.com/,2026-12-24
-jkos.com,街口支付,finance,,site,https://www.jkos.com/,2026-12-24
-feib.com.tw,遠東銀行,finance,,site,https://www.feib.com.tw/,2026-12-25
-cnyes.com,鉅亨網,finance,,site,https://www.cnyes.com/,2026-12-25
-cht.com.tw,中華電信,telecom,,site,https://www.cht.com.tw/,2026-12-25
-hinet.net,中華電信 HiNet,telecom,,certificate,https://hinet.net/,2026-12-25
-taiwanmobile.com,台灣大哥大,telecom,,site,https://www.taiwanmobile.com/,2026-12-25
-fetnet.net,遠傳電信,telecom,,site,https://www.fetnet.net/,2026-12-25
-coursera.org,Coursera,learning,,site,https://www.coursera.org/,2026-12-25
-duolingo.com,Duolingo,learning,,site,https://www.duolingo.com/,2026-12-25
-hahow.in,Hahow 好學校,learning,,site,https://hahow.in/,2026-12-25
-quizlet.com,Quizlet,learning,,site,https://quizlet.com/,2026-12-25
-ted.com,TED,learning,,site,https://www.ted.com/,2026-12-25
-khanacademy.org,可汗學院,learning,,site,https://www.khanacademy.org/,2026-12-25
-cwa.gov.tw,中央氣象署,gov,,site,https://www.cwa.gov.tw/,2026-12-24
-nhi.gov.tw,健保署,gov,,site,https://www.nhi.gov.tw/,2026-12-24
-gov.tw,台灣的政府機關,gov,,site,https://www.gov.tw/,2026-12-24
-moda.gov.tw,數位發展部,gov,,site,https://moda.gov.tw/,2026-12-24
-einvoice.nat.gov.tw,電子發票,gov,,site,https://www.einvoice.nat.gov.tw/,2026-12-24
-bbc.com,BBC,news,,site,https://www.bbc.com/zhongwen/trad,2026-12-25
-cnn.com,CNN,news,,site,https://www.cnn.com/,2026-12-25
-ettoday.net,ETtoday,news,,site,https://www.ettoday.net/,2026-12-24
-nhk.or.jp,NHK,news,,site,https://www.nhk.or.jp/,2026-12-25
-tvbs.com.tw,TVBS,news,,site,https://news.tvbs.com.tw/,2026-12-24
-setn.com,三立新聞網,news,,site,https://www.setn.com/,2026-12-24
-upmedia.mg,上報,news,,site,https://www.upmedia.mg/,2026-12-25
-rti.org.tw,中央廣播電臺,news,,site,https://www.rti.org.tw/,2026-12-25
-cna.com.tw,中央社,news,,site,https://www.cna.com.tw/,2026-12-24
-focustaiwan.tw,中央社,news,,site,https://focustaiwan.tw/,2026-12-25
-chinatimes.com,中時新聞網,news,,site,https://www.chinatimes.com/,2026-12-24
-pts.org.tw,公視,news,,site,https://www.pts.org.tw/,2026-12-25
-businessweekly.com.tw,商業周刊,news,,site,https://www.businessweekly.com.tw/,2026-12-25
-twreporter.org,報導者,news,,site,https://www.twreporter.org/,2026-12-25
-cw.com.tw,天下雜誌,news,,site,https://www.cw.com.tw/,2026-12-25
-bnext.com.tw,數位時代,news,,site,https://www.bnext.com.tw/,2026-12-25
-newtalk.tw,新頭殼,news,,site,https://newtalk.tw/,2026-12-25
-nytimes.com,紐約時報,news,,site,https://www.nytimes.com/,2026-12-25
-udn.com,聯合新聞網,news,,site,https://udn.com/,2026-12-24
-ltn.com.tw,自由時報,news,,site,https://www.ltn.com.tw/,2026-12-24
-thenewslens.com,關鍵評論網,news,,site,https://www.thenewslens.com/,2026-12-25
-storm.mg,風傳媒,news,,site,https://www.storm.mg/,2026-12-25
-character.ai,Character.AI,ai,,site,https://character.ai/,2026-12-25
-chatgpt.com,ChatGPT（OpenAI）,ai,,site,https://chatgpt.com/,2026-12-24
-oaistatic.com,ChatGPT（OpenAI）,ai,,page,https://chatgpt.com/,2026-12-24
-oaiusercontent.com,ChatGPT（OpenAI）,ai,,page,https://chatgpt.com/,2026-12-24
-openai.com,ChatGPT（OpenAI）,ai,,site,https://openai.com/,2026-12-24
-anthropic.com,Claude（Anthropic）,ai,,site,https://www.anthropic.com/,2026-12-24
-claude.ai,Claude（Anthropic）,ai,,site,https://claude.ai/,2026-12-24
-claudeusercontent.com,Claude（Anthropic）,ai,,page,https://code.claude.com/docs/en/network-config,2026-12-25
-deepseek.com,DeepSeek,ai,,site,https://www.deepseek.com/,2026-12-25
-gemini.google.com,Gemini（Google）,ai,,site,https://gemini.google.com/,2026-12-24
-grok.com,Grok（xAI）,ai,,site,https://grok.com/,2026-12-25
-x.ai,Grok（xAI）,ai,,site,https://x.ai/,2026-12-25
-midjourney.com,Midjourney,ai,,site,https://www.midjourney.com/,2026-12-25
-perplexity.ai,Perplexity,ai,,site,https://www.perplexity.ai/,2026-12-24
-adobe.com,Adobe,work,,site,https://www.adobe.com/,2026-12-25
-atlassian.com,Atlassian,work,,site,https://www.atlassian.com/,2026-12-25
-canva.com,Canva,work,,site,https://www.canva.com/,2026-12-24
-dropbox.com,Dropbox,work,,site,https://www.dropbox.com/,2026-12-24
-evernote.com,Evernote,work,,third-party,https://www.netify.ai/resources/domains/evernote.com,2026-12-25
-figma.com,Figma,work,,site,https://www.figma.com/,2026-12-25
-github.com,GitHub,work,,site,https://github.com/,2026-12-24
-githubassets.com,GitHub,work,,page,https://github.com/,2026-12-25
-githubusercontent.com,GitHub,work,,page,https://github.com/,2026-12-24
-gmail.com,Gmail,work,,page,https://support.google.com/mail/answer/7126229,2026-12-25
-mail.google.com,Gmail,work,,site,https://mail.google.com/,2026-12-24
-drive.google.com,Google 雲端硬碟,work,,site,https://drive.google.com/,2026-12-24
-office.com,Microsoft 365,work,,site,https://www.office.com/,2026-12-24
-office.net,Microsoft 365,work,,page,https://learn.microsoft.com/en-us/microsoft-365/enterprise/urls-and-ip-address-ranges,2026-12-25
-office365.com,Microsoft 365,work,,page,https://learn.microsoft.com/en-us/microsoft-365/enterprise/urls-and-ip-address-ranges,2026-12-25
-sharepoint.com,Microsoft 365,work,,page,https://learn.microsoft.com/en-us/microsoft-365/enterprise/urls-and-ip-address-ranges,2026-12-25
-live.com,Microsoft 帳號與 Outlook,work,,site,https://outlook.live.com/,2026-12-24
-notion.com,Notion,work,,site,https://www.notion.com/,2026-12-24
-notion.so,Notion,work,,page,https://www.notion.com/,2026-12-24
-slack-edge.com,Slack,work,,page,https://slack.com/,2026-12-24
-slack.com,Slack,work,,site,https://slack.com/,2026-12-24
-trello.com,Trello,work,,site,https://trello.com/,2026-12-25
-webex.com,Webex,work,,site,https://www.webex.com/,2026-12-25
-zoom.us,Zoom,work,,site,https://zoom.us/,2026-12-24
-anoni.net,anoni.net 與 Vessel,web,,site,https://anoni.net/,2026-12-25
-bing.com,Bing,web,yes,site,https://www.bing.com/,2026-12-24
-duckduckgo.com,DuckDuckGo,web,,site,https://duckduckgo.com/,2026-12-24
-google.com,Google,web,yes,site,https://www.google.com/,2026-12-24
-google.com.tw,Google,web,yes,site,https://www.google.com.tw/,2026-12-24
-gstatic.com,Google,web,yes,page,https://www.google.com/,2026-12-24
-googleusercontent.com,Google 的圖片與檔案,web,yes,page,https://www.google.com/,2026-12-24
-googleapis.com,Google 的服務與 API,web,yes,page,https://developers.google.com/fonts/docs/getting_started,2026-12-24
-gravatar.com,Gravatar 頭像,web,yes,third-party,https://www.netify.ai/resources/domains/gravatar.com,2026-12-25
-naver.com,NAVER,web,,site,https://www.naver.com/,2026-12-25
-yahoo.com,Yahoo,web,yes,site,https://tw.yahoo.com/,2026-12-24
-yimg.com,Yahoo,web,yes,page,https://tw.yahoo.com/,2026-12-24
-yahoo.co.jp,Yahoo! JAPAN,web,yes,site,https://www.yahoo.co.jp/,2026-12-25
-yahooapis.jp,Yahoo! JAPAN,web,yes,page,https://developer.yahoo.co.jp/webapi/map/openlocalplatform/v1/geocoder.html,2026-12-25
-yimg.jp,Yahoo! JAPAN,web,yes,page,https://www.yahoo.co.jp/,2026-12-25
-wikimedia.org,維基百科,web,,page,https://www.wikipedia.org/,2026-12-24
-wikipedia.org,維基百科,web,,site,https://www.wikipedia.org/,2026-12-24
-1password.com,1Password,security,,site,https://1password.com/,2026-12-25
-authy.com,Authy 雙重驗證,security,,site,https://www.authy.com/,2026-12-25
-bitwarden.com,Bitwarden,security,,site,https://bitwarden.com/,2026-12-25
-bitwarden.net,Bitwarden,security,,page,https://bitwarden.com/help/bitwarden-addresses/,2026-12-25
-digicert.com,DigiCert 憑證檢查,security,yes,site,https://www.digicert.com/,2026-12-25
-duosecurity.com,Duo 雙重驗證,security,,third-party,https://www.netify.ai/resources/domains/duosecurity.com,2026-12-25
-expressvpn.com,ExpressVPN,security,,site,https://www.expressvpn.com/,2026-12-25
-recaptcha.net,Google reCAPTCHA,security,yes,page,https://developers.google.com/recaptcha/docs/faq,2026-12-25
-hcaptcha.com,hCaptcha,security,yes,site,https://www.hcaptcha.com/,2026-12-25
-lastpass.com,LastPass,security,,site,https://www.lastpass.com/,2026-12-25
-lencr.org,Let's Encrypt 憑證檢查,security,yes,page,https://letsencrypt.org/docs/lencr.org/,2026-12-25
-nordvpn.com,NordVPN,security,,site,https://nordvpn.com/,2026-12-25
-okta.com,Okta 登入,security,yes,site,https://www.okta.com/,2026-12-25
-proton.me,Proton,security,,site,https://proton.me/,2026-12-25
-protonmail.ch,Proton,security,,site,https://protonmail.ch/,2026-12-25
-riskified.com,Riskified 防詐,security,yes,site,https://www.riskified.com/,2026-12-25
-sift.com,Sift 防詐,security,yes,page,https://developers.sift.com/docs,2026-12-25
-siftscience.com,Sift 防詐,security,yes,page,https://developers.sift.com/docs/curl/apis-overview,2026-12-25
-tailscale.com,Tailscale,security,,site,https://tailscale.com/,2026-12-25
-itunes.apple.com,App Store,system,,page,https://support.apple.com/en-us/101555,2026-12-24
-itunes.com,App Store,system,,site,https://itunes.com/,2026-12-25
-mzstatic.com,App Store、Apple Music 的圖片,system,yes,page,https://support.apple.com/en-us/101555,2026-12-24
-aaplimg.com,Apple,system,yes,third-party,https://www.netify.ai/resources/domains/aaplimg.com,2026-12-25
-apple-dns.net,Apple,system,yes,third-party,https://www.netify.ai/resources/domains/apple-dns.net,2026-12-25
-apple.com,Apple,system,yes,site,https://support.apple.com/en-us/101555,2026-12-24
-cdn-apple.com,Apple,system,yes,page,https://support.apple.com/en-us/101555,2026-12-24
-edge.apple,Apple,system,yes,registry,https://www.iana.org/domains/root/db/apple.html,2026-12-25
-safebrowsing.apple,Apple,system,yes,registry,https://www.iana.org/domains/root/db/apple.html,2026-12-25
-apple-relay.apple.com,Apple Intelligence 的雲端運算（Private Cloud Compute）,system,yes,page,https://support.apple.com/en-us/101555,2026-12-25
-apple-relay.cloudflare.com,Apple Intelligence 的雲端運算（Private Cloud Compute）,system,yes,page,https://support.apple.com/en-us/101555,2026-12-25
-apple-relay.fastly-edge.com,Apple Intelligence 的雲端運算（Private Cloud Compute）,system,yes,page,https://support.apple.com/en-us/101555,2026-12-25
-cp4.cloudflare.com,Apple Intelligence 的雲端運算（Private Cloud Compute）,system,yes,page,https://support.apple.com/en-us/101555,2026-12-25
-apple.news,Apple News,system,yes,site,https://apple.news/,2026-12-25
-apple-mapkit.com,Apple 地圖,system,yes,third-party,https://www.netify.ai/resources/domains/apple-mapkit.com,2026-12-25
-push.apple.com,Apple 推播通知,system,yes,page,https://support.apple.com/en-us/101555,2026-12-24
-icloud-content.com,iCloud,system,yes,page,https://support.apple.com/en-us/101555,2026-12-24
-icloud.com,iCloud,system,yes,page,https://support.apple.com/en-us/101555,2026-12-24
-microsoft.com,Microsoft,system,yes,site,https://www.microsoft.com/,2026-12-24
-msftconnecttest.com,Microsoft,system,yes,page,https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-overview,2026-12-25
-windowsupdate.com,Microsoft,system,yes,page,https://learn.microsoft.com/en-us/windows/privacy/manage-windows-11-endpoints,2026-12-25
-oppo.com,OPPO,system,,site,https://www.oppo.com/tw/,2026-12-25
-samsung.com,Samsung,system,,site,https://www.samsung.com/tw/,2026-12-24
-xiaomi.com,小米,system,,page,https://www.mi.com/global/,2026-12-25
-ntp.org,網路校時（NTP）,system,yes,page,https://www.ntppool.org/en/use.html,2026-12-25
-adjust.com,Adjust,analytics,yes,site,https://www.adjust.com/,2026-12-24
-amplitude.com,Amplitude,analytics,yes,site,https://amplitude.com/,2026-12-24
-appsflyer.com,AppsFlyer,analytics,yes,site,https://www.appsflyer.com/,2026-12-24
-appsflyersdk.com,AppsFlyer,analytics,yes,third-party,https://www.netify.ai/resources/domains/appsflyersdk.com,2026-12-24
-branch.io,Branch,analytics,yes,site,https://www.branch.io/,2026-12-24
-braze.com,Braze,analytics,yes,third-party,https://www.netify.ai/resources/domains/braze.com,2026-12-25
-bugsnag.com,BugSnag,analytics,yes,third-party,https://www.netify.ai/resources/domains/bugsnag.com,2026-12-25
-datadoghq.com,Datadog,analytics,yes,third-party,https://www.netify.ai/resources/domains/datadoghq.com,2026-12-25
-crashlytics.com,Firebase Crashlytics,analytics,yes,third-party,https://www.netify.ai/resources/domains/crashlytics.com,2026-12-24
-google-analytics.com,Google Analytics,analytics,yes,page,https://developers.google.com/tag-platform/security/guides/csp,2026-12-24
-app-measurement.com,Google Analytics for Firebase,analytics,yes,third-party,https://trackers.tweasel.org/t/google/app-measurement/,2026-12-24
-googletagmanager.com,Google Tag Manager,analytics,yes,page,https://developers.google.com/tag-platform/security/guides/csp,2026-12-24
-hotjar.com,Hotjar,analytics,yes,site,https://www.hotjar.com/,2026-12-24
-intercom.io,Intercom 客服,analytics,yes,page,https://www.intercom.com/help/en/articles/3894-using-intercom-with-content-security-policy,2026-12-25
-clarity.ms,Microsoft Clarity,analytics,yes,page,https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-csp,2026-12-25
-mixpanel.com,Mixpanel,analytics,yes,site,https://mixpanel.com/,2026-12-24
-nr-data.net,New Relic,analytics,yes,page,https://docs.newrelic.com/docs/new-relic-solutions/get-started/networks/,2026-12-25
-onesignal.com,OneSignal 推播,analytics,yes,site,https://onesignal.com/,2026-12-24
-cookielaw.org,OneTrust 的 Cookie 同意視窗,analytics,yes,third-party,https://www.netify.ai/resources/domains/cookielaw.org,2026-12-25
-onetrust.com,OneTrust 的 Cookie 同意視窗,analytics,yes,site,https://www.onetrust.com/,2026-12-25
-optimizely.com,Optimizely,analytics,yes,third-party,https://www.netify.ai/resources/domains/optimizely.com,2026-12-25
-posthog.com,PostHog,analytics,yes,page,https://github.com/PostHog/posthog-ios/blob/main/PostHog/PostHogConfig.swift,2026-12-25
-revenuecat.com,RevenueCat App 內訂閱,analytics,yes,site,https://www.revenuecat.com/,2026-12-25
-segment.com,Segment,analytics,yes,third-party,https://www.netify.ai/resources/domains/segment.com,2026-12-25
-segment.io,Segment,analytics,yes,third-party,https://www.netify.ai/resources/domains/segment.io,2026-12-25
-sentry.io,Sentry,analytics,yes,site,https://sentry.io/,2026-12-24
-trustarc.com,TrustArc 的 Cookie 同意視窗,analytics,yes,third-party,https://www.netify.ai/resources/domains/trustarc.com,2026-12-25
-zendesk.com,Zendesk 客服,analytics,yes,site,https://www.zendesk.com/,2026-12-25
-botbonnie.com,Appier BotBonnie,ads,yes,site,https://www.botbonnie.com/,2026-12-25
-applovin.com,AppLovin,ads,yes,site,https://www.applovin.com/,2026-12-24
-criteo.com,Criteo,ads,yes,site,https://www.criteo.com/,2026-12-24
-doubleclick.net,Google 廣告,ads,yes,page,https://developers.google.com/publisher-tag/guides/content-security-policy,2026-12-24
-googleadservices.com,Google 廣告,ads,yes,page,https://developers.google.com/tag-platform/security/guides/csp,2026-12-24
-googlesyndication.com,Google 廣告,ads,yes,page,https://developers.google.com/tag-platform/security/guides/csp,2026-12-24
-googletagservices.com,Google 廣告,ads,yes,third-party,https://www.netify.ai/resources/domains/googletagservices.com,2026-12-25
-pubmatic.com,PubMatic,ads,yes,third-party,https://www.netify.ai/resources/domains/pubmatic.com,2026-12-25
-taboola.com,Taboola,ads,yes,site,https://www.taboola.com/,2026-12-24
-teads.tv,Teads,ads,yes,page,https://www.teads.com/,2026-12-25
-unity3d.com,Unity 遊戲引擎與廣告,ads,yes,site,https://unity3d.com/,2026-12-24
-typekit.net,Adobe Fonts,hosting,yes,third-party,https://www.netify.ai/resources/domains/typekit.net,2026-12-25
-akadns.net,Akamai 的內容傳遞,hosting,yes,third-party,https://www.netify.ai/resources/domains/akadns.net,2026-12-25
-akamai.net,Akamai 的內容傳遞,hosting,yes,third-party,https://www.netify.ai/resources/domains/akamai.net,2026-12-25
-akamaiedge.net,Akamai 的內容傳遞,hosting,yes,third-party,https://www.netify.ai/resources/domains/akamaiedge.net,2026-12-25
-akamaihd.net,Akamai 的內容傳遞,hosting,yes,page,https://techdocs.akamai.com/,2026-12-24
-akamaized.net,Akamai 的內容傳遞,hosting,yes,page,https://techdocs.akamai.com/property-mgr/docs/use-akamai-shared-cert,2026-12-24
-edgekey.net,Akamai 的內容傳遞,hosting,yes,page,https://techdocs.akamai.com/property-mgr/reference/create-edge-hostnames,2026-12-25
-edgesuite.net,Akamai 的內容傳遞,hosting,yes,page,https://techdocs.akamai.com/property-mgr/reference/create-edge-hostnames,2026-12-25
-cloudfront.net,Amazon 的內容傳遞（CloudFront）,hosting,yes,page,https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/distribution-web-values-returned.html,2026-12-24
-amazonaws.com,Amazon 的雲端主機（AWS）,hosting,yes,page,https://docs.aws.amazon.com/general/latest/gr/s3.html,2026-12-24
-cloudflare.com,Cloudflare,hosting,yes,site,https://www.cloudflare.com/,2026-12-24
-cloudflare.net,Cloudflare,hosting,yes,page,https://developers.cloudflare.com/dns/zone-setups/partial-setup/setup/,2026-12-25
-pages.dev,Cloudflare,hosting,yes,page,https://developers.cloudflare.com/pages/configuration/preview-deployments/,2026-12-25
-r2.dev,Cloudflare,hosting,yes,page,https://developers.cloudflare.com/r2/buckets/public-buckets/,2026-12-25
-workers.dev,Cloudflare,hosting,yes,page,https://developers.cloudflare.com/workers/configuration/routing/workers-dev/,2026-12-25
-fastly.net,Fastly 的內容傳遞,hosting,yes,certificate,https://global.ssl.fastly.net/,2026-12-24
-github.io,GitHub Pages,hosting,yes,page,https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages,2026-12-25
-cloudfunctions.net,Google 的雲端主機,hosting,yes,page,https://firebase.google.com/docs/functions/http-events,2026-12-25
-firebaseapp.com,Google 的雲端主機,hosting,yes,page,https://firebase.google.com/docs/hosting/quickstart,2026-12-25
-run.app,Google 的雲端主機,hosting,yes,page,https://cloud.google.com/run/docs/triggering/https-request,2026-12-25
-web.app,Google 的雲端主機,hosting,yes,page,https://firebase.google.com/docs/hosting/quickstart,2026-12-25
-herokuapp.com,Heroku,hosting,yes,page,https://devcenter.heroku.com/articles/custom-domains,2026-12-25
-jquery.com,jQuery,hosting,yes,site,https://releases.jquery.com/,2026-12-25
-jsdelivr.net,jsDelivr,hosting,yes,page,https://www.jsdelivr.com/,2026-12-24
-azureedge.net,Microsoft 的內容傳遞（Azure）,hosting,yes,page,https://learn.microsoft.com/en-us/azure/cdn/cdn-create-new-endpoint,2026-12-24
-windows.net,Microsoft 的雲端主機（Azure）,hosting,yes,page,https://learn.microsoft.com/en-us/azure/storage/common/storage-account-overview,2026-12-24
-netlify.app,Netlify,hosting,yes,page,https://docs.netlify.com/manage/domains/get-started-with-domains/,2026-12-25
-oraclecloud.com,Oracle 的雲端主機,hosting,yes,page,https://docs.oracle.com/en-us/iaas/api/,2026-12-25
-vercel.app,Vercel,hosting,yes,page,https://vercel.com/docs/deployments/generated-urls,2026-12-25
+domain,service,category,shared,company,basis,source,checked
+discord.com,Discord,messaging,,,site,https://discord.com/,2026-12-24
+discord.gg,Discord,messaging,,,page,https://docs.discord.com/developers/resources/invite,2026-12-24
+discordapp.com,Discord,messaging,,,page,https://discord.com/,2026-12-24
+discordapp.net,Discord,messaging,,,page,https://docs.discord.com/developers/reference,2026-12-24
+kakao.com,Kakao,messaging,,,page,https://www.kakaocorp.com/page/service/service/KakaoTalk?lang=en,2026-12-25
+kakaocdn.net,Kakao,messaging,,,page,https://www.kakaocorp.com/page/service/service/KakaoTalk?lang=en,2026-12-25
+line-apps.com,LINE,messaging,,,certificate,https://obs.line-apps.com/,2026-12-24
+line-scdn.net,LINE,messaging,,,page,https://developers.line.biz/en/docs/liff/developing-liff-apps/,2026-12-24
+line.me,LINE,messaging,,,site,https://line.me/,2026-12-24
+linecorp.com,LINE,messaging,,,site,https://linecorp.com/,2026-12-24
+matrix.org,Matrix,messaging,,,site,https://matrix.org/,2026-12-25
+messenger.com,Messenger,messaging,,,site,https://www.messenger.com/,2026-12-24
+signal.org,Signal,messaging,,,site,https://signal.org/,2026-12-24
+mobilecoinww.com,Signal 內建的付款（MobileCoin）,messaging,,,page,https://github.com/signalapp/Signal-Android/blob/main/app/src/main/java/org/thoughtcrime/securesms/payments/MobileCoinMainNetConfig.java,2026-12-25
+t.me,Telegram,messaging,,,page,https://core.telegram.org/api/links,2026-12-24
+telegram.org,Telegram,messaging,,,site,https://telegram.org/,2026-12-24
+viber.com,Viber,messaging,,,site,https://www.viber.com/,2026-12-25
+wechat.com,WeChat,messaging,,,site,https://www.wechat.com/,2026-12-25
+whatsapp.com,WhatsApp,messaging,,,site,https://www.whatsapp.com/,2026-12-24
+whatsapp.net,WhatsApp,messaging,,,certificate,https://whatsapp.net/,2026-12-24
+bsky.app,Bluesky,social,,,site,https://bsky.app/,2026-12-24
+dcard.tw,Dcard,social,,,site,https://www.dcard.tw/,2026-12-24
+facebook.com,Facebook,social,yes,Meta,site,https://www.facebook.com/,2026-12-24
+facebook.net,Facebook,social,yes,Meta,third-party,https://www.netify.ai/resources/domains/facebook.net,2026-12-24
+fbcdn.net,Facebook、Instagram 等 Meta 服務的圖片與影片,social,yes,Meta,third-party,https://www.netify.ai/resources/domains/fbcdn.net,2026-12-24
+flickr.com,Flickr,social,,,site,https://www.flickr.com/,2026-12-25
+staticflickr.com,Flickr,social,,,page,https://www.flickr.com/explore,2026-12-25
+cdninstagram.com,Instagram,social,yes,Meta,third-party,https://www.netify.ai/resources/applications/instagram,2026-12-24
+instagram.com,Instagram,social,yes,Meta,site,https://www.instagram.com/,2026-12-24
+licdn.com,LinkedIn,social,,,page,https://www.linkedin.com/,2026-12-24
+linkedin.com,LinkedIn,social,,,site,https://www.linkedin.com/,2026-12-24
+medium.com,Medium,social,,,site,https://medium.com/,2026-12-25
+pinimg.com,Pinterest,social,,,page,https://www.pinterest.com/,2026-12-24
+pinterest.com,Pinterest,social,,,site,https://www.pinterest.com/,2026-12-24
+plurk.com,Plurk,social,,,site,https://www.plurk.com/,2026-12-24
+ptt.cc,PTT,social,,,site,https://www.ptt.cc/,2026-12-24
+quora.com,Quora,social,,,site,https://www.quora.com/,2026-12-25
+redd.it,Reddit,social,,,certificate,https://redd.it/,2026-12-24
+reddit.com,Reddit,social,,,site,https://www.reddit.com/,2026-12-24
+redditstatic.com,Reddit,social,,,page,https://www.reddit.com/,2026-12-24
+snapchat.com,Snapchat,social,,,site,https://www.snapchat.com/,2026-12-25
+substack.com,Substack,social,,,site,https://substack.com/,2026-12-25
+substackcdn.com,Substack,social,,,page,https://substack.com/,2026-12-25
+threads.com,Threads,social,,,site,https://www.threads.com/,2026-12-24
+threads.net,Threads,social,,,site,https://www.threads.net/,2026-12-24
+tiktok.com,TikTok,social,,,site,https://www.tiktok.com/,2026-12-24
+tiktokcdn.com,TikTok,social,,,third-party,https://www.netify.ai/resources/domains/tiktokcdn.com,2026-12-24
+tiktokv.com,TikTok,social,,,third-party,https://www.netify.ai/resources/domains/tiktokv.com,2026-12-24
+tumblr.com,Tumblr,social,,,site,https://www.tumblr.com/,2026-12-25
+t.co,X（Twitter）,social,yes,X,third-party,https://www.netify.ai/resources/domains/t.co,2026-12-25
+twimg.com,X（Twitter）,social,yes,X,page,https://x.com/,2026-12-24
+twitter.com,X（Twitter）,social,yes,X,page,https://x.com/,2026-12-24
+x.com,X（Twitter）,social,yes,X,site,https://x.com/,2026-12-24
+xhscdn.com,小紅書,social,,,page,https://www.xiaohongshu.com/,2026-12-24
+xiaohongshu.com,小紅書,social,,,site,https://www.xiaohongshu.com/,2026-12-24
+bahamut.com.tw,巴哈姆特,social,,,page,https://www.gamer.com.tw/,2026-12-24
+gamer.com.tw,巴哈姆特,social,,,site,https://www.gamer.com.tw/,2026-12-24
+weibo.com,微博,social,,,site,https://weibo.com/,2026-12-25
+bilibili.com,Bilibili,video,,,site,https://www.bilibili.com/,2026-12-24
+hdslb.com,Bilibili,video,,,page,https://www.bilibili.com/,2026-12-24
+catchplay.com,CATCHPLAY+,video,,,site,https://www.catchplay.com/tw/home,2026-12-25
+dailymotion.com,Dailymotion,video,yes,,site,https://www.dailymotion.com/,2026-12-25
+disneyplus.com,Disney+,video,,,site,https://www.disneyplus.com/,2026-12-24
+friday.tw,friDay 影音,video,,,site,https://video.friday.tw/,2026-12-24
+ggpht.com,Google、YouTube 的圖片,video,yes,Google,page,https://www.youtube.com/,2026-12-24
+hamivideo.hinet.net,Hami Video,video,,,site,https://hamivideo.hinet.net/,2026-12-24
+hbomax.com,HBO Max,video,,,site,https://www.hbomax.com/,2026-12-25
+max.com,HBO Max,video,,,page,https://www.hbomax.com/,2026-12-25
+litv.tv,LiTV,video,,,site,https://www.litv.tv/,2026-12-25
+myvideo.net.tw,MyVideo,video,,,site,https://www.myvideo.net.tw/,2026-12-25
+netflix.com,Netflix,video,,,site,https://www.netflix.com/,2026-12-24
+nflxext.com,Netflix,video,,,page,https://www.netflix.com/,2026-12-24
+nflxso.net,Netflix,video,,,page,https://www.netflix.com/,2026-12-24
+nflxvideo.net,Netflix,video,,,page,https://www.netflix.com/,2026-12-24
+primevideo.com,Prime Video,video,,,site,https://www.primevideo.com/,2026-12-25
+jtvnw.net,Twitch,video,,,page,https://www.twitch.tv/,2026-12-24
+ttvnw.net,Twitch,video,,,page,https://www.twitch.tv/,2026-12-24
+twitch.tv,Twitch,video,,,site,https://www.twitch.tv/,2026-12-24
+vimeo.com,Vimeo,video,yes,,site,https://vimeo.com/,2026-12-25
+vimeocdn.com,Vimeo,video,yes,,page,https://vimeo.com/,2026-12-25
+googlevideo.com,YouTube,video,yes,Google,page,https://www.youtube.com/,2026-12-24
+youtube.com,YouTube,video,yes,Google,site,https://www.youtube.com/,2026-12-24
+ytimg.com,YouTube,video,yes,Google,page,https://www.youtube.com/,2026-12-24
+4gtv.tv,四季線上,video,,,site,https://www.4gtv.tv/,2026-12-25
+iq.com,愛奇藝國際站,video,,,site,https://www.iq.com/,2026-12-24
+kkbox.com,KKBOX,music,,,site,https://www.kkbox.com/tw/tc/,2026-12-24
+mymusic.net.tw,MyMusic,music,,,site,https://www.mymusic.net.tw/,2026-12-25
+sndcdn.com,SoundCloud,music,,,page,https://soundcloud.com/,2026-12-24
+soundcloud.com,SoundCloud,music,,,site,https://soundcloud.com/,2026-12-24
+soundon.fm,SoundOn,music,,,site,https://www.soundon.fm/,2026-12-25
+scdn.co,Spotify,music,,,page,https://open.spotify.com/,2026-12-24
+spotify.com,Spotify,music,,,site,https://open.spotify.com/,2026-12-24
+spotifycdn.com,Spotify,music,,,page,https://open.spotify.com/,2026-12-24
+ximalaya.com,喜馬拉雅,music,,,site,https://www.ximalaya.com/,2026-12-25
+xmcdn.com,喜馬拉雅,music,,,page,https://www.ximalaya.com/,2026-12-25
+epicgames.com,Epic Games,game,,,site,https://www.epicgames.com/,2026-12-25
+garena.tw,Garena,game,,,site,https://www.garena.tw/,2026-12-25
+hoyoverse.com,HoYoverse,game,,,site,https://www.hoyoverse.com/,2026-12-25
+minecraft.net,Minecraft,game,,,site,https://www.minecraft.net/,2026-12-25
+nintendo.com,Nintendo,game,,,site,https://www.nintendo.com/,2026-12-24
+playstation.com,PlayStation,game,,,site,https://www.playstation.com/,2026-12-24
+riotgames.com,Riot Games,game,,,site,https://www.riotgames.com/,2026-12-25
+rbxcdn.com,Roblox,game,,,page,https://www.roblox.com/,2026-12-24
+roblox.com,Roblox,game,,,site,https://www.roblox.com/,2026-12-24
+steamcommunity.com,Steam,game,,,page,https://store.steampowered.com/,2026-12-24
+steampowered.com,Steam,game,,,site,https://store.steampowered.com/,2026-12-24
+steamstatic.com,Steam,game,,,page,https://store.steampowered.com/,2026-12-24
+supercell.com,Supercell,game,,,site,https://supercell.com/,2026-12-25
+xbox.com,Xbox,game,,,site,https://www.xbox.com/,2026-12-25
+7-11.com.tw,7-ELEVEN,shopping,,,site,https://www.7-11.com.tw/,2026-12-24
+91app.com,91APP（品牌的網路商店）,shopping,yes,,site,https://www.91app.com/,2026-12-25
+amazon.com,Amazon,shopping,,,site,https://www.amazon.com/,2026-12-24
+media-amazon.com,Amazon,shopping,,,third-party,https://www.netify.ai/resources/domains/media-amazon.com,2026-12-25
+ikea.com.tw,IKEA,shopping,,,site,https://www.ikea.com.tw/,2026-12-25
+iopenmall.tw,iOPEN Mall（統一超商）,shopping,,,site,https://mall.iopenmall.tw/,2026-12-25
+momoshop.com.tw,momo 購物,shopping,,,site,https://www.momoshop.com.tw/,2026-12-24
+openpoint.com.tw,OPENPOINT（統一集團會員）,shopping,,,site,https://www.openpoint.com.tw/,2026-12-25
+ecimg.tw,PChome,shopping,,,page,https://24h.pchome.com.tw/,2026-12-24
+pchome.com.tw,PChome,shopping,,,site,https://24h.pchome.com.tw/,2026-12-24
+uniopen.com,uniopen（統一集團會員）,shopping,,,site,https://www.uniopen.com/,2026-12-25
+uniqlo.com,UNIQLO,shopping,,,site,https://www.uniqlo.com/tw/zh_TW/,2026-12-25
+family.com.tw,全家便利商店,shopping,,,site,https://www.family.com.tw/,2026-12-24
+pxmart.com.tw,全聯,shopping,,,site,https://www.pxmart.com.tw/,2026-12-24
+books.com.tw,博客來,shopping,,,site,https://www.books.com.tw/,2026-12-24
+costco.com.tw,好市多,shopping,,,site,https://www.costco.com.tw/,2026-12-24
+poya.com.tw,寶雅,shopping,,,site,https://www.poya.com.tw/,2026-12-25
+watsons.com.tw,屈臣氏,shopping,,,site,https://www.watsons.com.tw/,2026-12-25
+carousell.com,旋轉拍賣,shopping,,,site,https://tw.carousell.com/,2026-12-24
+etmall.com.tw,東森購物,shopping,,,site,https://www.etmall.com.tw/,2026-12-25
+rakuten.com.tw,樂天市場,shopping,,,site,https://www.rakuten.com.tw/,2026-12-24
+taobao.com,淘寶,shopping,,,site,https://www.taobao.com/,2026-12-24
+alicdn.com,淘寶等阿里巴巴服務,shopping,yes,,page,https://www.taobao.com/,2026-12-24
+buy123.com.tw,生活市集,shopping,,,site,https://www.buy123.com.tw/,2026-12-24
+shopee.tw,蝦皮購物,shopping,,,site,https://shopee.tw/,2026-12-24
+shopeemobile.com,蝦皮購物,shopping,,,page,https://shopee.tw/,2026-12-24
+susercontent.com,蝦皮購物,shopping,,,page,https://shopee.tw/,2026-12-24
+ruten.com.tw,露天市集,shopping,,,site,https://www.ruten.com.tw/,2026-12-24
+feebee.com.tw,飛比價格,shopping,,,site,https://feebee.com.tw/,2026-12-25
+foodomo.com,foodomo,food,,,site,https://www.foodomo.com/,2026-12-25
+foodpanda.com.tw,foodpanda,food,,,site,https://www.foodpanda.com.tw/,2026-12-24
+deliveryhero.io,foodpanda 等 Delivery Hero 服務,food,,,page,https://www.foodpanda.com.tw/,2026-12-24
+deliveryhero.net,foodpanda 等 Delivery Hero 服務,food,,,page,https://www.foodpanda.com.tw/,2026-12-24
+ichefpos.com,iCHEF 點餐,food,,,site,https://www.ichefpos.com/,2026-12-24
+inline.app,inline 訂位,food,,,site,https://inline.app/,2026-12-24
+ubereats.com,Uber Eats,food,,,site,https://www.ubereats.com/tw,2026-12-24
+akindo-sushiro.co.jp,壽司郎,food,,,site,https://www.akindo-sushiro.co.jp/,2026-12-25
+sushiro.com.tw,壽司郎,food,,,site,https://www.sushiro.com.tw/,2026-12-25
+pizzahut.com.tw,必勝客,food,,,site,https://www.pizzahut.com.tw/,2026-12-25
+ifoodie.tw,愛食記,food,,,site,https://ifoodie.tw/,2026-12-25
+starbucks.com.tw,星巴克,food,,,site,https://www.starbucks.com.tw/,2026-12-25
+wowprime.com,王品集團,food,,,site,https://www.wowprime.com/,2026-12-25
+kfcclub.com.tw,肯德基,food,,,site,https://www.kfcclub.com.tw/,2026-12-25
+dominos.com.tw,達美樂,food,,,site,https://www.dominos.com.tw/,2026-12-25
+mcdonalds.com,麥當勞,food,,,site,https://www.mcdonalds.com/tw/zh-tw.html,2026-12-25
+agoda.com,Agoda,travel,,,site,https://www.agoda.com/,2026-12-24
+agoda.net,Agoda,travel,,,page,https://www.agoda.com/,2026-12-24
+airalo.com,Airalo eSIM,travel,,,site,https://www.airalo.com/,2026-12-25
+airbnb.com,Airbnb,travel,,,site,https://www.airbnb.com/,2026-12-24
+muscache.com,Airbnb,travel,,,page,https://www.airbnb.com/,2026-12-24
+booking.com,Booking.com,travel,,,site,https://www.booking.com/,2026-12-24
+bstatic.com,Booking.com,travel,,,certificate,https://bstatic.com/,2026-12-24
+flightradar24.com,Flightradar24,travel,,,site,https://www.flightradar24.com/,2026-12-25
+gogoro.com,Gogoro,travel,,,site,https://www.gogoro.com/tw/,2026-12-25
+maps.google.com,Google 地圖,travel,yes,Google,site,https://maps.google.com/,2026-12-24
+ridegoshare.com,GoShare,travel,,,site,https://www.ridegoshare.com/,2026-12-25
+irentcar.com.tw,iRent,travel,,,site,https://www.irentcar.com.tw/,2026-12-25
+kkday.com,KKday,travel,,,site,https://www.kkday.com/,2026-12-24
+klook.com,Klook,travel,,,site,https://www.klook.com/,2026-12-24
+skyscanner.com.tw,Skyscanner,travel,,,site,https://www.skyscanner.com.tw/,2026-12-25
+trip.com,Trip.com,travel,,,site,https://tw.trip.com/,2026-12-25
+tripadvisor.com,Tripadvisor,travel,,,site,https://www.tripadvisor.com/,2026-12-25
+uber.com,Uber,travel,,,site,https://www.uber.com/tw/zh-tw/,2026-12-24
+wemoscooter.com,WeMo,travel,,,site,https://www.wemoscooter.com/,2026-12-25
+youbike.com.tw,YouBike,travel,,,site,https://www.youbike.com.tw/,2026-12-24
+china-airlines.com,中華航空,travel,,,site,https://www.china-airlines.com/tw/zh,2026-12-25
+colatour.com.tw,可樂旅遊,travel,,,site,https://www.colatour.com.tw/,2026-12-25
+metro.taipei,台北捷運,travel,,,site,https://www.metro.taipei/,2026-12-24
+55688.com.tw,台灣大車隊,travel,,,site,https://www.55688.com.tw/,2026-12-24
+thsrc.com.tw,台灣高鐵,travel,,,site,https://www.thsrc.com.tw/,2026-12-24
+railway.gov.tw,台鐵,travel,,,site,https://www.railway.gov.tw/,2026-12-24
+eztravel.com.tw,易遊網,travel,,,site,https://www.eztravel.com.tw/,2026-12-25
+starlux-airlines.com,星宇航空,travel,,,site,https://www.starlux-airlines.com/zh-TW,2026-12-25
+settour.com.tw,東南旅遊,travel,,,site,https://www.settour.com.tw/,2026-12-25
+flypeach.com,樂桃航空,travel,,,site,https://www.flypeach.com/tw,2026-12-25
+flyscoot.com,酷航,travel,,,site,https://www.flyscoot.com/,2026-12-25
+evaair.com,長榮航空,travel,,,site,https://www.evaair.com/zh-tw/index.html,2026-12-25
+liontravel.com,雄獅旅遊,travel,,,site,https://www.liontravel.com/,2026-12-25
+linebank.com.tw,LINE Bank,finance,,,site,https://www.linebank.com.tw/,2026-12-24
+mastercard.com,Mastercard,finance,yes,,site,https://www.mastercard.com/,2026-12-25
+moneydj.com,MoneyDJ,finance,,,site,https://www.moneydj.com/,2026-12-25
+paypal.com,PayPal,finance,yes,,site,https://www.paypal.com/,2026-12-24
+paypalobjects.com,PayPal,finance,yes,,page,https://developer.paypal.com/sdk/js/configuration/,2026-12-25
+stripe.com,Stripe 付款,finance,yes,,site,https://stripe.com/,2026-12-24
+tappaysdk.com,TapPay 付款,finance,yes,,site,https://docs.tappaysdk.com/tutorial/zh/home.html,2026-12-25
+visa.com,Visa,finance,yes,,page,https://www.visa.com.tw/,2026-12-25
+i-pass.com.tw,一卡通,finance,,,site,https://www.i-pass.com.tw/,2026-12-24
+ctbcbank.com,中國信託銀行,finance,,,site,https://www.ctbcbank.com/,2026-12-24
+post.gov.tw,中華郵政,finance,,,site,https://www.post.gov.tw/,2026-12-24
+yuanta.com.tw,元大證券,finance,,,site,https://www.yuanta.com.tw/,2026-12-25
+yuantabank.com.tw,元大銀行,finance,,,site,https://www.yuantabank.com.tw/,2026-12-25
+megabank.com.tw,兆豐銀行,finance,,,site,https://www.megabank.com.tw/,2026-12-25
+pxpayplus.com,全支付,finance,,,site,https://www.pxpayplus.com/,2026-12-24
+kgi.com.tw,凱基證券,finance,,,site,https://www.kgi.com.tw/,2026-12-25
+kgibank.com.tw,凱基銀行,finance,,,site,https://www.kgibank.com.tw/,2026-12-25
+richart.tw,台新 Richart,finance,,,site,https://richart.tw/,2026-12-24
+taishinbank.com.tw,台新銀行,finance,,,site,https://www.taishinbank.com.tw/,2026-12-24
+tcb-bank.com.tw,合作金庫銀行,finance,,,site,https://www.tcb-bank.com.tw/,2026-12-25
+cathay-cube.com.tw,國泰世華銀行,finance,,,site,https://www.cathay-cube.com.tw/,2026-12-25
+cathaybk.com.tw,國泰世華銀行,finance,,,site,https://www.cathaybk.com.tw/,2026-12-24
+cathaysec.com.tw,國泰證券,finance,,,site,https://www.cathaysec.com.tw/,2026-12-25
+landbank.com.tw,土地銀行,finance,,,site,https://www.landbank.com.tw/,2026-12-25
+fbs.com.tw,富邦證券,finance,,,site,https://www.fbs.com.tw/,2026-12-25
+fubon.com,富邦金控（含台北富邦銀行）,finance,,,site,https://www.fubon.com/,2026-12-24
+nextbank.com.tw,將來銀行,finance,,,site,https://www.nextbank.com.tw/,2026-12-25
+bankchb.com,彰化銀行,finance,,,site,https://www.bankchb.com/,2026-12-25
+easycard.com.tw,悠遊卡,finance,,,site,https://www.easycard.com.tw/,2026-12-24
+rakuten-bank.com.tw,樂天國際銀行,finance,,,site,https://www.rakuten-bank.com.tw/,2026-12-25
+sinopac.com,永豐金控,finance,,,site,https://www.sinopac.com/,2026-12-25
+sinotrade.com.tw,永豐金證券,finance,,,site,https://www.sinotrade.com.tw/,2026-12-25
+esunbank.com,玉山銀行,finance,,,site,https://www.esunbank.com/,2026-12-24
+esunbank.com.tw,玉山銀行,finance,,,site,https://www.esunbank.com.tw/,2026-12-24
+firstbank.com.tw,第一銀行,finance,,,site,https://www.firstbank.com.tw/,2026-12-25
+ecpay.com.tw,綠界科技付款,finance,yes,,site,https://www.ecpay.com.tw/,2026-12-25
+capital.com.tw,群益證券,finance,,,site,https://www.capital.com.tw/,2026-12-25
+twse.com.tw,臺灣證券交易所,finance,,,site,https://www.twse.com.tw/,2026-12-25
+bot.com.tw,臺灣銀行,finance,,,site,https://www.bot.com.tw/,2026-12-24
+hncb.com.tw,華南銀行,finance,,,site,https://www.hncb.com.tw/,2026-12-25
+newebpay.com,藍新金流付款,finance,yes,,site,https://www.newebpay.com/,2026-12-25
+jkopay.com,街口支付,finance,,,site,https://www.jkopay.com/,2026-12-24
+jkos.com,街口支付,finance,,,site,https://www.jkos.com/,2026-12-24
+feib.com.tw,遠東銀行,finance,,,site,https://www.feib.com.tw/,2026-12-25
+cnyes.com,鉅亨網,finance,,,site,https://www.cnyes.com/,2026-12-25
+cht.com.tw,中華電信,telecom,,,site,https://www.cht.com.tw/,2026-12-25
+hinet.net,中華電信 HiNet,telecom,,,certificate,https://hinet.net/,2026-12-25
+taiwanmobile.com,台灣大哥大,telecom,,,site,https://www.taiwanmobile.com/,2026-12-25
+fetnet.net,遠傳電信,telecom,,,site,https://www.fetnet.net/,2026-12-25
+coursera.org,Coursera,learning,,,site,https://www.coursera.org/,2026-12-25
+duolingo.com,Duolingo,learning,,,site,https://www.duolingo.com/,2026-12-25
+hahow.in,Hahow 好學校,learning,,,site,https://hahow.in/,2026-12-25
+quizlet.com,Quizlet,learning,,,site,https://quizlet.com/,2026-12-25
+ted.com,TED,learning,,,site,https://www.ted.com/,2026-12-25
+khanacademy.org,可汗學院,learning,,,site,https://www.khanacademy.org/,2026-12-25
+cwa.gov.tw,中央氣象署,gov,,,site,https://www.cwa.gov.tw/,2026-12-24
+nhi.gov.tw,健保署,gov,,,site,https://www.nhi.gov.tw/,2026-12-24
+gov.tw,台灣的政府機關,gov,,,site,https://www.gov.tw/,2026-12-24
+moda.gov.tw,數位發展部,gov,,,site,https://moda.gov.tw/,2026-12-24
+einvoice.nat.gov.tw,電子發票,gov,,,site,https://www.einvoice.nat.gov.tw/,2026-12-24
+bbc.com,BBC,news,,,site,https://www.bbc.com/zhongwen/trad,2026-12-25
+cnn.com,CNN,news,,,site,https://www.cnn.com/,2026-12-25
+ettoday.net,ETtoday,news,,,site,https://www.ettoday.net/,2026-12-24
+nhk.or.jp,NHK,news,,,site,https://www.nhk.or.jp/,2026-12-25
+tvbs.com.tw,TVBS,news,,,site,https://news.tvbs.com.tw/,2026-12-24
+setn.com,三立新聞網,news,,,site,https://www.setn.com/,2026-12-24
+upmedia.mg,上報,news,,,site,https://www.upmedia.mg/,2026-12-25
+rti.org.tw,中央廣播電臺,news,,,site,https://www.rti.org.tw/,2026-12-25
+cna.com.tw,中央社,news,,,site,https://www.cna.com.tw/,2026-12-24
+focustaiwan.tw,中央社,news,,,site,https://focustaiwan.tw/,2026-12-25
+chinatimes.com,中時新聞網,news,,,site,https://www.chinatimes.com/,2026-12-24
+pts.org.tw,公視,news,,,site,https://www.pts.org.tw/,2026-12-25
+businessweekly.com.tw,商業周刊,news,,,site,https://www.businessweekly.com.tw/,2026-12-25
+twreporter.org,報導者,news,,,site,https://www.twreporter.org/,2026-12-25
+cw.com.tw,天下雜誌,news,,,site,https://www.cw.com.tw/,2026-12-25
+bnext.com.tw,數位時代,news,,,site,https://www.bnext.com.tw/,2026-12-25
+newtalk.tw,新頭殼,news,,,site,https://newtalk.tw/,2026-12-25
+nytimes.com,紐約時報,news,,,site,https://www.nytimes.com/,2026-12-25
+udn.com,聯合新聞網,news,,,site,https://udn.com/,2026-12-24
+ltn.com.tw,自由時報,news,,,site,https://www.ltn.com.tw/,2026-12-24
+thenewslens.com,關鍵評論網,news,,,site,https://www.thenewslens.com/,2026-12-25
+storm.mg,風傳媒,news,,,site,https://www.storm.mg/,2026-12-25
+character.ai,Character.AI,ai,,,site,https://character.ai/,2026-12-25
+chatgpt.com,ChatGPT（OpenAI）,ai,,,site,https://chatgpt.com/,2026-12-24
+oaistatic.com,ChatGPT（OpenAI）,ai,,,page,https://chatgpt.com/,2026-12-24
+oaiusercontent.com,ChatGPT（OpenAI）,ai,,,page,https://chatgpt.com/,2026-12-24
+openai.com,ChatGPT（OpenAI）,ai,,,site,https://openai.com/,2026-12-24
+anthropic.com,Claude（Anthropic）,ai,,,site,https://www.anthropic.com/,2026-12-24
+claude.ai,Claude（Anthropic）,ai,,,site,https://claude.ai/,2026-12-24
+claudeusercontent.com,Claude（Anthropic）,ai,,,page,https://code.claude.com/docs/en/network-config,2026-12-25
+deepseek.com,DeepSeek,ai,,,site,https://www.deepseek.com/,2026-12-25
+gemini.google.com,Gemini（Google）,ai,,,site,https://gemini.google.com/,2026-12-24
+grok.com,Grok（xAI）,ai,,,site,https://grok.com/,2026-12-25
+x.ai,Grok（xAI）,ai,,,site,https://x.ai/,2026-12-25
+midjourney.com,Midjourney,ai,,,site,https://www.midjourney.com/,2026-12-25
+perplexity.ai,Perplexity,ai,,,site,https://www.perplexity.ai/,2026-12-24
+adobe.com,Adobe,work,,,site,https://www.adobe.com/,2026-12-25
+atlassian.com,Atlassian,work,,,site,https://www.atlassian.com/,2026-12-25
+canva.com,Canva,work,,,site,https://www.canva.com/,2026-12-24
+dropbox.com,Dropbox,work,,,site,https://www.dropbox.com/,2026-12-24
+evernote.com,Evernote,work,,,third-party,https://www.netify.ai/resources/domains/evernote.com,2026-12-25
+figma.com,Figma,work,,,site,https://www.figma.com/,2026-12-25
+github.com,GitHub,work,,,site,https://github.com/,2026-12-24
+githubassets.com,GitHub,work,,,page,https://github.com/,2026-12-25
+githubusercontent.com,GitHub,work,,,page,https://github.com/,2026-12-24
+gmail.com,Gmail,work,,,page,https://support.google.com/mail/answer/7126229,2026-12-25
+mail.google.com,Gmail,work,,,site,https://mail.google.com/,2026-12-24
+drive.google.com,Google 雲端硬碟,work,,,site,https://drive.google.com/,2026-12-24
+office.com,Microsoft 365,work,,,site,https://www.office.com/,2026-12-24
+office.net,Microsoft 365,work,,,page,https://learn.microsoft.com/en-us/microsoft-365/enterprise/urls-and-ip-address-ranges,2026-12-25
+office365.com,Microsoft 365,work,,,page,https://learn.microsoft.com/en-us/microsoft-365/enterprise/urls-and-ip-address-ranges,2026-12-25
+sharepoint.com,Microsoft 365,work,,,page,https://learn.microsoft.com/en-us/microsoft-365/enterprise/urls-and-ip-address-ranges,2026-12-25
+live.com,Microsoft 帳號與 Outlook,work,,,site,https://outlook.live.com/,2026-12-24
+notion.com,Notion,work,,,site,https://www.notion.com/,2026-12-24
+notion.so,Notion,work,,,page,https://www.notion.com/,2026-12-24
+slack-edge.com,Slack,work,,,page,https://slack.com/,2026-12-24
+slack.com,Slack,work,,,site,https://slack.com/,2026-12-24
+trello.com,Trello,work,,,site,https://trello.com/,2026-12-25
+webex.com,Webex,work,,,site,https://www.webex.com/,2026-12-25
+zoom.us,Zoom,work,,,site,https://zoom.us/,2026-12-24
+anoni.net,anoni.net 與 Vessel,web,,,site,https://anoni.net/,2026-12-25
+bing.com,Bing,web,yes,Microsoft,site,https://www.bing.com/,2026-12-24
+duckduckgo.com,DuckDuckGo,web,,,site,https://duckduckgo.com/,2026-12-24
+google.com,Google,web,yes,Google,site,https://www.google.com/,2026-12-24
+google.com.tw,Google,web,yes,Google,site,https://www.google.com.tw/,2026-12-24
+gstatic.com,Google,web,yes,Google,page,https://www.google.com/,2026-12-24
+googleusercontent.com,Google 的圖片與檔案,web,yes,Google,page,https://www.google.com/,2026-12-24
+googleapis.com,Google 的服務與 API,web,yes,Google,page,https://developers.google.com/fonts/docs/getting_started,2026-12-24
+gravatar.com,Gravatar 頭像,web,yes,,third-party,https://www.netify.ai/resources/domains/gravatar.com,2026-12-25
+naver.com,NAVER,web,,,site,https://www.naver.com/,2026-12-25
+yahoo.com,Yahoo,web,yes,Yahoo,site,https://tw.yahoo.com/,2026-12-24
+yimg.com,Yahoo,web,yes,Yahoo,page,https://tw.yahoo.com/,2026-12-24
+yahoo.co.jp,Yahoo! JAPAN,web,yes,Yahoo! JAPAN,site,https://www.yahoo.co.jp/,2026-12-25
+yahooapis.jp,Yahoo! JAPAN,web,yes,Yahoo! JAPAN,page,https://developer.yahoo.co.jp/webapi/map/openlocalplatform/v1/geocoder.html,2026-12-25
+yimg.jp,Yahoo! JAPAN,web,yes,Yahoo! JAPAN,page,https://www.yahoo.co.jp/,2026-12-25
+wikimedia.org,維基百科,web,,,page,https://www.wikipedia.org/,2026-12-24
+wikipedia.org,維基百科,web,,,site,https://www.wikipedia.org/,2026-12-24
+1password.com,1Password,security,,,site,https://1password.com/,2026-12-25
+authy.com,Authy 雙重驗證,security,,,site,https://www.authy.com/,2026-12-25
+bitwarden.com,Bitwarden,security,,,site,https://bitwarden.com/,2026-12-25
+bitwarden.net,Bitwarden,security,,,page,https://bitwarden.com/help/bitwarden-addresses/,2026-12-25
+digicert.com,DigiCert 憑證檢查,security,yes,,site,https://www.digicert.com/,2026-12-25
+duosecurity.com,Duo 雙重驗證,security,,,third-party,https://www.netify.ai/resources/domains/duosecurity.com,2026-12-25
+expressvpn.com,ExpressVPN,security,,,site,https://www.expressvpn.com/,2026-12-25
+recaptcha.net,Google reCAPTCHA,security,yes,Google,page,https://developers.google.com/recaptcha/docs/faq,2026-12-25
+hcaptcha.com,hCaptcha,security,yes,,site,https://www.hcaptcha.com/,2026-12-25
+lastpass.com,LastPass,security,,,site,https://www.lastpass.com/,2026-12-25
+lencr.org,Let's Encrypt 憑證檢查,security,yes,,page,https://letsencrypt.org/docs/lencr.org/,2026-12-25
+nordvpn.com,NordVPN,security,,,site,https://nordvpn.com/,2026-12-25
+okta.com,Okta 登入,security,yes,,site,https://www.okta.com/,2026-12-25
+proton.me,Proton,security,,,site,https://proton.me/,2026-12-25
+protonmail.ch,Proton,security,,,site,https://protonmail.ch/,2026-12-25
+riskified.com,Riskified 防詐,security,yes,Riskified,site,https://www.riskified.com/,2026-12-25
+sift.com,Sift 防詐,security,yes,Sift,page,https://developers.sift.com/docs,2026-12-25
+siftscience.com,Sift 防詐,security,yes,Sift,page,https://developers.sift.com/docs/curl/apis-overview,2026-12-25
+tailscale.com,Tailscale,security,,,site,https://tailscale.com/,2026-12-25
+itunes.apple.com,App Store,system,,,page,https://support.apple.com/en-us/101555,2026-12-24
+itunes.com,App Store,system,,,site,https://itunes.com/,2026-12-25
+mzstatic.com,App Store、Apple Music 的圖片,system,yes,Apple,page,https://support.apple.com/en-us/101555,2026-12-24
+aaplimg.com,Apple,system,yes,Apple,third-party,https://www.netify.ai/resources/domains/aaplimg.com,2026-12-25
+apple-dns.net,Apple,system,yes,Apple,third-party,https://www.netify.ai/resources/domains/apple-dns.net,2026-12-25
+apple.com,Apple,system,yes,Apple,site,https://support.apple.com/en-us/101555,2026-12-24
+cdn-apple.com,Apple,system,yes,Apple,page,https://support.apple.com/en-us/101555,2026-12-24
+edge.apple,Apple,system,yes,Apple,registry,https://www.iana.org/domains/root/db/apple.html,2026-12-25
+safebrowsing.apple,Apple,system,yes,Apple,registry,https://www.iana.org/domains/root/db/apple.html,2026-12-25
+apple-relay.apple.com,Apple Intelligence 的雲端運算（Private Cloud Compute）,system,yes,Apple,page,https://support.apple.com/en-us/101555,2026-12-25
+apple-relay.cloudflare.com,Apple Intelligence 的雲端運算（Private Cloud Compute）,system,yes,Apple,page,https://support.apple.com/en-us/101555,2026-12-25
+apple-relay.fastly-edge.com,Apple Intelligence 的雲端運算（Private Cloud Compute）,system,yes,Apple,page,https://support.apple.com/en-us/101555,2026-12-25
+cp4.cloudflare.com,Apple Intelligence 的雲端運算（Private Cloud Compute）,system,yes,Apple,page,https://support.apple.com/en-us/101555,2026-12-25
+apple.news,Apple News,system,yes,Apple,site,https://apple.news/,2026-12-25
+apple-mapkit.com,Apple 地圖,system,yes,Apple,third-party,https://www.netify.ai/resources/domains/apple-mapkit.com,2026-12-25
+push.apple.com,Apple 推播通知,system,yes,Apple,page,https://support.apple.com/en-us/101555,2026-12-24
+icloud-content.com,iCloud,system,yes,Apple,page,https://support.apple.com/en-us/101555,2026-12-24
+icloud.com,iCloud,system,yes,Apple,page,https://support.apple.com/en-us/101555,2026-12-24
+microsoft.com,Microsoft,system,yes,Microsoft,site,https://www.microsoft.com/,2026-12-24
+msftconnecttest.com,Microsoft,system,yes,Microsoft,page,https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-overview,2026-12-25
+windowsupdate.com,Microsoft,system,yes,Microsoft,page,https://learn.microsoft.com/en-us/windows/privacy/manage-windows-11-endpoints,2026-12-25
+oppo.com,OPPO,system,,,site,https://www.oppo.com/tw/,2026-12-25
+samsung.com,Samsung,system,,,site,https://www.samsung.com/tw/,2026-12-24
+xiaomi.com,小米,system,,,page,https://www.mi.com/global/,2026-12-25
+ntp.org,網路校時（NTP）,system,yes,,page,https://www.ntppool.org/en/use.html,2026-12-25
+adjust.com,Adjust,analytics,yes,Adjust,site,https://www.adjust.com/,2026-12-24
+adjust.net.in,Adjust,analytics,yes,Adjust,third-party,https://www.netify.ai/resources/domains/adjust.net.in,2026-12-25
+adjust.world,Adjust,analytics,yes,Adjust,third-party,https://www.netify.ai/resources/domains/adjust.world,2026-12-25
+demdex.net,Adobe Analytics 與廣告,analytics,yes,Adobe,third-party,https://www.netify.ai/resources/domains/demdex.net,2026-12-25
+omtrdc.net,Adobe Analytics 與廣告,analytics,yes,Adobe,third-party,https://www.netify.ai/resources/domains/omtrdc.net,2026-12-25
+airship.com,Airship,analytics,yes,Airship,third-party,https://www.netify.ai/resources/domains/airship.com,2026-12-25
+urbanairship.com,Airship,analytics,yes,Airship,third-party,https://www.netify.ai/resources/domains/urbanairship.com,2026-12-25
+amplitude.com,Amplitude,analytics,yes,Amplitude,site,https://amplitude.com/,2026-12-24
+appsflyer.com,AppsFlyer,analytics,yes,AppsFlyer,site,https://www.appsflyer.com/,2026-12-24
+appsflyersdk.com,AppsFlyer,analytics,yes,AppsFlyer,third-party,https://www.netify.ai/resources/domains/appsflyersdk.com,2026-12-24
+app.link,Branch,analytics,yes,Branch,third-party,https://www.netify.ai/resources/domains/app.link,2026-12-25
+branch.io,Branch,analytics,yes,Branch,site,https://www.branch.io/,2026-12-24
+braze.com,Braze,analytics,yes,Braze,third-party,https://www.netify.ai/resources/domains/braze.com,2026-12-25
+bugsnag.com,BugSnag,analytics,yes,BugSnag,third-party,https://www.netify.ai/resources/domains/bugsnag.com,2026-12-25
+chartbeat.net,Chartbeat,analytics,yes,Chartbeat,third-party,https://www.netify.ai/resources/domains/chartbeat.net,2026-12-25
+clevertap-prod.com,CleverTap,analytics,yes,CleverTap,third-party,https://www.netify.ai/resources/domains/clevertap-prod.com,2026-12-25
+scorecardresearch.com,Comscore,analytics,yes,Comscore,third-party,https://www.netify.ai/resources/domains/scorecardresearch.com,2026-12-25
+datadoghq.com,Datadog,analytics,yes,Datadog,third-party,https://www.netify.ai/resources/domains/datadoghq.com,2026-12-25
+crashlytics.com,Firebase Crashlytics,analytics,yes,Google,third-party,https://www.netify.ai/resources/domains/crashlytics.com,2026-12-24
+flurry.com,Flurry,analytics,yes,Flurry,third-party,https://www.netify.ai/resources/domains/flurry.com,2026-12-25
+fullstory.com,FullStory,analytics,yes,FullStory,third-party,https://www.netify.ai/resources/domains/fullstory.com,2026-12-25
+google-analytics.com,Google Analytics,analytics,yes,Google,page,https://developers.google.com/tag-platform/security/guides/csp,2026-12-24
+app-analytics-services.com,Google Analytics for Firebase,analytics,yes,Google,third-party,https://www.netify.ai/resources/domains/app-analytics-services.com,2026-12-25
+app-measurement.com,Google Analytics for Firebase,analytics,yes,Google,third-party,https://trackers.tweasel.org/t/google/app-measurement/,2026-12-24
+googletagmanager.com,Google Tag Manager,analytics,yes,Google,page,https://developers.google.com/tag-platform/security/guides/csp,2026-12-24
+heapanalytics.com,Heap,analytics,yes,Heap,third-party,https://www.netify.ai/resources/domains/heapanalytics.com,2026-12-25
+hotjar.com,Hotjar,analytics,yes,Hotjar,site,https://www.hotjar.com/,2026-12-24
+intercom.io,Intercom 客服,analytics,yes,Intercom,page,https://www.intercom.com/help/en/articles/3894-using-intercom-with-content-security-policy,2026-12-25
+kochava.com,Kochava,analytics,yes,Kochava,third-party,https://www.netify.ai/resources/domains/kochava.com,2026-12-25
+launchdarkly.com,LaunchDarkly,analytics,yes,LaunchDarkly,third-party,https://www.netify.ai/resources/domains/launchdarkly.com,2026-12-25
+instabug.com,Luciq（Instabug）,analytics,yes,Luciq,third-party,https://www.netify.ai/resources/domains/instabug.com,2026-12-25
+clarity.ms,Microsoft Clarity,analytics,yes,Microsoft,page,https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-csp,2026-12-25
+mixpanel.com,Mixpanel,analytics,yes,Mixpanel,site,https://mixpanel.com/,2026-12-24
+moengage.com,MoEngage,analytics,yes,MoEngage,third-party,https://www.netify.ai/resources/domains/moengage.com,2026-12-25
+newrelic.com,New Relic,analytics,yes,New Relic,third-party,https://www.netify.ai/resources/domains/newrelic.com,2026-12-25
+nr-data.net,New Relic,analytics,yes,New Relic,page,https://docs.newrelic.com/docs/new-relic-solutions/get-started/networks/,2026-12-25
+onesignal.com,OneSignal 推播,analytics,yes,OneSignal,site,https://onesignal.com/,2026-12-24
+cookielaw.org,OneTrust 的 Cookie 同意視窗,analytics,yes,OneTrust,third-party,https://www.netify.ai/resources/domains/cookielaw.org,2026-12-25
+onetrust.com,OneTrust 的 Cookie 同意視窗,analytics,yes,OneTrust,site,https://www.onetrust.com/,2026-12-25
+optimizely.com,Optimizely,analytics,yes,Optimizely,third-party,https://www.netify.ai/resources/domains/optimizely.com,2026-12-25
+posthog.com,PostHog,analytics,yes,PostHog,page,https://github.com/PostHog/posthog-ios/blob/main/PostHog/PostHogConfig.swift,2026-12-25
+quantserve.com,Quantcast,analytics,yes,Quantcast,third-party,https://www.netify.ai/resources/domains/quantserve.com,2026-12-25
+revenuecat.com,RevenueCat App 內訂閱,analytics,yes,RevenueCat,site,https://www.revenuecat.com/,2026-12-25
+segment.com,Segment,analytics,yes,Segment,third-party,https://www.netify.ai/resources/domains/segment.com,2026-12-25
+segment.io,Segment,analytics,yes,Segment,third-party,https://www.netify.ai/resources/domains/segment.io,2026-12-25
+sentry.io,Sentry,analytics,yes,Sentry,site,https://sentry.io/,2026-12-24
+singular.net,Singular,analytics,yes,Singular,third-party,https://www.netify.ai/resources/domains/singular.net,2026-12-25
+statsig.com,Statsig,analytics,yes,Statsig,third-party,https://www.netify.ai/resources/domains/statsig.com,2026-12-25
+trustarc.com,TrustArc 的 Cookie 同意視窗,analytics,yes,TrustArc,third-party,https://www.netify.ai/resources/domains/trustarc.com,2026-12-25
+zendesk.com,Zendesk 客服,analytics,yes,Zendesk,site,https://www.zendesk.com/,2026-12-25
+umeng.com,友盟（Umeng）,analytics,yes,Umeng,third-party,https://www.netify.ai/resources/domains/umeng.com,2026-12-25
+amazon-adsystem.com,Amazon 廣告,ads,yes,Amazon,third-party,https://www.netify.ai/resources/domains/amazon-adsystem.com,2026-12-25
+botbonnie.com,Appier BotBonnie,ads,yes,Appier,site,https://www.botbonnie.com/,2026-12-25
+applovin.com,AppLovin,ads,yes,AppLovin,site,https://www.applovin.com/,2026-12-24
+applvn.com,AppLovin,ads,yes,AppLovin,third-party,https://www.netify.ai/resources/domains/applvn.com,2026-12-25
+bidmachine.io,BidMachine,ads,yes,BidMachine,third-party,https://www.netify.ai/resources/domains/bidmachine.io,2026-12-25
+bidswitch.net,BidSwitch,ads,yes,BidSwitch,third-party,https://www.netify.ai/resources/domains/bidswitch.net,2026-12-25
+chartboost.com,Chartboost,ads,yes,Chartboost,third-party,https://www.netify.ai/resources/domains/chartboost.com,2026-12-25
+criteo.com,Criteo,ads,yes,Criteo,site,https://www.criteo.com/,2026-12-24
+criteo.net,Criteo,ads,yes,Criteo,third-party,https://www.netify.ai/resources/domains/criteo.net,2026-12-25
+fyber.com,Digital Turbine,ads,yes,Digital Turbine,third-party,https://www.netify.ai/resources/domains/fyber.com,2026-12-25
+inner-active.mobi,Digital Turbine,ads,yes,Digital Turbine,third-party,https://www.netify.ai/resources/domains/inner-active.mobi,2026-12-25
+doubleverify.com,DoubleVerify,ads,yes,DoubleVerify,third-party,https://www.netify.ai/resources/domains/doubleverify.com,2026-12-25
+smartadserver.com,Equativ,ads,yes,Equativ,third-party,https://www.netify.ai/resources/domains/smartadserver.com,2026-12-25
+doubleclick.net,Google 廣告,ads,yes,Google,page,https://developers.google.com/publisher-tag/guides/content-security-policy,2026-12-24
+googleadservices.com,Google 廣告,ads,yes,Google,page,https://developers.google.com/tag-platform/security/guides/csp,2026-12-24
+googlesyndication.com,Google 廣告,ads,yes,Google,page,https://developers.google.com/tag-platform/security/guides/csp,2026-12-24
+googletagservices.com,Google 廣告,ads,yes,Google,third-party,https://www.netify.ai/resources/domains/googletagservices.com,2026-12-25
+casalemedia.com,Index Exchange,ads,yes,Index Exchange,third-party,https://www.netify.ai/resources/domains/casalemedia.com,2026-12-25
+inmobi.com,InMobi,ads,yes,InMobi,third-party,https://www.netify.ai/resources/domains/inmobi.com,2026-12-25
+adsafeprotected.com,Integral Ad Science,ads,yes,Integral Ad Science,third-party,https://www.netify.ai/resources/domains/adsafeprotected.com,2026-12-25
+ironsrc.com,ironSource（Unity）,ads,yes,Unity,third-party,https://www.netify.ai/resources/domains/ironsrc.com,2026-12-25
+liftoff.io,Liftoff,ads,yes,Liftoff,third-party,https://www.netify.ai/resources/domains/liftoff.io,2026-12-25
+rubiconproject.com,Magnite,ads,yes,Magnite,third-party,https://www.netify.ai/resources/domains/rubiconproject.com,2026-12-25
+mintegral.com,Mintegral,ads,yes,Mintegral,third-party,https://www.netify.ai/resources/domains/mintegral.com,2026-12-25
+rayjump.com,Mintegral,ads,yes,Mintegral,third-party,https://www.netify.ai/resources/domains/rayjump.com,2026-12-25
+moatads.com,Moat,ads,yes,Moat,third-party,https://www.netify.ai/resources/domains/moatads.com,2026-12-25
+moloco.com,Moloco,ads,yes,Moloco,third-party,https://www.netify.ai/resources/domains/moloco.com,2026-12-25
+openx.net,OpenX,ads,yes,OpenX,third-party,https://www.netify.ai/resources/domains/openx.net,2026-12-25
+outbrain.com,Outbrain,ads,yes,Outbrain,third-party,https://www.netify.ai/resources/domains/outbrain.com,2026-12-25
+pangle.io,Pangle,ads,yes,Pangle,third-party,https://www.netify.ai/resources/domains/pangle.io,2026-12-25
+pangleglobal.com,Pangle,ads,yes,Pangle,third-party,https://www.netify.ai/resources/domains/pangleglobal.com,2026-12-25
+pubmatic.com,PubMatic,ads,yes,PubMatic,third-party,https://www.netify.ai/resources/domains/pubmatic.com,2026-12-25
+sharethrough.com,Sharethrough,ads,yes,Sharethrough,third-party,https://www.netify.ai/resources/domains/sharethrough.com,2026-12-25
+smaato.net,Smaato,ads,yes,Smaato,third-party,https://www.netify.ai/resources/domains/smaato.net,2026-12-25
+taboola.com,Taboola,ads,yes,Taboola,site,https://www.taboola.com/,2026-12-24
+tapjoy.com,Tapjoy,ads,yes,Tapjoy,third-party,https://www.netify.ai/resources/domains/tapjoy.com,2026-12-25
+teads.tv,Teads,ads,yes,Teads,page,https://www.teads.com/,2026-12-25
+adsrvr.org,The Trade Desk,ads,yes,The Trade Desk,third-party,https://www.netify.ai/resources/domains/adsrvr.org,2026-12-25
+3lift.com,TripleLift,ads,yes,TripleLift,third-party,https://www.netify.ai/resources/domains/3lift.com,2026-12-25
+unity3d.com,Unity 遊戲引擎與廣告,ads,yes,Unity,site,https://unity3d.com/,2026-12-24
+vungle.com,Vungle,ads,yes,Vungle,third-party,https://www.netify.ai/resources/domains/vungle.com,2026-12-25
+adnxs.com,Xandr（AppNexus）,ads,yes,Xandr,third-party,https://www.netify.ai/resources/domains/adnxs.com,2026-12-25
+yieldmo.com,Yieldmo,ads,yes,Yieldmo,third-party,https://www.netify.ai/resources/domains/yieldmo.com,2026-12-25
+typekit.net,Adobe Fonts,hosting,yes,,third-party,https://www.netify.ai/resources/domains/typekit.net,2026-12-25
+akadns.net,Akamai 的內容傳遞,hosting,yes,,third-party,https://www.netify.ai/resources/domains/akadns.net,2026-12-25
+akamai.net,Akamai 的內容傳遞,hosting,yes,,third-party,https://www.netify.ai/resources/domains/akamai.net,2026-12-25
+akamaiedge.net,Akamai 的內容傳遞,hosting,yes,,third-party,https://www.netify.ai/resources/domains/akamaiedge.net,2026-12-25
+akamaihd.net,Akamai 的內容傳遞,hosting,yes,,page,https://techdocs.akamai.com/,2026-12-24
+akamaized.net,Akamai 的內容傳遞,hosting,yes,,page,https://techdocs.akamai.com/property-mgr/docs/use-akamai-shared-cert,2026-12-24
+edgekey.net,Akamai 的內容傳遞,hosting,yes,,page,https://techdocs.akamai.com/property-mgr/reference/create-edge-hostnames,2026-12-25
+edgesuite.net,Akamai 的內容傳遞,hosting,yes,,page,https://techdocs.akamai.com/property-mgr/reference/create-edge-hostnames,2026-12-25
+cloudfront.net,Amazon 的內容傳遞（CloudFront）,hosting,yes,,page,https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/distribution-web-values-returned.html,2026-12-24
+amazonaws.com,Amazon 的雲端主機（AWS）,hosting,yes,,page,https://docs.aws.amazon.com/general/latest/gr/s3.html,2026-12-24
+cloudflare.com,Cloudflare,hosting,yes,,site,https://www.cloudflare.com/,2026-12-24
+cloudflare.net,Cloudflare,hosting,yes,,page,https://developers.cloudflare.com/dns/zone-setups/partial-setup/setup/,2026-12-25
+pages.dev,Cloudflare,hosting,yes,,page,https://developers.cloudflare.com/pages/configuration/preview-deployments/,2026-12-25
+r2.dev,Cloudflare,hosting,yes,,page,https://developers.cloudflare.com/r2/buckets/public-buckets/,2026-12-25
+workers.dev,Cloudflare,hosting,yes,,page,https://developers.cloudflare.com/workers/configuration/routing/workers-dev/,2026-12-25
+fastly.net,Fastly 的內容傳遞,hosting,yes,,certificate,https://global.ssl.fastly.net/,2026-12-24
+github.io,GitHub Pages,hosting,yes,,page,https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages,2026-12-25
+cloudfunctions.net,Google 的雲端主機,hosting,yes,,page,https://firebase.google.com/docs/functions/http-events,2026-12-25
+firebaseapp.com,Google 的雲端主機,hosting,yes,,page,https://firebase.google.com/docs/hosting/quickstart,2026-12-25
+run.app,Google 的雲端主機,hosting,yes,,page,https://cloud.google.com/run/docs/triggering/https-request,2026-12-25
+web.app,Google 的雲端主機,hosting,yes,,page,https://firebase.google.com/docs/hosting/quickstart,2026-12-25
+herokuapp.com,Heroku,hosting,yes,,page,https://devcenter.heroku.com/articles/custom-domains,2026-12-25
+jquery.com,jQuery,hosting,yes,,site,https://releases.jquery.com/,2026-12-25
+jsdelivr.net,jsDelivr,hosting,yes,,page,https://www.jsdelivr.com/,2026-12-24
+azureedge.net,Microsoft 的內容傳遞（Azure）,hosting,yes,,page,https://learn.microsoft.com/en-us/azure/cdn/cdn-create-new-endpoint,2026-12-24
+windows.net,Microsoft 的雲端主機（Azure）,hosting,yes,,page,https://learn.microsoft.com/en-us/azure/storage/common/storage-account-overview,2026-12-24
+netlify.app,Netlify,hosting,yes,,page,https://docs.netlify.com/manage/domains/get-started-with-domains/,2026-12-25
+oraclecloud.com,Oracle 的雲端主機,hosting,yes,,page,https://docs.oracle.com/en-us/iaas/api/,2026-12-25
+vercel.app,Vercel,hosting,yes,,page,https://vercel.com/docs/deployments/generated-urls,2026-12-25

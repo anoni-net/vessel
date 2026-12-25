@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import csv
 import io
 import json
 import os
@@ -419,6 +420,78 @@ class Checks(Base):
         del old["ads_bytes"]
         path.write_text(json.dumps(old))
         self.assertNotIn("ads_traffic_share", self.ads_traffic(conn=[self.conn("C1", "198.51.100.1", 100, 50)]))
+
+    def split(self, *names, at=T0, flows=None, hours=30, who="10.8.1.3", **kw):
+        """The traffic part of a report on connections to these names, 100 bytes up and 100 down each, a day and more in."""
+        for h in (0, hours):
+            analyze.merge("n1", {(who, analyze.hour_of(T0 + h * 3600)): [0, 0]}, logs(), self.lists)
+        rows = [{**self.conn(f"C{i}-{at}", f"198.51.100.{i + 1}", 100, 100, who=who), "ts": at, "proto": "tcp", "id.orig_p": 50000 + i}
+                for i in range(len(names))]
+        ssl = [{"ts": at, "id.orig_h": who, "uid": r["uid"], "server_name": n} for r, n in zip(rows, names, strict=True) if n]
+        analyze.merge("n1", {(who, analyze.hour_of(at)): [100 * len(names), 100 * len(names)]}, logs(conn=rows, ssl=ssl, **kw), self.lists)
+        return analyze.report("n1", who)["traffic"]
+
+    def test_traffic_is_divided_into_broad_kinds_and_names_no_service(self):
+        names = ("r1.googlevideo.com", "audio-fa.scdn.co", "obs.line-scdn.net", "www.instagram.com", "cf.shopee.tw",
+                 "gateway.icloud.com", "www.esunbank.com.tw", "www.nhi.gov.tw", "nordvpn.com", "somewhere.example")
+        self.assertEqual(self.split(*names), {"kinds": {"video": 0.2, "social": 0.2, "shopping": 0.1, "system": 0.1}, "companies": [], "others": 0})
+        # money, government, VPNs and names nobody has looked up are the rest: neither the report nor the state has them
+        kept = json.loads(analyze.state_path("n1", "10.8.1.3").read_text())
+        self.assertEqual(set(kept["kinds"]), {"video", "social", "shopping", "system"})
+        text = json.dumps(analyze.report("n1", "10.8.1.3")) + json.dumps(kept)
+        for word in ("googlevideo", "line", "LINE", "instagram", "Meta", "shopee", "esunbank", "nordvpn", "somewhere", "198.51.100"):
+            self.assertNotIn(word, text)
+
+    def test_the_companies_sent_the_most_are_named_and_the_others_are_one_sum(self):
+        got = self.split("events.appsflyersdk.com", "t.appsflyer.com", "api3.siftscience.com", "o1.ingest.sentry.io", "api.amplitude.com",
+                         "app.adjust.com", "api.mixpanel.com", "cdn.ad.example")
+        self.assertEqual(got["kinds"], {"ads": 1.0})
+        self.assertEqual(got["companies"], [{"name": "AppsFlyer", "up": 200}] + [{"name": n, "up": 100} for n in ("Adjust", "Amplitude", "Mixpanel", "Sentry")])
+        self.assertEqual(got["others"], 200)
+
+    def test_a_service_on_the_ad_list_has_no_name_unless_apps_have_it_built_in(self):
+        self.lists["ads"] = {"log.shopee.tw", "graph.facebook.com"}
+        got = self.split("log.shopee.tw", "graph.facebook.com", "www.facebook.com")
+        self.assertEqual((got["companies"], got["others"]), ([{"name": "Meta", "up": 100}], 100))
+        self.assertEqual(got["kinds"], {"ads": 0.67, "social": 0.33})
+        with analyze.SERVICES_FILES[1].open(encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                if row["company"]:
+                    self.assertEqual(row["shared"], "yes", row["domain"])
+
+    def test_a_connection_longer_than_a_capture_keeps_its_kind_and_not_where_it_went(self):
+        self.split("r1.googlevideo.com")
+        # the same connection in the captures after, without its handshake, and one never seen with a name
+        self.split(None, at=T0 + 300)
+        got = self.split(None, None, at=T0 + 600)
+        self.assertEqual(got["kinds"], {"video": 0.75})
+        kept = json.loads(analyze.state_path("n1", "10.8.1.3").read_text())
+        self.assertEqual([f[:2] for f in kept["flows"].values()], [["video", ""]])
+        self.assertTrue(all(len(tag) == 32 for tag in kept["flows"]))
+        # forgotten an hour after it was last seen: a port used again later is another connection
+        self.split("x.example", at=T0 + 600 + analyze.FLOW_SECONDS)
+        self.assertEqual(self.split(None, at=T0 + 700 + analyze.FLOW_SECONDS)["kinds"], {"video": 0.5})
+        self.assertNotIn("flows", json.dumps(analyze.report("n1", "10.8.1.3")))
+
+    def test_the_kinds_wait_for_a_day_and_an_inspection_from_before_has_none(self):
+        self.assertIsNone(self.split("line.me", hours=1))
+        path = analyze.state_path("n1", "10.8.1.3")
+        old = json.loads(path.read_text())
+        for k in ("kinds", "companies", "flows"):
+            del old[k]
+        path.write_text(json.dumps(old))
+        analyze.merge("n1", {("10.8.1.3", analyze.hour_of(T0 + 48 * 3600)): [10, 10]}, logs(), self.lists)
+        self.assertNotIn("traffic", analyze.report("n1", "10.8.1.3"))
+
+    def test_without_the_table_of_services_nothing_is_divided(self):
+        self.lists[analyze.SERVICES] = {}
+        self.assertEqual(self.split("line.me", "cdn.ad.example"), {"kinds": {}, "companies": [], "others": 0})
+
+    def test_a_leaders_summary_has_nothing_of_the_traffic(self):
+        self.split("t.appsflyer.com", "line.me")
+        text = json.dumps(analyze.summary("n1", "10.8.1.3"))
+        for word in ("traffic", "AppsFlyer", "social", "kinds\": {"):
+            self.assertNotIn(word, text)
 
     @staticmethod
     def tcp(ip, port, state="SF", who="10.8.1.3", proto="tcp"):

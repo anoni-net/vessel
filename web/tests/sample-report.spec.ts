@@ -31,7 +31,7 @@ test("from the home page to a sample report anyone can read, every card of it ma
   await expect(page.getByTestId("inspect-hit")).toHaveCount(2);
   await expect(page.getByTestId("inspect-hit").filter({ hasText: "magsrv.com" }).getByTestId("inspect-hit-blocked")).toHaveText("Vessel 擋下其中 2 次，1 次沒有擋下");
   // every card says it is a sample, and a note goes before each part
-  await expect(page.getByTestId("sample-mark")).toHaveCount(4);
+  await expect(page.getByTestId("sample-mark")).toHaveCount(5);
   for (const card of await page.locator(".inspect-report > .card").all()) await expect(card.getByTestId("sample-mark")).toHaveText("範例資料");
   await expect(page.locator(".sample-note")).toHaveCount(3);
   await expect(page.getByTestId("sample-note-findings")).toContainText("你連過的其他網站不會出現");
@@ -74,7 +74,7 @@ test("the other case: stalkerware every night, a known threat with the steps to 
   await expect(page.getByTestId("inspect-verdict").getByRole("heading", { name: "接下來可以做" })).toBeVisible();
   await expect(page.getByTestId("inspect-hit").filter({ hasText: "sync-collector.example" }).getByTestId("inspect-hit-blocked")).toHaveText("Vessel 沒有擋下");
   await expect(page.getByTestId("inspect-timers").locator("summary")).toHaveText("有 2 個目的地定時連線（約每 15 分鐘）");
-  await expect(page.getByTestId("sample-mark")).toHaveCount(4);
+  await expect(page.getByTestId("sample-mark")).toHaveCount(5);
   // the marked hours: at night, when the phone should be asleep
   await expect(page.locator(".inspect-report .tile--threat").first()).toBeVisible();
 });

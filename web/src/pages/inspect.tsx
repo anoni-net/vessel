@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { ApiError, type Device, type Inspection, type Me, api, last } from "../api.ts";
 import { announce } from "../announce.ts";
 import { useCtx } from "../context.ts";
-import { formatBytes, formatCount, formatDate, formatDay, formatStamp, formatTime } from "../format.ts";
+import { formatBytes, formatCount, formatDate, formatDay, formatSmallBytes, formatStamp, formatTime } from "../format.ts";
 import { focusLater } from "../focus.ts";
 import { errorText, fmt } from "../i18n/index.ts";
 import { Icon } from "../icons.tsx";
@@ -78,6 +78,13 @@ export interface Report {
    * seen with; no site. Absent from reports of inspections that began before it was counted (2026-11-14).
    */
   ads_traffic_share?: number;
+  /**
+   * Since 2026-12-25, absent before: the share of all the traffic that went to each of a few broad kinds of service
+   * (analyze.py's TRAFFIC_KINDS and `ads`, to a hundredth, the rest in none), and the ad, statistics and tracking
+   * companies sent the most, with the bytes sent to them and to the `others`. No site, app or hour. Null until the
+   * inspection spans a day.
+   */
+  traffic?: { kinds: Record<string, number>; companies: { name: string; up: number }[]; others: number } | null;
   /**
    * How the device's connections went, counted since 2026-11-14, absent before: TCP connections made to a port outside the
    * everyday ones (no port is kept), connections tried to a home or office network, and of the other TCP connections, how
@@ -1765,14 +1772,72 @@ export function ReportView({ report, locale, span, limits = true, sample, notes 
             {figure(t["inspect.report.dns"], t["inspect.report.dnsHelp"], formatCount(locale, report.dns?.total ?? 0))}
             {figure(t["inspect.report.nx"], t["inspect.report.nxHelp"], percent(report.dns?.nx_share ?? 0))}
             {figure(t["inspect.report.ads"], t["inspect.report.adsHelp"], percent(report.dns?.ads_share ?? 0))}
-            {report.ads_traffic_share !== undefined && figure(t["inspect.report.adsTraffic"], t["inspect.report.adsTrafficNote"], percent(report.ads_traffic_share), "inspect-ads-traffic")}
+            {/* the kinds of traffic have a share for these of their own, which counts more than the ad list */}
+            {report.ads_traffic_share !== undefined && !report.traffic && figure(t["inspect.report.adsTraffic"], t["inspect.report.adsTrafficNote"], percent(report.ads_traffic_share), "inspect-ads-traffic")}
             {infos.map(({ id, test, value }) => figure(t[`inspect.${id}.figure`], t[`inspect.${id}.why`], value, `${test}-figure`))}
             {/* the share of a night is only a share of the nights there were: on the first day it says when it started */}
             {figure(t["inspect.report.idle"], t["inspect.report.idleHelp"], coverage.total_hours >= 24 ? percent(nightShare(report.hours ?? [])) : t["inspect.report.idleLater"], "inspect-idle")}
           </dl>
         </details>
       </div>
+      <TrafficSplit report={report} locale={locale} mark={mark} />
       {limits && <p class="muted small">{t["inspect.report.limits"]}</p>}
+    </div>
+  );
+}
+
+/** The broad kinds a report's traffic divides into, the most first, and what is in none of them last. */
+export function trafficKinds(traffic: NonNullable<Report["traffic"]>) {
+  const known = Object.entries(traffic.kinds).filter(([kind]) => (TRAFFIC_KINDS as readonly string[]).includes(kind)) as [TrafficKind, number][];
+  const rest = Math.max(0, 1 - known.reduce((sum, [, share]) => sum + share, 0));
+  return [...known.sort((a, b) => b[1] - a[1]), ["other", rest] as const].map(([kind, share]) => ({ kind, share }));
+}
+const TRAFFIC_KINDS = ["video", "social", "game", "shopping", "web", "system", "ads"] as const;
+type TrafficKind = (typeof TRAFFIC_KINDS)[number];
+
+/**
+ * Where the traffic went: a few broad kinds, and the ad, statistics and tracking companies sent the most. For
+ * information: it changes nothing of what the report comes to, and names no site, app or time.
+ */
+function TrafficSplit({ report, locale, mark }: { report: Report; locale: ReturnType<typeof useCtx>["locale"]; mark: ComponentChildren }) {
+  const { t } = useCtx();
+  const traffic = report.traffic;
+  // nothing counted: a report from before, or an analysis host without its table of services
+  if (traffic === undefined || (traffic && !Object.keys(traffic.kinds).length)) return null;
+  return (
+    <div class="card card--flat stack inspect-split" data-testid="inspect-split">
+      {mark}
+      <h2>{t["inspect.split.title"]}</h2>
+      {!traffic ? <p class="muted small">{t["inspect.split.later"]}</p> : (
+        <>
+          <p class="muted small">{t["inspect.split.note"]}</p>
+          <div class="inspect-split__parts">
+            <div class="stack">
+              <h3>{t["inspect.split.kinds"]}</h3>
+              <ul class="plain split" data-testid="inspect-split-kinds">
+                {trafficKinds(traffic).map(({ kind, share }) => (
+                  <li data-kind={kind}>
+                    <span>{t[`inspect.split.kind.${kind}`]}</span>
+                    <span class="split__value">{Math.round(share * 100) || !share && kind === "other" ? `${Math.round(share * 100)}%` : t["inspect.split.little"]}</span>
+                    <svg class="split__bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width={Math.max(share * 100, 0.5)} height="6" /></svg>
+                  </li>
+                ))}
+              </ul>
+              <p class="muted small">{t["inspect.split.otherNote"]}</p>
+            </div>
+            <div class="stack">
+              <h3>{t["inspect.split.companies"]}</h3>
+              {traffic.companies.length + traffic.others > 0 ? (
+                <dl class="spec spec--figures" data-testid="inspect-split-companies">
+                  {traffic.companies.map((c) => <><dt>{c.name}</dt><dd>{formatSmallBytes(locale, c.up)}</dd></>)}
+                  {traffic.others > 0 && <><dt>{t["inspect.split.others"]}</dt><dd>{formatSmallBytes(locale, traffic.others)}</dd></>}
+                </dl>
+              ) : <p data-testid="inspect-split-none">{t["inspect.split.none"]}</p>}
+              <p class="muted small">{t["inspect.split.companiesNote"]}</p>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

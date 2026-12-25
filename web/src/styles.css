@@ -1560,6 +1560,18 @@ ul { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: colu
 .inspect-table__when { white-space: nowrap; }
 .inspect-table__when > span { display: block; }
 .spec--figures { grid-template-columns: minmax(0, 1fr) max-content; }
+/* where the traffic went: a name and its share on a line, the bar under both; the companies beside it on a wide screen */
+.split { display: grid; gap: 12px; }
+.split > li { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 4px 12px; }
+.split__value { font-variant-numeric: tabular-nums; }
+.split__bar { grid-column: 1 / -1; display: block; width: 100%; height: 6px; background: var(--grey); }
+.split__bar rect { fill: var(--ink); }
+.split > [data-kind="other"] rect { fill: var(--muted); }
+.inspect-split__parts { display: grid; gap: 24px; }
+.inspect-split .spec--figures > dd { text-align: end; }
+@media (min-width: 960px) {
+  .inspect-split__parts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; align-items: start; }
+}
 /* /sample-report/: a made-up report, every card labelled as a sample, with a note before each part */
 .sample-mark { width: fit-content; margin: 0 0 4px; padding: 2px 8px; border: 1px dashed var(--ink); border-radius: var(--radius); color: var(--ink); font-size: 13px; font-weight: 700; letter-spacing: 0.04em; }
 .inspect-report--sample > .card { border-style: dashed; }

@@ -28,6 +28,8 @@
 | 每小時的上傳與下載量 | 封包（分析後刪除，失敗 3 次的當下刪除，最多留 1 天） |
 | 每個目的地最近 48 次連線的時間，目的地以檢測專用的鑰匙雜湊，鑰匙只在狀態檔，檢測結束時一起刪除 | 明文的目的地，以及鑰匙以外的任何還原方式 |
 | 連往廣告與追蹤服務的流量總數 | 是哪些服務、什麼時候 |
+| 流量在幾個大類各占多少，以及送往各家廣告、統計與追蹤公司的資料量 | 是哪些網站或 App、什麼時候 |
+| 進行中的連線屬於哪個大類、哪家公司與最後出現的時間，連線以檢測專用的鑰匙雜湊 | 連線的兩端與名稱 |
 | DNS 查詢的總數、查無此網域（節點的名單擋下的不算）與廣告追蹤的比例 | 造訪過的網站與查詢過的網域 |
 | 命中名單的網域或伺服器位址、造訪次數、第一次與最後一次的時間、出現過的小時、它同時列在哪幾份名單上，以及跟蹤軟體命中所屬的 App 名稱 | 查無此網域的名稱 |
 | 繞過節點 DNS 的次數，包含連往加密 DNS 伺服器的連線數 | Zeek 的紀錄 |
@@ -54,6 +56,15 @@
 使用舊版加密的連線以 Zeek 的 `ssl.log` 計算，看連線最後採用的版本（`version` 是 `SSLv2`、`SSLv3`、`TLSv10` 或 `TLSv11`），每條連線算一次，只留下次數。DTLS 的版本編號不同，不算在內。握手在每條連線前 12 個完整複製的封包裡，截斷不影響。開始計算之前已經在進行的檢測，報告不寫這一項，負責人的摘要也沒有。
 
 連往廣告與追蹤服務的流量跟每小時的流量一樣，用封包 IP 表頭裡的長度加總，依協定、兩端的位址與連接埠對回 Zeek `conn.log` 的連線（`flow_bytes()`）。不用 Zeek 的 `orig_ip_bytes` 與 `resp_ip_bytes`，它們不計入被節點截斷的封包，每條連線只算到前 12 個封包。2026-12-12 用研究檢測的資料比對，一台手機三天半的下載量 Zeek 只算到 81 MB，表頭加總是 5.6 GB。同一份封包裡連接埠被重複使用時，Zeek 有兩筆連線，流量只計入第一筆。連線的名稱依序看 SNI、HTTP 的 Host，沒有時用同一批 DNS 查詢回答的位址對回查詢的名稱，名稱在廣告名單上就計入。查詢在更早的批次、被裝置快取的連線對不到名稱，比例只會偏低。只留下位元組數，報告輸出它占全部流量的比例（`ads_traffic_share`）。選擇擋廣告與追蹤的裝置，查詢在節點就被擋下，比例接近 0 是正常的。開始計算之前已經在進行的檢測，報告不寫這一項，負責人的摘要也沒有。
+
+流量的分布（報告的 `traffic`）把全部流量分成幾個大類，並列出收到最多資料的廣告、統計與追蹤公司。連線的名稱照上一段的方式取得，用 `tools/research/services.csv`（研究檢測的「連往哪些服務」用的同一份對照表）對到類別與公司：
+
+- 大類只有七種（`TRAFFIC_KINDS` 與 `ads`）：影音與音樂、社群與通訊、遊戲、購物與餐飲與交通、搜尋與新聞與工作、手機與電腦系統，以及廣告、統計與追蹤。金融、政府、電信、VPN 與密碼管理工具、共用的主機，以及對照表沒有的名稱都不保存，報告頁把剩下的比例寫成「其他」。取得別人手機的人可以自行按同意開啟檢測，所以報告不寫出個別的服務（toomore/anoni-net-ws#461）
+- 廣告、統計與追蹤包含廣告名單上的名稱，以及對照表裡屬於廣告、統計與防詐的服務。節點擋下廣告名單的裝置，剩下的多半是後者。`ads_traffic_share` 仍然只算廣告名單，報告頁有 `traffic` 時不顯示它
+- 公司名稱取自對照表的 `company` 欄，只列出上傳量最多的 5 家（`COMPANIES`），其他的合成一個總數。只有很多 App 與網站都會內建的服務才填 `company`，某個 App 自己的統計網域在廣告名單上時，算進「其他公司」，不寫出名稱
+- 一條連線的名稱只出現在握手的那一份封包，持續很久的影片與通話，在之後的封包裡沒有名稱。2026-12-25 用自測資料量，不處理的話有 35% 的流量對不到類別。所以狀態檔另外記住進行中的連線：兩端的位址與連接埠用檢測專用的鑰匙（`key`）雜湊，只存大類、公司與最後出現的時間，最多 5,000 條（`FLOW_MAX`），超過 1 小時（`FLOW_SECONDS`）沒有出現的在下次分析時清除，檢測結束時一起刪除。不要改成保存明文的位址
+- 比例取到百分之一，檢測滿 24 小時（`TRAFFIC_HOURS`）才寫進報告，之前是 `null`。太早或太細，連續兩份報告的差異會透露這段時間用了什麼
+- 只供參考，不影響判定，也不進負責人的摘要。開始計算之前已經在進行的檢測，報告沒有這一項。主機上沒有對照表時也不計算
 
 連線的狀況取自 `conn.log`，連往節點解析器的連線不算：
 
@@ -224,10 +235,11 @@ python3 tools/research/research.py services --dir $R/<ID>-open --report $R/<ID>-
 |---|---|
 | `service`、`category` | 服務的名稱與類別，類別的清單在 `research.py` 的 `CATEGORIES`。同一個服務只能有一種類別 |
 | `shared` | `yes` 是其他 App 與網站也會連到的網域（登入、廣告、統計、雲端主機），看到連線不代表使用者用了那個服務 |
+| `company` | 公司的名稱，只填在很多 App 與網站都會內建的服務（`shared` 是 `yes`），用拉丁字母，三個語系的報告都直接顯示。一般檢測的報告用它列出收到資料的廣告、統計與追蹤公司 |
 | `basis` | 依據的種類：`site` 是服務自己的網站，`page` 是官方網頁或文件裡寫出這個網域，`certificate` 是 TLS 憑證寫出營運者或服務的網域，`registry` 是頂級網域的註冊資料寫出營運者（例如 `.apple`），`third-party` 是第三方公開的資料 |
 | `source`、`checked` | 依據的網址與查證的日期 |
 
-新增一筆時先找到公開的依據，找不到就不收。不轉錄其他專案的清單（例如 nDPI 是 LGPLv3，這個 repo 是 MIT）。從研究檢測看到還沒有收錄的網域時，只收一般人都能使用的公開服務，不收只有少數人會連的網域，例如個人網站、公司內部的系統。commit 與 PR 也不寫出網域是從檢測看到的，這個 repo 是公開的。補的時候依類別整批補，例如看到一家銀行就把常見的銀行一起補上，只補看到的網域，等於公開受測裝置連過哪裡。
+改了 `services.csv` 之後，也要複製到分析主機的 `/opt/vessel-inspect-app/`，一般檢測才會用到新的內容。新增一筆時先找到公開的依據，找不到就不收。不轉錄其他專案的清單（例如 nDPI 是 LGPLv3，這個 repo 是 MIT）。從研究檢測看到還沒有收錄的網域時，只收一般人都能使用的公開服務，不收只有少數人會連的網域，例如個人網站、公司內部的系統。commit 與 PR 也不寫出網域是從檢測看到的，這個 repo 是公開的。補的時候依類別整批補，例如看到一家銀行就把常見的銀行一起補上，只補看到的網域，等於公開受測裝置連過哪裡。
 
 ### 判讀
 
@@ -321,7 +333,7 @@ echo '63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  /tmp/age
 tar -xzf /tmp/age.tar.gz -C /tmp age/age && install -m 755 /tmp/age/age /usr/local/bin/age && age --version   # v1.4.0
 
 # 分析主機
-install -d /opt/vessel-inspect-app; cp inspect/recv.py inspect/analyze.py inspect/inspect-remote node/exclude.txt /opt/vessel-inspect-app/
+install -d /opt/vessel-inspect-app; cp inspect/recv.py inspect/analyze.py inspect/inspect-remote node/exclude.txt tools/research/services.csv /opt/vessel-inspect-app/
 install -d /opt/vessel-inspect-app/zeek && cp inspect/zeek/Dockerfile /opt/vessel-inspect-app/zeek/
 docker build --pull --no-cache -t localhost/vessel-zeek /opt/vessel-inspect-app/zeek
 printf 'VESSEL_INSPECT_LISTEN=<tailnet IP>:9400\nVESSEL_INSPECT_NODES=sg=<sg 節點的 tailnet IP> jp=<jp 節點的 tailnet IP>\nVESSEL_INSPECT_HOME=/var/lib/vessel-inspect\nVESSEL_INSPECT_EXCLUDE=/opt/vessel-inspect-app/exclude.txt\nVESSEL_INSPECT_AGE=/usr/local/bin/age\nVESSEL_INSPECT_REQUIRE_KEYS=1\n' > /etc/vessel-inspect.env

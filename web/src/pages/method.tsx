@@ -11,7 +11,7 @@ import { SectionHead } from "./section-head.tsx";
 // what is collected or who reads it changes this page too.
 const STEPS = ["1", "2", "3", "4"] as const;
 const LISTS = ["1", "2", "3", "4"] as const;
-const BEHAVIOUR = ["1", "2", "3", "4"] as const;
+const BEHAVIOUR = ["1", "2", "3", "4", "5"] as const;
 const LIMITS = ["1", "2", "3", "4"] as const;
 // api/app/policy.py: a page rendered ahead of time cannot ask for them
 const DAYS = { days: 7, research: 30, account: 14 }; // INSPECT_REPORT_DAYS, RESEARCH_REPORT_DAYS, RESEARCH_ACCOUNT_DAYS

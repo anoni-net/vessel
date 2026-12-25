@@ -1,6 +1,6 @@
 import { type Page, expect, test } from "@playwright/test";
 import {
-  ADS_TRAFFIC_REPORT, ALL_BLOCKED_REPORT, CAUTION_QUIET_REPORT, CAUTION_REPORT, TIMERS_QUIET_REPORT, TIMERS_REPORT, CONNS_QUIET_REPORT, CONNS_REPORT, DNS_QUIET_REPORT, DNS_REPORT, BLOCKED_REPORT, BYPASS_REPORT, CLEAN_PLAIN_REPORT, CLEAN_REPORT, CLEAN_TLS_REPORT, OLD_TLS_REPORT, PLAIN_REPORT, FULL_REPORT, KEY, MANY_REPORT, ONCE_ADS_REPORT, ONCE_LISTS_REPORT, ONCE_REPORT, ONCE_START, ONE_DAY_ADS_REPORT, SPYWARE_REPORT, SPYWARE_TWO_REPORT, THREAT_ADDRESS_REPORT, THREAT_ADS_REPORT, THREAT_APP_REPORT,
+  ADS_TRAFFIC_REPORT, ALL_BLOCKED_REPORT, CAUTION_QUIET_REPORT, CAUTION_REPORT, SPLIT_REPORT, TIMERS_QUIET_REPORT, TIMERS_REPORT, CONNS_QUIET_REPORT, CONNS_REPORT, DNS_QUIET_REPORT, DNS_REPORT, BLOCKED_REPORT, BYPASS_REPORT, CLEAN_PLAIN_REPORT, CLEAN_REPORT, CLEAN_TLS_REPORT, OLD_TLS_REPORT, PLAIN_REPORT, FULL_REPORT, KEY, MANY_REPORT, ONCE_ADS_REPORT, ONCE_LISTS_REPORT, ONCE_REPORT, ONCE_START, ONE_DAY_ADS_REPORT, SPYWARE_REPORT, SPYWARE_TWO_REPORT, THREAT_ADDRESS_REPORT, THREAT_ADS_REPORT, THREAT_APP_REPORT,
   THREAT_APPS_REPORT, THREAT_REPORT, WEEK_ADS_REPORT, WEEK_REPORT, WEEK_START, seal,
   AGE_CLI_REPORT, PQ_KEY, PQ_OTHER_KEY, PQ_PUBLIC, RESEARCH_CLI_REPORT, pqPublicOf, sealAge,
 } from "./inspect-fixtures.ts";
@@ -1057,6 +1057,39 @@ test.describe("the report says what it comes to, and when each site was seen", (
     await page.getByTestId("inspect-figures").locator(":scope > summary").click();
     await expect(page.getByTestId("inspect-ads-traffic")).toHaveCount(0);
     await expect(page.getByTestId("inspect-figure-help").filter({ hasText: "廣告與追蹤服務的流量比例" })).toHaveCount(0);
+  });
+
+  test("where the traffic went: broad kinds, the rest last, and the companies sent the most", async ({ page }) => {
+    await open(page, endedWith(SPLIT_REPORT));
+    const split = page.getByTestId("inspect-split");
+    await expect(split.getByRole("heading", { level: 2 })).toHaveText("流量的分布");
+    await expect(split.getByTestId("inspect-split-kinds").locator("li")).toHaveText([
+      "社群與通訊50%", "影音與音樂20%", "手機與電腦系統9%", "廣告、統計與追蹤不到 1%", "其他21%"]);
+    await expect(split.getByTestId("inspect-split-companies").locator("dt")).toHaveText(["Sift", "Google", "其他公司"]);
+    await expect(split.getByTestId("inspect-split-companies").locator("dd")).toHaveText(["1.8 MB", "350 KB", "59 KB"]);
+    await expect(split).toContainText("不代表裝置有問題");
+    // for information: the state is the lists' alone, and the older share of the ad list is not beside it
+    await expect(verdict(page)).toHaveAttribute("data-state", "check");
+    await page.getByTestId("inspect-figures").locator(":scope > summary").click();
+    await expect(page.getByTestId("inspect-ads-traffic")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  });
+
+  test("where the traffic went waits for a day, says when no company was sent anything, and is not in older reports", async ({ page }) => {
+    await open(page, endedWith({ ...SPLIT_REPORT, traffic: null }));
+    await expect(page.getByTestId("inspect-split")).toContainText("檢測滿一天之後顯示");
+    await expect(page.getByTestId("inspect-split-kinds")).toHaveCount(0);
+    await page.unrouteAll();
+    await open(page, endedWith({ ...SPLIT_REPORT, traffic: { kinds: { social: 1 }, companies: [], others: 0 } }));
+    await expect(page.getByTestId("inspect-split-none")).toContainText("沒有上傳資料到已知的");
+    await expect(page.getByTestId("inspect-split-kinds").locator("li").last()).toHaveText("其他0%");
+    // an analysis host without its table of services, and a report from before it was counted
+    for (const report of [{ ...SPLIT_REPORT, traffic: { kinds: {}, companies: [], others: 0 } }, TIMERS_QUIET_REPORT]) {
+      await page.unrouteAll();
+      await open(page, endedWith(report));
+      await expect(page.getByTestId("inspect-checks")).toBeVisible();
+      await expect(page.getByTestId("inspect-split")).toHaveCount(0);
+    }
   });
 
   test("each of the numbers has what it means behind a question mark, closed until asked", async ({ page }) => {
