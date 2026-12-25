@@ -1,6 +1,6 @@
 import { type Page, expect, test } from "@playwright/test";
 import {
-  ADS_TRAFFIC_REPORT, ALL_BLOCKED_REPORT, CAUTION_QUIET_REPORT, CAUTION_REPORT, TIMERS_QUIET_REPORT, TIMERS_REPORT, CONNS_QUIET_REPORT, CONNS_REPORT, DNS_QUIET_REPORT, DNS_REPORT, BLOCKED_REPORT, BYPASS_REPORT, CLEAN_PLAIN_REPORT, CLEAN_REPORT, CLEAN_TLS_REPORT, OLD_TLS_REPORT, PLAIN_REPORT, FULL_REPORT, KEY, MANY_REPORT, ONCE_ADS_REPORT, ONCE_LISTS_REPORT, ONCE_REPORT, ONCE_START, ONE_DAY_ADS_REPORT, SPYWARE_REPORT, SPYWARE_TWO_REPORT, THREAT_ADDRESS_REPORT, THREAT_ADS_REPORT, THREAT_APP_REPORT,
+  ADS_TRAFFIC_REPORT, ALL_BLOCKED_REPORT, CAUTION_QUIET_REPORT, CAUTION_REPORT, SPLIT_REPORT, TIMERS_QUIET_REPORT, TIMERS_REPORT, CONNS_QUIET_REPORT, CONNS_REPORT, DNS_QUIET_REPORT, DNS_REPORT, BLOCKED_REPORT, BYPASS_REPORT, CLEAN_PLAIN_REPORT, CLEAN_REPORT, CLEAN_TLS_REPORT, OLD_TLS_REPORT, PLAIN_REPORT, FULL_REPORT, KEY, MANY_REPORT, ONCE_ADS_REPORT, ONCE_LISTS_REPORT, ONCE_REPORT, ONCE_START, ONE_DAY_ADS_REPORT, SPYWARE_REPORT, SPYWARE_TWO_REPORT, THREAT_ADDRESS_REPORT, THREAT_ADS_REPORT, THREAT_APP_REPORT,
   THREAT_APPS_REPORT, THREAT_REPORT, WEEK_ADS_REPORT, WEEK_REPORT, WEEK_START, seal,
   AGE_CLI_REPORT, PQ_KEY, PQ_OTHER_KEY, PQ_PUBLIC, RESEARCH_CLI_REPORT, pqPublicOf, sealAge,
 } from "./inspect-fixtures.ts";
@@ -1057,6 +1057,54 @@ test.describe("the report says what it comes to, and when each site was seen", (
     await page.getByTestId("inspect-figures").locator(":scope > summary").click();
     await expect(page.getByTestId("inspect-ads-traffic")).toHaveCount(0);
     await expect(page.getByTestId("inspect-figure-help").filter({ hasText: "廣告與追蹤服務的流量比例" })).toHaveCount(0);
+  });
+
+  test("where the traffic went: the kinds, the small ones and the rest last, and the companies sent the most", async ({ page }) => {
+    await open(page, endedWith(SPLIT_REPORT));
+    const split = page.getByTestId("inspect-split");
+    await expect(split.getByRole("heading", { level: 2 })).toHaveText("流量的分布");
+    await expect(split.getByTestId("inspect-split-kinds").locator("li")).toHaveText(["社群50%", "影音20%", "手機與電腦系統9%", "其他21%"]);
+    await expect(split.getByTestId("inspect-split-companies").locator("dt")).toHaveText(["Sift", "Google", "其他公司"]);
+    await expect(split.getByTestId("inspect-split-companies").locator("dd")).toHaveText(["1.8 MB", "350 KB", "59 KB"]);
+    await expect(split).toContainText("不代表裝置有問題");
+    // for information: the state is the lists' alone, and the older share of the ad list is not beside it
+    await expect(verdict(page)).toHaveAttribute("data-state", "check");
+    await page.getByTestId("inspect-figures").locator(":scope > summary").click();
+    await expect(page.getByTestId("inspect-ads-traffic")).toHaveCount(0);
+  });
+
+  test("the services and sites reached, the first ten open and the rest folded, what a device sent as a name as text", async ({ page }) => {
+    await open(page, endedWith(SPLIT_REPORT));
+    const card = page.getByTestId("inspect-reached");
+    const services = card.getByTestId("inspect-services").locator("li");
+    await expect(services).toHaveCount(10);
+    await expect(services.first()).toContainText("Instagram");
+    await expect(services.first()).toContainText("社群");
+    await expect(services.first()).toContainText("cdninstagram.com");
+    await expect(services.first()).toContainText("1,234 次連線，出現在 41 個小時");
+    await expect(services.first()).toContainText("900 MB");
+    await expect(services.nth(1)).toContainText("玉山銀行");
+    await card.getByTestId("inspect-services-more").locator("summary").click();
+    await expect(card.getByTestId("inspect-services-more").locator("li")).toHaveCount(2);
+    const sites = card.getByTestId("inspect-sites");
+    await expect(sites.locator("summary")).toHaveText("9 個還沒查出屬於哪個服務的網站");
+    await sites.locator("summary").click();
+    await expect(sites.locator("li").last().locator("code")).toHaveText("<b>odd</b>.example");
+    await expect(sites.getByTestId("inspect-sites-rest")).toContainText("另外 7 個網站沒有列出");
+    await expect(card.getByTestId("inspect-unnamed")).toContainText("有 677 次連線看不到名稱");
+    await expect(card).toContainText("對方也看得到");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  });
+
+  test("nothing reached says so, and a report from before the sites were kept has none of it", async ({ page }) => {
+    await open(page, endedWith({ ...SPLIT_REPORT, traffic: { kinds: {}, companies: [], others: 0, services: [], sites: [] } }));
+    await expect(page.getByTestId("inspect-split-none")).toContainText("沒有上傳資料到已知的");
+    await expect(page.getByTestId("inspect-reached")).toContainText("檢測期間沒有看到連往的服務或網站");
+    await page.unrouteAll();
+    await open(page, endedWith(TIMERS_QUIET_REPORT));
+    await expect(page.getByTestId("inspect-checks")).toBeVisible();
+    await expect(page.getByTestId("inspect-split")).toHaveCount(0);
+    await expect(page.getByTestId("inspect-reached")).toHaveCount(0);
   });
 
   test("each of the numbers has what it means behind a question mark, closed until asked", async ({ page }) => {

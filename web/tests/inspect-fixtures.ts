@@ -216,6 +216,26 @@ export const TIMERS_QUIET_REPORT = { ...CAUTION_QUIET_REPORT, timers: { count: 0
 /** The same week with three destinations, about every 15 minutes. */
 export const TIMERS_REPORT = { ...CAUTION_QUIET_REPORT, timers: { count: 3, minutes: 15 } };
 
+const reached = (name: string, up: number, down: number, more = {}) => ({ name, count: 1234, up, down, hours: 41, first: 1_794_000_000, last: 1_794_300_000, ...more });
+
+/** The week from analyze.py since it also lists what was reached (2026-12-25): what no kind has is the rest, 21%. */
+export const SPLIT_REPORT = {
+  ...TIMERS_QUIET_REPORT,
+  traffic: {
+    kinds: { ads: 0.001, finance: 0.004, social: 0.5, system: 0.09, video: 0.2 },
+    companies: [{ name: "Sift", up: 1_800_000 }, { name: "Google", up: 350_000 }],
+    others: 59_000,
+    services: [
+      reached("Instagram", 1_200_000, 900_000_000, { kind: "social", domains: ["cdninstagram.com", "instagram.com"] }),
+      reached("玉山銀行", 90_000, 700_000, { kind: "finance", domains: ["esunbank.com.tw"], en: "E.SUN Bank", cn: "玉山银行" }),
+      ...Array.from({ length: 10 }, (_, i) => reached(`Service ${i}`, 1000, 1000, { kind: "web", domains: [`service${i}.example`] })),
+    ],
+    sites: [reached("unknown.example", 4000, 9000), reached("<b>odd</b>.example", 1000, 1000)],
+    more: { sites: 7, count: 20, up: 3000, down: 5000 },
+    unnamed: { count: 677, up: 5_300_000, down: 9_000_000 },
+  },
+};
+
 /** Stalkerware that an ad network's list has too. */
 export const THREAT_ADS_REPORT = {
   ...THREAT_REPORT,
