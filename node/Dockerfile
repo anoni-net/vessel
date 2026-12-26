@@ -40,7 +40,7 @@ FROM upstream AS awg
 COPY --from=build /out/amneziawg-go /usr/bin/amneziawg-go
 COPY --from=build /out/amneziawg-go.buildinfo /usr/share/vessel-node/amneziawg-go.buildinfo
 
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 # upgrade first: apk add installs what is missing and leaves the base image's own packages (zlib, musl) as they are
 RUN apk upgrade --no-cache \
  && apk add --no-cache bash iproute2 iptables conntrack-tools unbound ca-certificates \
