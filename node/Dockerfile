@@ -15,10 +15,10 @@
 # is made of run before it is built. To upgrade AmneziaWG: change AWG_VERSION and the upstream image's tag together
 # (node/test/awg-version-test.sh fails when they differ). Either way, then image.sh build, the tests in README.md's
 # 升級, and image.sh push.
-FROM amneziavpn/amneziawg-go:3.1.20261116@sha256:e6ac67745f024e3e41a4897b8e72f090cd15c375e42c7e3e6f9c981e057edafd AS upstream
+FROM amneziavpn/amneziawg-go:3.1.20261221@sha256:aaefcfbc0f730dfa06b38117034ed751a4ac8f0703fc840a2af7821729f5862d AS upstream
 
 FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS build
-ARG AWG_VERSION=v3.1.20261116
+ARG AWG_VERSION=v3.1.20261221
 RUN apk add --no-cache build-base
 COPY amneziawg-deps/go.mod /deps/go.mod
 WORKDIR /src
