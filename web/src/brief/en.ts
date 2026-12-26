@@ -50,7 +50,7 @@ export default {
     head: ["Where", "What is kept", "Who can read it", "When it is deleted"],
     rows: [
       ["Vessel node", "Nothing, handled in memory only", "Nobody", "Sent on as soon as it is copied"],
-      ["Analysis host", "Totals and the sites matched against lists; for a research inspection, encrypted packets and connection logs", "An ordinary inspection is analysed by software; research data cannot be opened here", "Packets once analysed; research data 30 days after the end"],
+      ["Analysis host", "Totals and the sites connected to; for a research inspection, encrypted packets and connection logs", "An ordinary inspection is analysed by software; research data cannot be opened here", "Packets once analysed; totals and sites when the inspection ends; research data 30 days after the end"],
       ["Research review", "The opened copy of a research inspection, kept off every host", "Vessel, by human review with Claude (through Anthropic's API) to organise it, unless the owner chose otherwise", "Once the research report is on the site"],
       ["The portal", "Encrypted reports", "Only the owner, with their own key", "7 days after an ordinary inspection ends, 30 after a research one"],
     ],
@@ -61,7 +61,7 @@ export default {
     lead: "A report says whether the connections show anything suspicious. It cannot prove whether a device was compromised.",
     lists: [
       { title: "Public threat lists", items: ["Spyware: the indicators collected by MVT", "Stalkerware: the French association Echap's list", "Malicious sites and threat intelligence: HaGeZi and DNSBunker", "In a research inspection, published reports on BADBAZAAR and MOONSHINE"] },
-      { title: "How the connections behave", items: ["Connecting to the same place at a steady interval", "Lookups made around the VPN", "Names that look made up by a program", "Uncommon ports and outdated encryption"] },
+      { title: "How the connections behave", items: ["Connecting to the same place at a steady interval", "Lookups made around the VPN", "Names that look made up by a program", "Uncommon ports and outdated encryption", "Services and sites reached, and tracking companies"] },
       { title: "What needs device forensics", items: ["Apps, files and settings on the device", "What is inside encrypted connections", "Spyware not on any list yet", "Anything done while Vessel is off"] },
     ],
     foot: "A match with a list can be a false alarm. Nothing found means only that no known sign appeared during the inspection.",

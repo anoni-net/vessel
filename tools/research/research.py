@@ -999,10 +999,11 @@ def write_apps(folder, report, out):
 # Which service a domain belongs to: written for this, each row with the page or certificate that says so. Not an app:
 # what a device reached may be the service's app, its site in a browser, or a piece of it inside another app (shared).
 SERVICES = Path(__file__).resolve().parent / "services.csv"
-SERVICES_FIELDS = ("domain", "service", "category", "shared", "basis", "source", "checked")
+SERVICES_FIELDS = ("domain", "service", "service_en", "service_cn", "category", "shared", "company", "basis", "source", "checked")
 CATEGORIES = {"messaging": "通訊", "social": "社群", "video": "影音", "music": "音樂", "game": "遊戲", "shopping": "購物",
-              "food": "餐飲與外送", "travel": "交通與旅遊", "finance": "金融與支付", "gov": "政府服務", "news": "新聞",
-              "ai": "AI 服務", "work": "工作與檔案", "web": "搜尋與網路服務", "system": "手機與電腦系統", "analytics": "使用統計與回報",
+              "food": "餐飲與外送", "travel": "交通與旅遊", "finance": "金融與支付", "telecom": "電信",
+              "learning": "學習", "gov": "政府服務", "news": "新聞", "ai": "AI 服務", "work": "工作與檔案",
+              "web": "搜尋與網路服務", "security": "安全與驗證", "system": "手機與電腦系統", "analytics": "使用統計與回報",
               "ads": "廣告", "hosting": "共用的主機"}
 USED = "services-used"  # .csv and .json, what `services` writes
 USED_FIELDS = ("service", "category", "shared", "domains", "connections", "named_by_lookup", "up_bytes", "down_bytes", "days",

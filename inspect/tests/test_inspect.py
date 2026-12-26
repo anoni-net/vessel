@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import csv
 import io
 import json
 import os
@@ -386,7 +387,7 @@ class Checks(Base):
     def conn(uid, ip, up, down, who="10.8.1.3"):
         return {"ts": T0, "id.orig_h": who, "uid": uid, "id.resp_h": ip, "id.resp_p": 443, "orig_ip_bytes": up, "resp_ip_bytes": down}
 
-    def test_the_traffic_to_ad_services_is_a_share_of_all_and_names_no_site(self):
+    def test_the_traffic_to_ad_services_is_a_share_of_all(self):
         r = self.ads_traffic(
             ssl=[{"ts": T0, "id.orig_h": "10.8.1.3", "uid": "C1", "server_name": "cdn.ad.example"},
                  {"ts": T0, "id.orig_h": "10.8.1.3", "uid": "C2", "server_name": "news.example"}],
@@ -397,8 +398,6 @@ class Checks(Base):
                   self.conn("C3", "198.51.100.3", 20, 30), self.conn("C4", "198.51.100.9", 25, 25),
                   self.conn("C5", "198.51.100.4", 40, 40), self.conn("C6", "198.51.100.9", 999, 999, who="10.8.1.4")])
         self.assertEqual(r["ads_traffic_share"], 0.25)
-        text = json.dumps(r) + analyze.state_path("n1", "10.8.1.3").read_text()
-        self.assertNotIn("ad.example", text)
         self.assertNotIn("ads_traffic", json.dumps(analyze.summary("n1", "10.8.1.3")))
 
     def test_the_traffic_to_ad_services_comes_from_the_packets_not_zeeks_counts(self):
@@ -419,6 +418,110 @@ class Checks(Base):
         del old["ads_bytes"]
         path.write_text(json.dumps(old))
         self.assertNotIn("ads_traffic_share", self.ads_traffic(conn=[self.conn("C1", "198.51.100.1", 100, 50)]))
+
+    def reached(self, *names, at=T0, up=100, who="10.8.1.3"):
+        """The traffic part of a report on connections to these names (None: no name seen), `up` bytes up and 100 down each."""
+        rows = [{**self.conn(f"C{i}-{at}", f"198.51.100.{i + 1}", up, 100, who=who), "ts": at, "proto": "tcp", "id.orig_p": 50000 + i}
+                for i in range(len(names))]
+        ssl = [{"ts": at, "id.orig_h": who, "uid": r["uid"], "server_name": n} for r, n in zip(rows, names, strict=True) if n]
+        analyze.merge("n1", {(who, analyze.hour_of(at)): [up * len(names), 100 * len(names)]}, logs(conn=rows, ssl=ssl), self.lists)
+        return analyze.report("n1", who)["traffic"]
+
+    def test_the_services_and_the_sites_a_device_reached(self):
+        self.reached("obs.line-scdn.net", "gateway.line.me", "www.esunbank.com.tw", "a.unknown.example", "b.unknown.example")
+        got = self.reached("gateway.line.me", at=T0 + 7200)
+        line, bank = got["services"]
+        self.assertEqual(line, {"name": "LINE", "kind": "messaging", "domains": ["line-scdn.net", "line.me"], "count": 3, "up": 300,
+                                "down": 300, "hours": 2, "first": T0, "last": T0 + 7200})
+        # the name in the other languages, where it is not the same
+        self.assertEqual((bank["name"], bank["en"], bank["cn"], bank["kind"]), ("玉山銀行", "E.SUN Bank", "玉山银行", "finance"))
+        # a name nobody has looked up is its registered domain, and not the whole name
+        self.assertEqual([(r["name"], r["count"]) for r in got["sites"]], [("unknown.example", 2)])
+        self.assertNotIn("a.unknown", json.dumps(got) + analyze.state_path("n1", "10.8.1.3").read_text())
+        self.assertEqual(got["kinds"], {"messaging": 0.5, "finance": 0.167})
+        self.assertNotIn("more", got)
+
+    def test_everything_reached_adds_up_to_the_connections(self):
+        self.lists["ads"] = {"log.shopee.tw"}
+        got = self.reached("line.me", "log.shopee.tw", "cf.shopee.tw", "x.cloudfront.net", "one.example", None, "203.0.113.7", up=50)
+        rows = [*got["services"], *got["sites"], got["unnamed"]]
+        self.assertEqual([sum(r[k] for r in rows) for k in ("count", "up", "down")], [7, 350, 700])
+        self.assertEqual({r["name"] for r in got["sites"]}, {"one.example", "203.0.113.7"})
+        # a service's names on the ad list are its traffic, and ads in the kinds
+        self.assertEqual(next(r["up"] for r in got["services"] if r["name"] == "蝦皮購物"), 100)
+        self.assertEqual(got["kinds"], {"ads": 0.143, "hosting": 0.143, "messaging": 0.143, "shopping": 0.143})
+
+    def test_the_companies_sent_the_most_are_named_and_the_others_are_one_sum(self):
+        got = self.reached("events.appsflyersdk.com", "t.appsflyer.com", "api3.siftscience.com", "o1.ingest.sentry.io", "api.amplitude.com",
+                           "app.adjust.com", "api.mixpanel.com", "cdn.ad.example")
+        self.assertEqual(got["kinds"], {"ads": 1})
+        self.assertEqual(got["companies"], [{"name": "AppsFlyer", "up": 200}] + [{"name": n, "up": 100} for n in ("Adjust", "Amplitude", "Mixpanel", "Sentry")])
+        self.assertEqual(got["others"], 200)
+
+    def test_a_connection_longer_than_a_capture_keeps_its_site_and_is_one(self):
+        self.reached("r1.googlevideo.com")
+        # the same connection in the captures after, without its handshake, and one never seen with a name
+        self.reached(None, at=T0 + 300)
+        got = self.reached(None, None, at=T0 + 600)
+        self.assertEqual((got["services"][0]["name"], got["services"][0]["count"], got["services"][0]["up"]), ("YouTube", 1, 300))
+        self.assertEqual(got["unnamed"], {"count": 1, "up": 100, "down": 100})
+        kept = json.loads(analyze.state_path("n1", "10.8.1.3").read_text())
+        self.assertEqual([f[0] for f in kept["flows"].values()], ["googlevideo.com"])
+        self.assertTrue(all(len(tag) == 32 for tag in kept["flows"]))
+        self.assertNotIn("198.51.100", json.dumps(kept))
+        # forgotten an hour after it was last seen: a port used again later is another connection
+        self.reached("x.example", at=T0 + 600 + analyze.FLOW_SECONDS)
+        self.assertEqual(self.reached(None, at=T0 + 700 + analyze.FLOW_SECONDS)["services"][0]["up"], 300)
+
+    def test_what_a_device_sends_as_a_name_is_kept_only_if_it_is_one(self):
+        got = self.reached("<script>.example", "a b.example", "x" * 80, "=1+1", "printer.local")
+        self.assertEqual((got["services"], got["sites"], got["unnamed"]["count"]), ([], [], 5))
+        for name, site in (("WWW.Example.COM.TW.", "example.com.tw"), ("a.b.example", "b.example"), ("notline.me", "notline.me"),
+                           ("mail.google.com", "mail.google.com"), ("www.google.com", "google.com")):
+            self.assertEqual(analyze.site_of(name, self.lists[analyze.SERVICES]), site)
+
+    def test_the_local_network_and_the_resolver_are_not_places_reached(self):
+        rows = [self.conn("C1", "192.168.1.5", 10, 10), self.conn("C2", "10.8.1.1", 10, 10)]
+        analyze.merge("n1", {}, logs(conn=rows), self.lists)
+        self.assertEqual(analyze.report("n1", "10.8.1.3")["traffic"], {"kinds": {}, "companies": [], "others": 0, "services": [], "sites": []})
+
+    def test_a_long_list_of_sites_says_how_many_more(self):
+        with mock.patch.object(analyze, "SITES_LISTED", 2), mock.patch.object(analyze, "SITES_MAX", 4):
+            got = self.reached(*(f"site{i}.example" for i in range(6)))
+        self.assertEqual((len(got["sites"]), got["more"]), (2, {"sites": 2, "count": 2, "up": 200, "down": 200}))
+        self.assertEqual(got["unnamed"]["count"], 2)
+
+    def test_an_inspection_from_before_has_no_sites(self):
+        self.reached("line.me")
+        path = analyze.state_path("n1", "10.8.1.3")
+        old = json.loads(path.read_text())
+        for k in ("sites", "flows"):
+            del old[k]
+        path.write_text(json.dumps(old))
+        self.assertIsNone(analyze.load_state("n1", "10.8.1.3")["sites"])
+        analyze.merge("n1", {}, logs(conn=[self.conn("C9", "198.51.100.1", 1, 1)]), self.lists)
+        self.assertNotIn("traffic", analyze.report("n1", "10.8.1.3"))
+
+    def test_a_broken_table_of_services_does_not_stop_the_lists(self):
+        broken = analyze.HOME / "services.csv"
+        for text in (b"domain,service\nline.me,LINE\n", b"domain,category,company\n\xff\xfe", b""):
+            broken.write_bytes(text)
+            with self.subTest(text=text), mock.patch.object(analyze, "SERVICES_FILES", (broken,)), redirect_stderr(io.StringIO()) as said:
+                self.lists = analyze.load_lists()
+                self.assertEqual((self.lists[analyze.SERVICES], analyze.status()["services"]), ({}, 0))
+                analyze.clear("n1", "10.8.1.3")
+                analyze.merge("n1", {}, logs(dns=[dns("tracker.example")]), self.lists)
+                self.assertEqual([f["name"] for f in analyze.report("n1", "10.8.1.3")["findings"]], ["tracker.example"])
+                # what was reached is still listed, by its domain
+                self.assertEqual([r["name"] for r in self.reached("gateway.line.me")["sites"]], ["line.me"])
+                self.assertNotIn("line.me", said.getvalue())
+        self.assertGreater(analyze.status()["services"], 400)
+
+    def test_a_leaders_summary_has_nothing_of_what_was_reached(self):
+        self.reached("t.appsflyer.com", "line.me", "one.example")
+        text = json.dumps(analyze.summary("n1", "10.8.1.3"))
+        for word in ("traffic", "AppsFlyer", "LINE", "example", "messaging"):
+            self.assertNotIn(word, text)
 
     @staticmethod
     def tcp(ip, port, state="SF", who="10.8.1.3", proto="tcp"):
@@ -1113,10 +1216,11 @@ class Timers(Base):
                 for i in range(9)]
         r = self.merge(conn=c2 + apple + long + odd, ssl=c2_ssl + apple_ssl, quic=quic)
         self.assertEqual(r["timers"], {"count": 2, "minutes": 10})
-        state = analyze.state_path("n1", "10.8.1.3").read_text()
-        for name in ("c2.example", "poll.example", "198.51.100.10", "icloud"):
-            self.assertNotIn(name, state)
-        key = json.loads(state)["key"]
+        # the times are kept beside a hash, not beside the sites the state lists
+        state = json.loads(analyze.state_path("n1", "10.8.1.3").read_text())
+        self.assertTrue(state["timers"] and all(len(tag) == 32 for tag in state["timers"]))
+        self.assertNotIn("198.51.100.10", json.dumps(state))
+        key = state["key"]
         self.assertNotIn(key, json.dumps(r))
         self.assertNotIn("timers", json.dumps(analyze.summary("n1", "10.8.1.3")))
 

@@ -26,9 +26,11 @@
 | 留下 | 不留下 |
 |---|---|
 | 每小時的上傳與下載量 | 封包（分析後刪除，失敗 3 次的當下刪除，最多留 1 天） |
-| 每個目的地最近 48 次連線的時間，目的地以檢測專用的鑰匙雜湊，鑰匙只在狀態檔，檢測結束時一起刪除 | 明文的目的地，以及鑰匙以外的任何還原方式 |
+| 每個目的地最近 48 次連線的時間，目的地以檢測專用的鑰匙雜湊，鑰匙只在狀態檔，檢測結束時一起刪除 | 這些時間對應到哪個目的地，以及鑰匙以外的任何還原方式 |
 | 連往廣告與追蹤服務的流量總數 | 是哪些服務、什麼時候 |
-| DNS 查詢的總數、查無此網域（節點的名單擋下的不算）與廣告追蹤的比例 | 造訪過的網站與查詢過的網域 |
+| 連過的網站（以網域計）各自的連線次數、流量、出現的小時、第一次與最後一次的時間 | 完整的主機名稱與網址、是哪個 App |
+| 進行中的連線屬於哪個網站與最後出現的時間，連線以檢測專用的鑰匙雜湊 | 連線兩端的位址與連接埠 |
+| DNS 查詢的總數、查無此網域（節點的名單擋下的不算）與廣告追蹤的比例 | 查詢過、但沒有連上的網域 |
 | 命中名單的網域或伺服器位址、造訪次數、第一次與最後一次的時間、出現過的小時、它同時列在哪幾份名單上，以及跟蹤軟體命中所屬的 App 名稱 | 查無此網域的名稱 |
 | 繞過節點 DNS 的次數，包含連往加密 DNS 伺服器的連線數 | Zeek 的紀錄 |
 | 沒有加密的網頁連線（明文 HTTP）的次數 | 沒有加密的連線連往哪裡、什麼時候 |
@@ -54,6 +56,17 @@
 使用舊版加密的連線以 Zeek 的 `ssl.log` 計算，看連線最後採用的版本（`version` 是 `SSLv2`、`SSLv3`、`TLSv10` 或 `TLSv11`），每條連線算一次，只留下次數。DTLS 的版本編號不同，不算在內。握手在每條連線前 12 個完整複製的封包裡，截斷不影響。開始計算之前已經在進行的檢測，報告不寫這一項，負責人的摘要也沒有。
 
 連往廣告與追蹤服務的流量跟每小時的流量一樣，用封包 IP 表頭裡的長度加總，依協定、兩端的位址與連接埠對回 Zeek `conn.log` 的連線（`flow_bytes()`）。不用 Zeek 的 `orig_ip_bytes` 與 `resp_ip_bytes`，它們不計入被節點截斷的封包，每條連線只算到前 12 個封包。2026-12-12 用研究檢測的資料比對，一台手機三天半的下載量 Zeek 只算到 81 MB，表頭加總是 5.6 GB。同一份封包裡連接埠被重複使用時，Zeek 有兩筆連線，流量只計入第一筆。連線的名稱依序看 SNI、HTTP 的 Host，沒有時用同一批 DNS 查詢回答的位址對回查詢的名稱，名稱在廣告名單上就計入。查詢在更早的批次、被裝置快取的連線對不到名稱，比例只會偏低。只留下位元組數，報告輸出它占全部流量的比例（`ads_traffic_share`）。選擇擋廣告與追蹤的裝置，查詢在節點就被擋下，比例接近 0 是正常的。開始計算之前已經在進行的檢測，報告不寫這一項，負責人的摘要也沒有。
+
+連往的服務與網站（報告的 `traffic`）列出裝置連過的每個網站，並依服務與類別加總。連線的名稱照上一段的方式取得，用 `tools/research/services.csv`（研究檢測的「連往哪些服務」用的同一份對照表）對到服務：
+
+- 狀態檔的 `sites` 以網域為單位：對照表裡最長的網域，或註冊的網域（`site_of()`），不留完整的主機名稱與網址。每個網域記連線次數、上傳與下載量、出現的小時、第一次與最後一次的時間，最多 5,000 個（`SITES_MAX`）。沒有名稱的連線合成一筆，區域網路與節點的解析器不算
+- 檢測期間 `sites` 以明文存在分析主機的狀態檔，結束時整理成加密的報告，`clear` 與 `purge` 刪除。研究檢測同樣會產生一般檢測的報告，所以也有這份狀態檔
+- 服務名稱取自對照表，英文與簡體的報告用 `service_en` 與 `service_cn`。對照表沒有的網域各自一列，報告列出流量最多的 200 個（`SITES_LISTED`），其他的寫總數
+- 廣告、統計與追蹤包含廣告名單上的名稱，以及對照表裡屬於廣告、統計與防詐的服務。節點擋下廣告名單的裝置，剩下的多半是後者。`ads_traffic_share` 仍然只算廣告名單，報告頁有 `traffic` 時不顯示它。公司名稱取自對照表的 `company` 欄，列出上傳量最多的 5 家（`COMPANIES`）
+- 一條連線的名稱只出現在握手的那一份封包，持續很久的影片與通話，在之後的封包裡沒有名稱。2026-12-25 用自測資料量，不處理的話有 35% 的流量對不到網站。所以狀態檔另外記住進行中的連線（`flows`）：兩端的位址與連接埠用檢測專用的鑰匙（`key`）雜湊，只存網域與最後出現的時間，最多 5,000 條（`FLOW_MAX`），超過 1 小時（`FLOW_SECONDS`）沒有出現的在下次分析時清除
+- 只供參考，不影響判定，也不進負責人的摘要。開始計算之前已經在進行的檢測，報告沒有這一項。對照表不存在或讀不出來時，每個網站各自一列，其他名單照常比對。`status` 的 `services` 是載入的筆數，部署後用它確認
+
+2026-12-25 之前，報告只列出命中名單的網站，理由是取得別人手機的人可以自行按同意開啟檢測（toomore/anoni-net-ws#480）。維護者決定拿掉這個限制，讓使用者看到自己的裝置連到哪裡。仍然保留的把關是要在那台裝置上打開確認連結並按下確認，以及同意頁與報告頁的提醒。
 
 連線的狀況取自 `conn.log`，連往節點解析器的連線不算：
 
@@ -83,7 +96,7 @@ DNS 查詢另外看兩種狀況，系統與私有網路的名稱照上方的規�
 
 連線與查詢的這八項放在報告的「其他觀察」，有發現時才列出，不影響判定，也不進負責人的摘要。開始計算之前已經在進行的檢測，報告不寫這幾項。
 
-報告不列瀏覽紀錄，取得別人手機的人才不會藉此得知對方連了哪些網站。流量由封包表頭的長度計算，封包被截斷時仍然準確。Zeek 的流量統計不計入截斷的封包，TCP 與 QUIC 都會大幅低估，所以不用。
+流量由封包表頭的長度計算，封包被截斷時仍然準確。Zeek 的流量統計不計入截斷的封包，TCP 與 QUIC 都會大幅低估，所以不用。
 
 Zeek 的一列紀錄算在哪台裝置，除了看紀錄裡發起連線的位址，還要封包檔裡有那個位址為這條連線送出的封包（`borne_out()`，用 `flow_bytes()` 從 IP 表頭算出的位元組數）。Zeek 判斷誰發起連線不只看誰先送：從伺服器常用的埠送出的封包會讓它把兩端對調，VXLAN、Geneve、GRE、IP-in-IP 這類封裝裡的封包會被當成內層位址之間的連線（2026-12-16 用固定版本的 Zeek 與合成的封包確認，`Tunnel::max_depth=0` 關不掉）。只看紀錄的話，一台裝置送出的封包可以算進同一個節點上另一台受檢裝置的報告。封裝裡的連線一律不算，TCP 與 UDP 以外的紀錄也不算。回答落在下一份封包的 DNS 查詢，那一列跟著不算，查詢本身已經算在前一份。
 
@@ -224,10 +237,12 @@ python3 tools/research/research.py services --dir $R/<ID>-open --report $R/<ID>-
 |---|---|
 | `service`、`category` | 服務的名稱與類別，類別的清單在 `research.py` 的 `CATEGORIES`。同一個服務只能有一種類別 |
 | `shared` | `yes` 是其他 App 與網站也會連到的網域（登入、廣告、統計、雲端主機），看到連線不代表使用者用了那個服務 |
-| `basis` | 依據的種類：`site` 是服務自己的網站，`page` 是官方網頁或文件裡寫出這個網域，`certificate` 是 TLS 憑證寫出營運者或服務的網域，`third-party` 是第三方公開的資料 |
+| `service_en`、`service_cn` | 名稱有中文時的英文，以及跟正體不同時的簡體，英文與簡體的報告用它顯示 |
+| `company` | 公司的名稱，只填在很多 App 與網站都會內建的服務（`shared` 是 `yes`），用拉丁字母，三個語系的報告都直接顯示。一般檢測的報告用它列出收到資料的廣告、統計與追蹤公司 |
+| `basis` | 依據的種類：`site` 是服務自己的網站，`page` 是官方網頁或文件裡寫出這個網域，`certificate` 是 TLS 憑證寫出營運者或服務的網域，`registry` 是頂級網域的註冊資料寫出營運者（例如 `.apple`），`third-party` 是第三方公開的資料 |
 | `source`、`checked` | 依據的網址與查證的日期 |
 
-新增一筆時先找到公開的依據，找不到就不收。不轉錄其他專案的清單（例如 nDPI 是 LGPLv3，這個 repo 是 MIT）。從研究檢測看到還沒有收錄的網域時，只收一般人都能使用的公開服務，不收只有少數人會連的網域，例如個人網站、公司內部的系統。commit 與 PR 也不寫出網域是從檢測看到的，這個 repo 是公開的。
+改了 `services.csv` 之後，也要複製到分析主機的 `/opt/vessel-inspect-app/`，一般檢測才會用到新的內容。新增一筆時先找到公開的依據，找不到就不收。不轉錄其他專案的清單（例如 nDPI 是 LGPLv3，這個 repo 是 MIT）。從研究檢測看到還沒有收錄的網域時，只收一般人都能使用的公開服務，不收只有少數人會連的網域，例如個人網站、公司內部的系統。commit 與 PR 也不寫出網域是從檢測看到的，這個 repo 是公開的。補的時候依類別整批補，例如看到一家銀行就把常見的銀行一起補上，只補看到的網域，等於公開受測裝置連過哪裡。
 
 ### 判讀
 
@@ -321,7 +336,7 @@ echo '63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  /tmp/age
 tar -xzf /tmp/age.tar.gz -C /tmp age/age && install -m 755 /tmp/age/age /usr/local/bin/age && age --version   # v1.4.0
 
 # 分析主機
-install -d /opt/vessel-inspect-app; cp inspect/recv.py inspect/analyze.py inspect/inspect-remote node/exclude.txt /opt/vessel-inspect-app/
+install -d /opt/vessel-inspect-app; cp inspect/recv.py inspect/analyze.py inspect/inspect-remote node/exclude.txt tools/research/services.csv /opt/vessel-inspect-app/
 install -d /opt/vessel-inspect-app/zeek && cp inspect/zeek/Dockerfile /opt/vessel-inspect-app/zeek/
 docker build --pull --no-cache -t localhost/vessel-zeek /opt/vessel-inspect-app/zeek
 printf 'VESSEL_INSPECT_LISTEN=<tailnet IP>:9400\nVESSEL_INSPECT_NODES=sg=<sg 節點的 tailnet IP> jp=<jp 節點的 tailnet IP>\nVESSEL_INSPECT_HOME=/var/lib/vessel-inspect\nVESSEL_INSPECT_EXCLUDE=/opt/vessel-inspect-app/exclude.txt\nVESSEL_INSPECT_AGE=/usr/local/bin/age\nVESSEL_INSPECT_REQUIRE_KEYS=1\n' > /etc/vessel-inspect.env

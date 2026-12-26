@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { ApiError, type Device, type Inspection, type Me, api, last } from "../api.ts";
 import { announce } from "../announce.ts";
 import { useCtx } from "../context.ts";
-import { formatBytes, formatCount, formatDate, formatDay, formatStamp, formatTime } from "../format.ts";
+import { formatBytes, formatCount, formatDate, formatDay, formatSmallBytes, formatStamp, formatTime } from "../format.ts";
 import { focusLater } from "../focus.ts";
 import { errorText, fmt } from "../i18n/index.ts";
 import { Icon } from "../icons.tsx";
@@ -79,6 +79,18 @@ export interface Report {
    */
   ads_traffic_share?: number;
   /**
+   * Since 2026-12-25, absent before: what the device reached (analyze.py, traffic_of). `kinds` is the share of all the
+   * traffic by services.csv's category (ads, statistics and tracking as `ads`), the rest in none; `companies` the ad,
+   * statistics and tracking companies sent the most, with the bytes sent to them and to the `others`; `services` and
+   * `sites` (domains without a known service), those with the most traffic first; `more` the sites not listed, `unnamed`
+   * the connections whose name was not seen.
+   */
+  traffic?: {
+    kinds: Record<string, number>; companies: { name: string; up: number }[]; others: number;
+    services: (Reached & { kind: string; en?: string; cn?: string; domains: string[] })[]; sites: Reached[];
+    more?: { sites: number; count: number; up: number; down: number }; unnamed?: { count: number; up: number; down: number };
+  };
+  /**
    * How the device's connections went, counted since 2026-11-14, absent before: TCP connections made to a port outside the
    * everyday ones (no port is kept), connections tried to a home or office network, and of the other TCP connections, how
    * many there were and how many got no answer or were refused.
@@ -105,6 +117,9 @@ export interface Report {
   /** Older reports only: the names that could not be found. The page no longer shows them. */
   nx_names?: unknown;
 }
+
+/** Connections to one service or site: how many, the bytes, in how many different hours, and the first and last (epoch seconds). */
+export interface Reached { name: string; count: number; up: number; down: number; hours: number; first: number; last: number }
 
 /** The days an inspection runs, for the parts of the report drawn a day at a time; `now` while it is still running. */
 export interface Span {
@@ -1765,14 +1780,114 @@ export function ReportView({ report, locale, span, limits = true, sample, notes 
             {figure(t["inspect.report.dns"], t["inspect.report.dnsHelp"], formatCount(locale, report.dns?.total ?? 0))}
             {figure(t["inspect.report.nx"], t["inspect.report.nxHelp"], percent(report.dns?.nx_share ?? 0))}
             {figure(t["inspect.report.ads"], t["inspect.report.adsHelp"], percent(report.dns?.ads_share ?? 0))}
-            {report.ads_traffic_share !== undefined && figure(t["inspect.report.adsTraffic"], t["inspect.report.adsTrafficNote"], percent(report.ads_traffic_share), "inspect-ads-traffic")}
+            {/* the kinds of traffic have a share for these of their own, which counts more than the ad list */}
+            {report.ads_traffic_share !== undefined && !report.traffic && figure(t["inspect.report.adsTraffic"], t["inspect.report.adsTrafficNote"], percent(report.ads_traffic_share), "inspect-ads-traffic")}
             {infos.map(({ id, test, value }) => figure(t[`inspect.${id}.figure`], t[`inspect.${id}.why`], value, `${test}-figure`))}
             {/* the share of a night is only a share of the nights there were: on the first day it says when it started */}
             {figure(t["inspect.report.idle"], t["inspect.report.idleHelp"], coverage.total_hours >= 24 ? percent(nightShare(report.hours ?? [])) : t["inspect.report.idleLater"], "inspect-idle")}
           </dl>
         </details>
       </div>
+      <TrafficParts report={report} locale={locale} mark={mark} />
       {limits && <p class="muted small">{t["inspect.report.limits"]}</p>}
     </div>
+  );
+}
+
+/** The kinds a report's traffic divides into, the most first; those under half a percent, and what is in none, are last as one. */
+export function trafficKinds(kinds: Record<string, number>) {
+  const known = (Object.entries(kinds) as [TrafficKind, number][]).filter(([kind, share]) => TRAFFIC_KINDS.includes(kind) && share >= 0.005);
+  const rest = Math.max(0, 1 - known.reduce((sum, [, share]) => sum + share, 0));
+  return [...known.sort((a, b) => b[1] - a[1]), ["other", rest] as const].map(([kind, share]) => ({ kind, share }));
+}
+const TRAFFIC_KINDS = [
+  "video", "music", "social", "messaging", "game", "shopping", "food", "travel", "finance", "gov", "news", "ai", "work", "learning",
+  "web", "telecom", "security", "system", "hosting", "ads",
+] as const;
+type TrafficKind = (typeof TRAFFIC_KINDS)[number];
+const SERVICES_SHOWN = 10; // the rest are folded, so that the page stays one to read through
+
+/**
+ * What the device reached: how the traffic divides by kind, the ad, statistics and tracking companies sent the most, and
+ * the services and sites themselves. For information: it changes nothing of what the report comes to.
+ */
+function TrafficParts({ report, locale, mark }: { report: Report; locale: ReturnType<typeof useCtx>["locale"]; mark: ComponentChildren }) {
+  const { t } = useCtx();
+  const traffic = report.traffic;
+  if (!traffic) return null;
+  const size = (n: number) => formatSmallBytes(locale, n);
+  const when = (at: number) => withDay(locale, new Date(at * 1000).toISOString());
+  const nameOf = (s: { name: string; en?: string; cn?: string }) => (locale === "en" ? s.en : locale === "zh-CN" ? s.cn : undefined) ?? s.name;
+  const kindOf = (kind: string) => (t[`inspect.split.kind.${kind}` as keyof typeof t] as string | undefined) ?? "";
+  // names from outside, and what a device sent as one: text nodes, never markup
+  const row = (r: Reached, title: ComponentChildren, about?: ComponentChildren) => (
+    <li class="reached__row">
+      <span class="reached__name">{title}</span>
+      <span class="reached__size">↓ {size(r.down)}<br />↑ {size(r.up)}</span>
+      <span class="reached__about muted small">
+        {about}
+        <span>{fmt(t["inspect.reached.count"], { n: formatCount(locale, r.count), hours: formatCount(locale, r.hours) })}</span>
+        <span>{r.first === r.last ? when(r.first) : fmt(t["inspect.reached.when"], { first: when(r.first), last: when(r.last) })}</span>
+      </span>
+    </li>
+  );
+  const service = (r: (typeof traffic.services)[number]) => row(r, nameOf(r), <span>{kindOf(r.kind)}<span aria-hidden="true"> · </span>{r.domains.map((d, i) => <>{i > 0 && " "}<code>{d}</code></>)}</span>);
+  const amounts = (r: { count: number; up: number; down: number }) => ({ n: formatCount(locale, r.count), down: size(r.down), up: size(r.up) });
+  return (
+    <>
+      <div class="card card--flat stack inspect-split" data-testid="inspect-split">
+        {mark}
+        <h2>{t["inspect.split.title"]}</h2>
+        <p class="muted small">{t["inspect.split.note"]}</p>
+        <div class="inspect-split__parts">
+          <div class="stack">
+            <h3>{t["inspect.split.kinds"]}</h3>
+            <ul class="plain split" data-testid="inspect-split-kinds">
+              {trafficKinds(traffic.kinds).map(({ kind, share }) => (
+                <li data-kind={kind}>
+                  <span>{t[`inspect.split.kind.${kind}`]}</span>
+                  <span class="split__value">{`${Math.round(share * 100)}%`}</span>
+                  <svg class="split__bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width={share * 100} height="6" /></svg>
+                </li>
+              ))}
+            </ul>
+            <p class="muted small">{t["inspect.split.otherNote"]}</p>
+          </div>
+          <div class="stack">
+            <h3>{t["inspect.split.companies"]}</h3>
+            {traffic.companies.length + traffic.others > 0 ? (
+              <dl class="spec spec--figures" data-testid="inspect-split-companies">
+                {traffic.companies.map((c) => <><dt>{c.name}</dt><dd>{size(c.up)}</dd></>)}
+                {traffic.others > 0 && <><dt>{t["inspect.split.others"]}</dt><dd>{size(traffic.others)}</dd></>}
+              </dl>
+            ) : <p data-testid="inspect-split-none">{t["inspect.split.none"]}</p>}
+            <p class="muted small">{t["inspect.split.companiesNote"]}</p>
+          </div>
+        </div>
+      </div>
+      <div class="card card--flat stack inspect-reached" data-testid="inspect-reached">
+        {mark}
+        <h2>{t["inspect.reached.title"]}</h2>
+        <p class="muted small">{t["inspect.reached.note"]}</p>
+        {traffic.services.length + traffic.sites.length === 0 && <p>{t["inspect.reached.none"]}</p>}
+        <ul class="plain reached" data-testid="inspect-services">{traffic.services.slice(0, SERVICES_SHOWN).map(service)}</ul>
+        {traffic.services.length > SERVICES_SHOWN && (
+          <details data-testid="inspect-services-more">
+            <summary>{fmt(t["inspect.reached.more"], { n: formatCount(locale, traffic.services.length - SERVICES_SHOWN) })}</summary>
+            <ul class="plain reached">{traffic.services.slice(SERVICES_SHOWN).map(service)}</ul>
+          </details>
+        )}
+        {traffic.sites.length > 0 && (
+          <details data-testid="inspect-sites">
+            <summary>{fmt(t["inspect.reached.sites"], { n: formatCount(locale, traffic.sites.length + (traffic.more?.sites ?? 0)) })}</summary>
+            <p class="muted small">{t["inspect.reached.sitesNote"]}</p>
+            <ul class="plain reached">{traffic.sites.map((r) => row(r, <code>{r.name}</code>))}</ul>
+            {traffic.more && <p class="muted small" data-testid="inspect-sites-rest">{fmt(t["inspect.reached.rest"], { sites: formatCount(locale, traffic.more.sites), ...amounts(traffic.more) })}</p>}
+          </details>
+        )}
+        {traffic.unnamed && traffic.unnamed.count > 0 && <p class="muted small" data-testid="inspect-unnamed">{fmt(t["inspect.reached.unnamed"], amounts(traffic.unnamed))}</p>}
+        <p class="small">{t["inspect.reached.keep"]}</p>
+      </div>
+    </>
   );
 }
