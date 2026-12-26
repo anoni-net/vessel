@@ -18,7 +18,7 @@
 FROM amneziavpn/amneziawg-go:3.1.20261221@sha256:aaefcfbc0f730dfa06b38117034ed751a4ac8f0703fc840a2af7821729f5862d AS upstream
 
 FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS build
-ARG AWG_VERSION=v3.1.20261116
+ARG AWG_VERSION=v3.1.20261221
 RUN apk add --no-cache build-base
 COPY amneziawg-deps/go.mod /deps/go.mod
 WORKDIR /src
