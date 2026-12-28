@@ -266,7 +266,7 @@ sudo docker compose exec api python -m app.admin probe-controls          # 讀�
 7. 重新開放：`regions set <ID> --node-host <新主機的 tailnet IP> --open`，並用 `relays set` 開放新的中繼路線
 8. 直連與透過中繼各新增一台測試裝置，在 `/check/` 確認連得上
 9. 用 `messages add --region <ID>` 公告。透過中繼的裝置不會被標記，公告要寫明這些裝置也要重新建立
-10. 到關閉日期之前，入口網站的刪除、暫停與限速只會送到新主機。這段期間刪除的裝置，也要在舊主機執行 `awgctl remove <裝置 ID>`
+10. 到關閉日期之前，刪除裝置與限速會同時送到新舊兩台主機。舊主機要保留入口網站的金鑰，`/etc/vessel/ssh/known_hosts` 也要保留舊主機。舊主機提早關閉時，用相同的 `--node-host` 與 `--exit-ip` 再執行一次 `regions move`，把 `--until` 改成前一天
 11. 到了日期，關閉舊主機，移除中繼上舊的路線。第 1 步暫停過取件與兌換的話，確認情況穩定之後再恢復
 
 換主機之後，`report` 只計入新主機上的裝置，還留在舊主機的裝置不會出現在 `active` 與 `failing`。還有多少人沒有換，從 `active` 是否回到更換之前的數量判斷。
