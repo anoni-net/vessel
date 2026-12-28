@@ -249,6 +249,33 @@ sudo docker compose exec api python -m app.admin probe-controls          # 讀�
 3. 同一個城市一再出現，評估收緊每台裝置的連線數，或暫停兌換（`settings redeem_paused true`）
 4. 到黑名單的網站申請移除，多數名單在問題停止之後也會自動移除
 
+## 換主機時一併更換標頭保護金鑰
+
+`HeaderProtectionKey` 每個節點一把，那個節點所有裝置的設定檔都帶著同一把，透過中繼的裝置也相同。節點的 IP 被封鎖，或懷疑有人用設定檔辨認 Vessel 的封包時，換主機一併換掉這把金鑰，舊的金鑰就不能用來辨認新的主機。
+
+直連的裝置在換主機時本來就要重新建立，一併更換金鑰不會增加步驟。透過中繼的裝置平常不必重新建立，一併更換金鑰時就需要。舊的設定檔在舊主機關閉之前照常可用。
+
+更換金鑰無法阻止有帳號的人取得新的設定檔，新增一台裝置就會取得新的位址與金鑰。
+
+1. 懷疑有人刻意收集設定檔時，先暫停取件與兌換：`settings pickup_open false`、`settings redeem_paused true`
+2. 在新主機照 `node/README.md` 的「安裝」完成設定。`setup.sh` 會產生新的 `HeaderProtectionKey`，不要用舊主機的覆蓋
+3. 有中繼通往這個城市時，在中繼上新增一條轉送到新主機的路線，用另一個埠。舊的路線維持轉送到舊主機
+4. 暫停新增裝置：`regions set <ID> --node-host <舊主機的 tailnet IP> --closed`，舊的中繼路線也用 `relays set` 設成 `--closed`
+5. 從舊主機複製三樣東西到新主機的 `/opt/vessel-node`：`server/interface.conf` 裡的 `PrivateKey` 那一行、`peers/` 與 `suspended/`。`server/` 的其他內容留用新主機的。接著在新主機執行 `awgctl apply`
+6. 執行 `regions move <ID> --node-host <新主機的 tailnet IP> --exit-ip <新主機的公開 IP> --until <舊主機關閉的日期>`，直連的裝置會標成需要新的設定檔。這個指令會提醒把中繼改指新主機，一併更換金鑰時不要照做，舊的設定檔在新主機上無法使用
+7. 重新開放：`regions set <ID> --node-host <新主機的 tailnet IP> --open`，並用 `relays set` 開放新的中繼路線
+8. 直連與透過中繼各新增一台測試裝置，在 `/check/` 確認連得上
+9. 用 `messages add --region <ID>` 公告。透過中繼的裝置不會被標記，公告要寫明這些裝置也要重新建立
+10. 到關閉日期之前，刪除裝置與限速會同時送到新舊兩台主機。舊主機要保留入口網站的金鑰，`/etc/vessel/ssh/known_hosts` 也要保留舊主機。舊主機提早關閉時，用相同的 `--node-host` 與 `--exit-ip` 再執行一次 `regions move`，把 `--until` 改成前一天
+11. 到了日期，關閉舊主機，移除中繼上舊的路線。第 1 步暫停過取件與兌換的話，確認情況穩定之後再恢復
+
+換主機之後，`report` 只計入新主機上的裝置，還留在舊主機的裝置不會出現在 `active` 與 `failing`。還有多少人沒有換，從 `active` 是否回到更換之前的數量判斷。
+
+2026-12-28 用 `amneziawg-go:3.1.20261221` 在本機的容器裡測過下列情況，正式的節點還沒有執行過這些步驟：
+
+- 新主機用新的金鑰、沿用舊主機的伺服器私鑰時，新的設定檔可以連線，舊主機上的裝置不受影響
+- 中繼改指金鑰不同的主機時，舊的設定檔連不上。金鑰相同時約 20 秒後恢復連線
+
 ## Cloudflare
 
 - 主機名稱經 Cloudflare 代理
