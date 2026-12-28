@@ -285,12 +285,25 @@ def main(argv: list[str] | None = None) -> None:
             elif args.action == "move":
                 with conn.transaction():
                     moved = conn.execute(
-                        "UPDATE regions SET previous_exit_ip = exit_ip, previous_until = %s, node_host = %s, "
-                        "exit_ip = %s WHERE id = %s RETURNING id",
-                        (args.until, args.node_host, args.exit_ip, args.id),
+                        # the same host again changes the last day and keeps the old host
+                        "UPDATE regions SET previous_node_host = CASE WHEN node_host = %s THEN previous_node_host "
+                        "ELSE node_host END, previous_exit_ip = CASE WHEN node_host = %s THEN previous_exit_ip "
+                        "ELSE exit_ip END, previous_until = %s, node_host = %s, exit_ip = %s WHERE id = %s "
+                        "RETURNING id",
+                        (args.node_host, args.node_host, args.until, args.node_host, args.exit_ip, args.id),
                     ).fetchone()
                     if moved is None:
                         raise SystemExit(f"no region {args.id}")
+                    # what was still waiting for the old host goes to both; from here on the trigger sees to it
+                    # (migration 051)
+                    conn.execute(
+                        "INSERT INTO jobs (region_id, device_id, action, previous) "
+                        "SELECT j.region_id, j.device_id, j.action, true FROM jobs j WHERE j.region_id = %s "
+                        "AND j.status = 'queued' AND NOT j.previous AND j.action IN ('remove', 'throttle', 'unthrottle') "
+                        "AND %s::date >= current_date AND NOT EXISTS (SELECT 1 FROM jobs p WHERE p.device_id = j.device_id "
+                        "AND p.action = j.action AND p.previous AND p.status = 'queued')",
+                        (args.id, args.until),
+                    )
                     # a device made through a relay keeps the relay's address: once the relay forwards to the new
                     # host, its config works as it is
                     n = conn.execute(
