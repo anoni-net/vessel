@@ -110,14 +110,21 @@ def run_job(conn: psycopg.Connection, job_id: int, within: float | None = None) 
     """Try one queued job. Returns its status afterwards: done, queued or failed. `within` is for try_now."""
     with conn.transaction():
         row = conn.execute(
-            "SELECT j.action, j.device_id, j.payload, j.attempts, r.node_host FROM jobs j "
+            "SELECT j.action, j.device_id, j.payload, j.attempts, "
+            "CASE WHEN j.previous THEN r.previous_node_host ELSE r.node_host END, j.previous, "
+            "j.previous AND (r.previous_node_host IS NULL OR r.previous_until < current_date) FROM jobs j "
             "JOIN regions r ON r.id = j.region_id WHERE j.id = %s AND j.status = 'queued' FOR UPDATE OF j SKIP LOCKED",
             (job_id,),
         ).fetchone()
         if row is None:
             status = conn.execute("SELECT status FROM jobs WHERE id = %s", (job_id,)).fetchone()
             return status[0] if status else "done"
-        action, device_id, payload, attempts, host = row
+        # `previous`: for the host the region moved away from (migration 051). Past its last day the host is off and its
+        # address may be someone else's, so there is nothing left to do there.
+        action, device_id, payload, attempts, host, previous, over = row
+        if over:
+            conn.execute("UPDATE jobs SET status = 'done', done_at = now(), updated_at = now() WHERE id = %s", (job_id,))
+            return "done"
         node = get_node() if within is None else get_node().within(within)
         if action != "remove":
             device = conn.execute("SELECT status, throttled FROM devices WHERE id = %s", (device_id,)).fetchone()
@@ -172,7 +179,9 @@ def run_job(conn: psycopg.Connection, job_id: int, within: float | None = None) 
                     conn.execute("UPDATE jobs SET status = 'done', done_at = now(), updated_at = now() WHERE id = %s", (job_id,))
                 else:
                     node.remove(host, device_id)
-                    conn.execute("DELETE FROM devices WHERE id = %s", (device_id,))
+                    if not previous:
+                        # the row goes by the host the region is on now; the old host's job is tried on its own
+                        conn.execute("DELETE FROM devices WHERE id = %s", (device_id,))
                     conn.execute(
                         "UPDATE jobs SET status = 'done', done_at = now(), updated_at = now() WHERE id = %s", (job_id,)
                     )
@@ -221,7 +230,8 @@ def reconcile_peers(conn: psycopg.Connection) -> int:
         ids = [n for n in names if isinstance(n, str) and DEVICE_ID.fullmatch(n)]
         known = {r[0] for r in conn.execute("SELECT id FROM devices WHERE id = ANY(%s)", (ids,))}
         removing = {r[0] for r in conn.execute(
-            "SELECT device_id FROM jobs WHERE device_id = ANY(%s) AND action = 'remove' AND status = 'queued'", (ids,)
+            "SELECT device_id FROM jobs WHERE device_id = ANY(%s) AND action = 'remove' AND status = 'queued' "
+            "AND NOT previous", (ids,)
         )}
         orphans = [n for n in ids if n not in known and n not in removing]
         # more than a few at once looks like the wrong database (a restored backup, a test one) rather than leftovers;
@@ -371,7 +381,7 @@ def poll_usage(conn: psycopg.Connection) -> None:
                         and device[3] in ("active", "suspended")
                         and not conn.execute(
                             "SELECT 1 FROM jobs WHERE device_id = %s AND action IN ('throttle', 'unthrottle') "
-                            "AND status = 'queued'", (peer["name"],)).fetchone()):
+                            "AND status = 'queued' AND NOT previous", (peer["name"],)).fetchone()):
                     conn.execute("INSERT INTO jobs (region_id, device_id, action) VALUES (%s, %s, %s)",
                                  (region_id, peer["name"], "throttle" if device[2] else "unthrottle"))
                 if handshake > 0:

@@ -50,7 +50,7 @@ def used_bytes(conn, account_id: int) -> int:
 PEERS_ON_NODE = (
     "(SELECT count(*) FROM devices d WHERE d.region_id = r.id) + "
     "(SELECT count(*) FROM jobs j WHERE j.region_id = r.id AND j.action = 'remove' AND j.status = 'queued' "
-    "AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = j.device_id))"
+    "AND NOT j.previous AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = j.device_id))"
 )
 
 
