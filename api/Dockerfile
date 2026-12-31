@@ -2,7 +2,7 @@
 # API runs from has neither uv nor pip: nothing in it installs packages, and neither shows up in its SBOM or its scans.
 # Both stages start from the same Python, so the environment's links to it hold.
 # The tag moves with every patch release; the digest is what was reviewed. Dependabot proposes the next one
-FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS build
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS build
 COPY --from=ghcr.io/astral-sh/uv:0.10.7@sha256:edd1fd89f3e5b005814cc8f777610445d7b7e3ed05361f9ddfae67bebfe8456a /uv /usr/local/bin/uv
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
@@ -10,7 +10,7 @@ COPY pyproject.toml uv.lock ./
 # (docker-compose.yml) and Python cannot write .pyc there
 RUN uv sync --frozen --no-dev --no-install-project --no-cache --compile-bytecode
 
-FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 # The image's Debian packages (libssl3, libc6) are those of the day it was built upstream: upgrade them here, as
 # deploy/postgres/Dockerfile does. Build without the cache to pick up new fixes (deploy/README.md), or this layer keeps
 # the packages of the first build. openssh-client: the API and the worker reach the nodes' awgctl over SSH
