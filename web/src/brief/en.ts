@@ -4,7 +4,7 @@ export default {
   first: {
     kicker: "Vessel device inspection",
     title: "A first step when a device is in doubt",
-    lead: "The anoni.net community runs its own VPN and uses it to analyse one device's connections for up to 7 days, to help decide whether the device needs a forensic examination.",
+    lead: "Someone who suspects a device is being watched, and is not sure it needs a forensic examination, can start with Vessel. It is the VPN run by the anoni.net community, and it analyses one device's connections for up to 7 days to help its owner decide what to do next.",
     steps: [
       ["Self-check", "The person checks sign-ins to their accounts and the phone's settings"],
       ["First inspection", "Vessel analyses the connections, with no device to hand over and no technical knowledge needed"],

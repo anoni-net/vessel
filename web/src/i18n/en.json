@@ -1865,7 +1865,7 @@
   "meta.method": "How Vessel's device inspection works: which hosts the data passes through, who can read it at each one, how long it is kept, what is checked, and what cannot be seen.",
   "method.title": "How device inspection works",
   "method.link": "How inspection works and where the data goes",
-  "method.lead": "Vessel can analyse one device's connections for up to 7 days, looking for signs of stalkerware, spyware and malicious sites. There is nothing to install for it and no phone to hand over, and it starts only after the user agrees and confirms on that device.",
+  "method.lead": "When you suspect a device is being watched and are not sure it needs a forensic examination, you can start with an inspection by Vessel. It analyses the device's connections for up to 7 days, looking for signs of stalkerware, spyware and malicious sites, with no device to hand over and no inspection software to install. It starts only after the user agrees and confirms on that device.",
   "method.fig.device": "The device being inspected",
   "method.fig.device.body": "It starts once someone confirms on this device, which is then used as usual, connected to Vessel, for up to 7 days.",
   "method.fig.by.vpn": "VPN connection",

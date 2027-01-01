@@ -10,7 +10,7 @@ test("how inspection works: where the data goes, who can read it, what is checke
   await expect(page).toHaveURL(/\/inspection\/$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("檢測的做法");
   await expect(page.locator("main").getByRole("heading", { level: 2 })).toHaveText([
-    "一次檢測的過程", "一般檢測與研究檢測", "檢查的項目與限制", "合作",
+    "檢測的步驟", "一般檢測與研究檢測", "檢查的項目與限制", "合作",
   ]);
   // read in the order the data travels, whatever the screen shows beside what
   const path = page.getByTestId("method-path");
@@ -33,7 +33,7 @@ test("how inspection works: the two kinds are the consent's own table, with the 
   await expect(page.locator("#kinds tbody tr")).toHaveCount(6);
   await expect(row("保存期間")).toContainText("報告在檢測結束後保存 7 天");
   await expect(row("保存期間")).toContainText("保存 30 天");
-  await expect(row("誰可以開啟")).toContainText("帳號建立 14 天以上");
+  await expect(row("開啟的條件")).toContainText("帳號建立 14 天以上");
   await expect(page.locator("main")).not.toContainText(/\{\w+\}/);
 });
 
